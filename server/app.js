@@ -1049,7 +1049,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
         if (!current || !target || current.conversationId !== target.conversationId) throw new HttpError(403, 'Join the same voice room first.');
         if (social.pairBlocked(socket.userId,target.userId)) throw new HttpError(403, 'This media connection is not available.');
         if (!['offer', 'answer', 'candidate'].includes(payload.type)) throw new HttpError(400, 'Invalid call signal.');
-        const media = payload.media && Object.fromEntries(['audio','camera','screen'].map(key => [key, typeof payload.media[key] === 'string' && /^[a-z0-9_-]{1,16}$/i.test(payload.media[key]) ? payload.media[key] : null]));
+        const media = payload.media && Object.fromEntries(['audio','camera','screen','screenAudio'].map(key => [key, typeof payload.media[key] === 'string' && /^[a-z0-9_-]{1,16}$/i.test(payload.media[key]) ? payload.media[key] : null]));
         io.to(payload.to).emit('rtc:signal', { from: socket.id, userId: socket.userId, conversationId: current.conversationId, type: payload.type, data: payload.data, ...(media ? { media } : {}) });
       });
       on('call:invite', payload => {

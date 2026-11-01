@@ -1,3 +1,47 @@
+# Nexus 2.43 · switchable call views and separate presentation volume
+
+The small second video in a participant card is now a labelled, keyboard/touch-accessible source switch. It swaps camera and screen between the large focused view and inset. The same participant card and both video elements are retained, with no recapture or track replacement. Source choices stay local to the call; ending either publication uses the remaining source.
+
+Member options separate Voice volume from Screen share volume. Both support reductions, zero and amplification up to the existing device-supported maximum, with independent processing graphs. The shared Mute for me/deafen/block/output gates remain authoritative. Reset both updates the actual live sliders and returns both sources to native 100%. Existing shared saved levels migrate to both sources without unexpectedly increasing a previously reduced/silenced stream.
+
+The preview outside voice now rotates screen presenters every eight seconds in shuffled complete rounds. It avoids an immediate repeat and retains one muted video element. Manual Next remains available. Hidden pages, the active voice view and ended calls stop the timer. Source/roster changes exclude unavailable media. Native browser QA exposed a global timer receiver error; a regression now checks the browser receiver requirement.
+
+See [validation](VALIDATION.md). Apply the complete archive, restart Nexus and reload all participating clients to 2.43.0.
+
+# Nexus 2.42 · screen sharing with audio
+
+Screen capture now requests optional source audio instead of explicitly disabling it. A Share screen audio preference is available in the existing screen menu and Voice & video settings, with live audio status. The browser's source picker and operating system remain authoritative; video-only sources continue working. Captured audio can be muted/resumed without recapturing, while starting with no audio requires sharing again to grant a track.
+
+Presentation audio uses an independent fourth transceiver, appended after the original microphone/camera/screen slots. The authenticated server validates and relays its MID. Both offerer and answerer bind the offered slot; legacy three-slot offers retain their existing media. Receive streams, speaker routing and local per-user volume remain independent from microphone mute, with shared listening deafen/block gates. Screen video players remain muted and presentation sound never drives microphone speaking indicators. Stop, failure, leave and delayed capture cleanup release both presentation tracks.
+
+The Node 26 suite passes 400 tests. See [validation](VALIDATION.md) for browser coverage and its network boundary. Apply the complete archive, restart Nexus and have every participant reload to 2.42.0 before rejoining calls.
+
+# Nexus 2.41 · stable rendering and simpler preferences
+
+Conversation navigation no longer clears the entire main panel. It reconciles existing headers, message scrollers and composers while releasing obsolete call media. Context changes invalidate the main cache even when two channels produce identical loading markup. Parent reconciliation also invalidates descendant message/typing caches, preventing an old child cache from skipping its next update.
+
+The workspace paints behind its opaque, input-blocking startup cover instead of being visibility-hidden until the cover fades. Full-screen dialog/artwork/confirmation dimmers no longer filter or animate the whole backdrop; dialog-card and local UI animations remain. Page cleanup uses pagehide, and restored pages recheck session/workspace state in place. Automatic build refresh waits while hidden, while an editor is focused, or while an unsent draft is present.
+
+Compact messages and the duplicate Member sidebar switch are removed from Preferences. The normal message layout is shared by everyone. Old stored density values are ignored, and older open clients may submit the obsolete Boolean key harmlessly. Other account/device preferences remain intact. The conversation's member/profile button and panel resizing remain available.
+
+See [validation](VALIDATION.md). These changes address identified application repaint/remount paths; native OS/PWA compositor behavior still requires verification on the reported physical devices. Replace the complete archive, restart Nexus and reload to 2.41.0.
+
+# Nexus 2.40 · aligned responsive typing status
+
+Typing dots previously centered against the full height of wrapped names. A three-line label put the animation 20 pixels below the center of its first line. The wrapping hint row could also move the character counter onto a separate row.
+
+Typing dots now have a fixed first-line box with equal circle sizes/gaps. Names keep their full escaped text and wrap within the remaining width. The counter stays at the trailing edge, and keyboard shortcuts hide in narrow conversation columns. An empty live region retains the single-line slot, so one writer appearing does not change footer height. Pulse duration, stagger, opacity and reduced-motion behavior are retained.
+
+See [validation](VALIDATION.md) and [mobile behavior](MOBILE_KEYBOARD.md). Replace the complete archive, restart Nexus and reload to 2.40.0. The 2.39 draft-scroll correction remains included.
+
+# Nexus 2.39 · stable message position while writing long drafts
+
+The composer briefly returns to its minimum height to measure wrapped text. When the draft is already at its maximum displayed height, that temporary expansion of message history can clamp its scroll position. Restoring the original editor height produces no final ResizeObserver size change, leaving the latest message hidden. The unchanged phone layout reproduces a 40-pixel gap after one extra character.
+
+Composer measurement now preserves the conversation position synchronously across both height writes. Live-follow retains the latest message; reading older messages retains the exact scroll position. Ongoing smooth latest/pin jumps continue, input focus stays intact, and modal captions do not reposition the conversation behind them. Normal viewport, reply/attachment and call-footer resizing still uses the existing observer.
+
+See [validation](VALIDATION.md) and [mobile keyboard behavior](MOBILE_KEYBOARD.md). Copy the complete update, restart Nexus, and reload the page to 2.39.0. No account, database, draft or device-preference reset is required.
+
 # Nexus 2.38 · preserve WebRTC receive playout above 100%
 
 The 2.37 reduction/reset correction left a separate amplification defect: switching the only raw-stream player to a generated stream could leave a receiver whose Web Audio samples depend on native playout without that driver. Local oscillator-only gain checks do not cover this dependency. A regression receiver model reproduces silence at 101% with the previous controller.

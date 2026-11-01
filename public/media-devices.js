@@ -1,6 +1,6 @@
 // Hardware identifiers belong to this browser and account, never to synced preferences.
 export const MEDIA_CONFIG = Object.freeze({
-  storagePrefix: 'nexus.media.', deviceIdMaxLength: 512, audioBitrate: 128000,
+  storagePrefix: 'nexus.media.', deviceIdMaxLength: 512, audioBitrate: 128000, screenAudioBitrate: 192000,
   resolutions: Object.freeze({ '480': [854, 480], '720': [1280, 720], '1080': [1920, 1080], '1440': [2560, 1440], '2160': [3840, 2160] }),
   frameRates: Object.freeze([15, 24, 30, 60]),
   bitrates: Object.freeze([0, 4, 8, 12, 20, 40]),
@@ -9,14 +9,14 @@ export const MEDIA_DEFAULTS = Object.freeze({
   microphoneId: '', speakerId: '', cameraId: '',
   echoCancellation: true, noiseSuppression: true, autoGainControl: true,
   cameraResolution: '1080', cameraFps: 30, cameraBitrate: 0,
-  screenResolution: '1080', screenFps: 60, screenBitrate: 0,
+  screenResolution: '1080', screenFps: 60, screenBitrate: 0, screenAudio: true,
 });
 export const DEVICE_KINDS = Object.freeze({ microphone: 'audioinput', speaker: 'audiooutput', camera: 'videoinput' });
 export function normalizeMediaPreferences(value = {}) {
   if (!value || typeof value !== 'object') value = {};
   const result = { ...MEDIA_DEFAULTS };
   for (const key of ['microphoneId', 'speakerId', 'cameraId']) if (typeof value[key] === 'string' && value[key].length <= MEDIA_CONFIG.deviceIdMaxLength) result[key] = value[key] === 'default' ? '' : value[key];
-  for (const key of ['echoCancellation', 'noiseSuppression', 'autoGainControl']) if (typeof value[key] === 'boolean') result[key] = value[key];
+  for (const key of ['echoCancellation', 'noiseSuppression', 'autoGainControl', 'screenAudio']) if (typeof value[key] === 'boolean') result[key] = value[key];
   for (const kind of ['camera', 'screen']) {
     const primitive = key => ['string','number'].includes(typeof value[key]);
     if (primitive(`${kind}Resolution`) && Object.hasOwn(MEDIA_CONFIG.resolutions, value[`${kind}Resolution`])) result[`${kind}Resolution`] = String(value[`${kind}Resolution`]);
@@ -44,6 +44,14 @@ export function videoEncoding(kind, value) {
   const budget = { '480': 1.5, '720': 3, '1080': 6, '1440': 12, '2160': 24 }[height];
   const mbps = prefs[`${kind}Bitrate`] || Math.min(40, budget * (kind === 'screen' ? 4 / 3 : 1) * (fps > 30 ? 1.5 : 1));
   return { maxBitrate: Math.round(mbps * 1000000), maxFramerate: fps };
+}
+export function screenCaptureConstraints(value) {
+  const prefs = normalizeMediaPreferences(value);
+  // Audio remains optional: only the browser's source picker can grant it.
+  // Keep music/video sound out of microphone noise suppression and gain control.
+  return { video: videoConstraints('screen', prefs),
+    audio: prefs.screenAudio ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false } : false,
+    systemAudio: prefs.screenAudio ? 'include' : 'exclude', windowAudio: prefs.screenAudio ? 'window' : 'exclude' };
 }
 export function mediaError(error) {
   if (error?.name === 'NotAllowedError' || error?.name === 'SecurityError') return 'Device access was denied. Allow access in your browser, then choose the device again.';

@@ -91,7 +91,7 @@ export class NexusMediaView {
     const audios = [...this.getMediaRoot().querySelectorAll('audio')];
     await Promise.all(audios.map(async audio => { audio.dataset.attempted = 'false'; this.playAudio(audio); }));
   }
-  bindVideo(tile, stream, role = 'primary') {
+  bindVideo(tile, stream, role = 'primary', kind = 'camera') {
     let video=tile.querySelector(`video[data-media-role="${role}"]`);
     const visible=stream?.getVideoTracks().some(track=>track.readyState==='live');
     if(!visible){if(video){video.pause();video.srcObject=null;video.remove();}if(role==='primary')tile.classList.remove('has-video','is-portrait');else{tile.querySelector('.tile-camera')?.remove();tile.classList.remove('has-camera-inset');}return;}
@@ -99,16 +99,21 @@ export class NexusMediaView {
       video=document.createElement('video');video.dataset.mediaRole=role;video.autoplay=true;video.playsInline=true;video.setAttribute('playsinline','');video.muted=true;
       const dimensions=()=>{
         if(!video.isConnected)return;
-        tile.classList.toggle(role==='primary'?'has-video':'has-camera-inset',video.readyState>=MEDIA_READY_STATE);
+        tile.classList.toggle(role==='primary'?'has-video':'has-camera-inset',role!=='primary'||video.readyState>=MEDIA_READY_STATE);
         if(role==='primary'){tile.classList.toggle('is-portrait',video.videoHeight>video.videoWidth);if(video.videoWidth&&video.videoHeight)tile.style.setProperty('--video-aspect',`${video.videoWidth} / ${video.videoHeight}`);}
       };
       video.addEventListener('loadeddata',dimensions);video.addEventListener('resize',dimensions);
       if(role==='primary')tile.prepend(video);
-      else{let inset=tile.querySelector('.tile-camera');if(!inset){inset=document.createElement('div');inset.className='tile-camera';inset.setAttribute('role','img');inset.setAttribute('aria-label','Camera while sharing');tile.append(inset);}inset.append(video);}
+      else{let inset=tile.querySelector('.tile-camera');if(!inset){inset=document.createElement('button');inset.type='button';inset.className='tile-camera';inset.dataset.action='switch-media-source';tile.append(inset);}inset.append(video);}
+    }
+    if (role !== 'primary') {
+      const inset = tile.querySelector('.tile-camera'), label = `Show ${kind === 'screen' ? 'screen share' : 'camera'} in main view`;
+      inset.dataset.key = tile.dataset.mediaKey; inset.setAttribute('aria-label', label); inset.title = label;
     }
     if(video.srcObject!==stream){video.srcObject=stream;video.play().catch(()=>{});}
     else if(video.paused&&video.readyState>=MEDIA_READY_STATE)video.play().catch(()=>{});
-    tile.classList.toggle(role==='primary'?'has-video':'has-camera-inset',video.readyState>=MEDIA_READY_STATE);
+    // Keep the source-switch button visible/focused while its replacement frames load.
+    tile.classList.toggle(role==='primary'?'has-video':'has-camera-inset',role!=='primary'||video.readyState>=MEDIA_READY_STATE);
   }
   bind() {
     const call = this.getCall(), state = this.getState(), media = this.getMediaRoot();
@@ -121,14 +126,22 @@ export class NexusMediaView {
     const localId = this.getSocketId(); this.activity.watch(localId, call.localStream, call.muted || call.deafened || call.stageListener);
     const activityKeys = new Set([localId]);
     for (const [socketId, peer] of call.peers) {
-      live.add(socketId);
-      let audio = media.querySelector(`[data-audio-peer="${CSS.escape(socketId)}"]`);
-      if (!audio) { audio = document.createElement('audio'); audio.muted = true; audio.autoplay = true; audio.setAttribute('playsinline', ''); audio.dataset.audioPeer = socketId; media.append(audio); }
       const participant = state.voice.find(person => person.socketId === socketId);
-      const routed = this.output.route(audio);
-      const silenced = !routed || !participant || call.deafened || participant.muted || participant.deafened || participant.stageSpeaker === false || participant.canSpeak === false || state.blockedIds?.includes(participant.userId);
-      this.audio.apply(socketId, participant?.userId, peer.stream, audio, silenced); if (routed && !audio.muted) this.playAudio(audio);
-      activityKeys.add(socketId); this.activity.watch(socketId, peer.stream, audio.muted || participant?.muted);
+      const sources = [[socketId, peer.stream, false]];
+      if (peer.screenAudioStream?.getAudioTracks().length) sources.push([`${socketId}:screen-audio`, peer.screenAudioStream, true]);
+      for (const [key, stream, presentation] of sources) {
+        live.add(key);
+        let audio = media.querySelector(`[data-audio-peer="${CSS.escape(key)}"]`);
+        if (!audio) { audio = document.createElement('audio'); audio.muted = true; audio.autoplay = true; audio.setAttribute('playsinline', ''); audio.dataset.audioPeer = key; media.append(audio); }
+        const routed = this.output.route(audio);
+        const silenced = !routed || !participant || call.deafened || state.blockedIds?.includes(participant.userId) || (presentation
+          ? !participant.sharing || participant.stageSpeaker === false
+          : participant.muted || participant.deafened || participant.stageSpeaker === false || participant.canSpeak === false);
+        // Both sources keep separate levels, the person's mute and selected speakers.
+        // Muting a microphone does not mute an independently shared video.
+        this.audio.apply(key, participant?.userId, stream, audio, silenced, presentation ? 'screen' : 'microphone'); if (routed && !audio.muted) this.playAudio(audio);
+        if (!presentation) { activityKeys.add(socketId); this.activity.watch(socketId, stream, audio.muted || participant?.muted); }
+      }
     }
     this.activity.retain(activityKeys); this.audio.retain(live);
     for (const audio of media.querySelectorAll('audio')) if (!live.has(audio.dataset.audioPeer)) audio.remove();
@@ -137,11 +150,11 @@ export class NexusMediaView {
       const participant = state.voice.find(person => person.socketId === tile.dataset.peer);
       const screen = tile.dataset.kind === 'screen';
       const peer = call.peers.get(tile.dataset.peer);
-      const camera=local?call.cameraStream||call.localStream:peer?.cameraStream;
-      const stream=screen?(local?call.screenStream:peer?.screenStream):camera;
+      const camera=local?call.cameraStream||call.localStream:peer?.cameraStream, presentation=local?call.screenStream:peer?.screenStream;
+      const stream=screen?presentation:camera;
       const visible=call.active.conversationId===state.activeConv&&participant&&!state.blockedIds?.includes(participant.userId);
       this.bindVideo(tile,visible&&(screen?participant.sharing:participant.camera)?stream:null);
-      this.bindVideo(tile,visible&&screen&&participant.camera?camera:null,'camera');
+      this.bindVideo(tile,visible&&participant.camera&&participant.sharing?(screen?camera:presentation):null,'camera',screen?'camera':'screen');
     }
     this.checkPlayback();
   }

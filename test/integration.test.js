@@ -294,6 +294,12 @@ test('voice membership and signaling are restricted to the same authorized room'
   const signal = a.wait('rtc:signal');
   assert.equal((await b.emit('rtc:signal', { to: second.peers[0].socketId, type: 'offer', data: { type: 'offer', sdp: 'test-only-sdp' } })).ok, true);
   assert.equal((await signal).type, 'offer');
+  const presentation = a.wait('rtc:signal');
+  assert.equal((await b.emit('rtc:signal', { to: second.peers[0].socketId, type: 'offer', data: { type: 'offer', sdp: 'presentation-sdp' }, media: { audio: '0', camera: '1', screen: '2', screenAudio: 'screen-audio', arbitrary: 'ignored' } })).ok, true);
+  assert.deepEqual((await presentation).media, { audio: '0', camera: '1', screen: '2', screenAudio: 'screen-audio' });
+  const sanitized = a.wait('rtc:signal');
+  await b.emit('rtc:signal', { to: second.peers[0].socketId, type: 'answer', data: { type: 'answer', sdp: 'presentation-answer' }, media: { screenAudio: '<invalid>' } });
+  assert.equal((await sanitized).media.screenAudio, null);
   assert.equal((await outsider.emit('rtc:signal', { to: second.peers[0].socketId, type: 'candidate', data: {} })).ok, false);
   const stateEvent = a.wait('voice:state', payload => payload.participants.some(p => p.muted));
   assert.equal((await b.emit('voice:update', { muted: true })).ok, true); await stateEvent;

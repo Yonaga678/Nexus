@@ -32,7 +32,7 @@ class Peer {
   async setRemoteDescription(description) {
     this.remoteDescription=description;this.signalingState=description.type==='offer'?'have-remote-offer':'stable';
     // Match the native answerer rule: local addTransceiver slots are not reused.
-    if(description.type==='offer')for(const [index,kind] of ['audio','video','video'].entries()){
+    if(description.type==='offer')for(const [index,kind] of (description.legacySlots ? ['audio','video','video'] : ['audio','video','video','audio']).entries()){
       if(!this.transceivers.some(item=>!item.stopped&&item.mid===String(index))){const remote=this.addTransceiver(kind);remote.mid=String(index);}
     }
   }
@@ -156,11 +156,11 @@ test('blocking closes existing peer transports immediately, clears pending signa
 test('the answerer creates no speculative slots and sends only through the offered m-lines',async t=>{
  const f=await fixture(t);await f.call.join('room',{video:true});await f.call.toggleScreen();
  const pending=await f.call.createPeer('remote');assert.equal(pending.pc.getTransceivers().length,0);
- await f.call.signal({from:'remote',type:'offer',data:{type:'offer',sdp:'fixture'},media:{audio:'0',camera:'1',screen:'2'}});
- assert.equal(pending.pc.getTransceivers().length,3);assert.ok(pending.pc.getTransceivers().every(item=>!item.stopped));
+ await f.call.signal({from:'remote',type:'offer',data:{type:'offer',sdp:'fixture'},media:{audio:'0',camera:'1',screen:'2',screenAudio:'3'}});
+ assert.equal(pending.pc.getTransceivers().length,4);assert.ok(pending.pc.getTransceivers().every(item=>!item.stopped));
  assert.equal(pending.audioTransceiver.sender.track,f.call.localStream.getAudioTracks()[0]);
  assert.equal(pending.cameraTransceiver.sender.track,f.call.currentCameraTrack());assert.equal(pending.screenTransceiver.sender.track,f.call.currentScreenTrack());
- assert.deepEqual(f.call.mediaMids(pending),{audio:'0',camera:'1',screen:'2'});
+ assert.deepEqual(f.call.mediaMids(pending),{audio:'0',camera:'1',screen:'2',screenAudio:'3'});
  await f.call.toggleVideo();assert.equal(pending.cameraTransceiver.sender.track,null);assert.ok(pending.screenTransceiver.sender.track);
 });
 
@@ -271,7 +271,7 @@ test('an early candidate waits without speculative slots; the initiating join st
  const f=await fixture(t);await f.call.join('room');
  await f.call.signal({from:'remote',type:'candidate',data:{candidate:'early'}});
  const peer=f.call.peers.get('remote');assert.equal(peer.pc.getTransceivers().length,0);
- await f.call.createPeer('remote',true);assert.equal(peer.pc.getTransceivers().length,3);assert.equal(peer.pc.offers.length,1);
+ await f.call.createPeer('remote',true);assert.equal(peer.pc.getTransceivers().length,4);assert.equal(peer.pc.offers.length,1);
  await f.call.createPeer('remote',true);assert.equal(peer.pc.offers.length,1);
 });
 test('colliding local slots become inactive without stopping unassociated m-lines',async t=>{
@@ -300,4 +300,71 @@ test('camera orientation refresh keeps microphone, camera and screen tracks and 
 test('the authoritative join roster is applied before any initial media offers',async t=>{
  let f;const snapshots=[];f=await fixture(t,{joinAck:ack=>ack(null,{ok:true,canSpeak:true,participants:[{socketId:'local',userId:'main',conversationId:'room',muted:false},{socketId:'remote',userId:'friend',conversationId:'room',muted:false}],peers:[{socketId:'remote'}]}),onParticipants:value=>{assert.equal(f.call.active.conversationId,'room');assert.equal(f.events.filter(event=>event.event==='rtc:signal').length,0);snapshots.push(value);}});
  await f.call.join('room');assert.equal(snapshots.length,1);assert.equal(snapshots[0].participants.length,2);assert.equal(f.call.peers.get('remote').audioTransceiver.sender.track,f.call.localStream.getAudioTracks()[0]);assert.equal(f.call.localStream.getAudioTracks()[0].enabled,true);
+});
+
+test('screen audio uses its own sender for existing and late peers without changing microphone mute', async t => {
+  const captures = [], video = track('video'), sound = track('audio');
+  const f = await fixture(t, { devices: { async getDisplayMedia(options) { captures.push(options); return new Stream([video, sound]); } } });
+  f.call.toggleMute(); await f.call.join('room');
+  const first = await f.call.createPeer('first', true), microphone = f.call.localStream.getAudioTracks()[0];
+  await f.call.toggleScreen(); const late = await f.call.createPeer('late', true);
+  assert.equal(captures.length, 1); assert.notEqual(captures[0].audio, false); assert.equal(captures[0].systemAudio, 'include');
+  for (const key of ['echoCancellation', 'noiseSuppression', 'autoGainControl']) assert.equal(captures[0].audio[key], false);
+  for (const peer of [first, late]) {
+    assert.equal(peer.audioTransceiver.sender.track, microphone); assert.equal(peer.screenAudioTransceiver.sender.track, sound);
+    assert.equal(peer.screenTransceiver.sender.track, video); assert.equal(peer.screenAudioTransceiver.sender.parameters.encodings[0].maxBitrate, 192000);
+  }
+  assert.equal(microphone.enabled, false); assert.equal(sound.enabled, true); assert.deepEqual(f.call.localStream.getAudioTracks(), [microphone]);
+  f.call.toggleMute(); f.call.toggleMute(); assert.equal(sound.enabled, true);
+  await f.call.stopScreen(); assert.equal(sound.readyState, 'ended'); assert.equal(video.readyState, 'ended');
+  for (const peer of [first, late]) { assert.equal(peer.screenAudioTransceiver.sender.track, null); assert.equal(peer.screenTransceiver.sender.track, null); }
+  assert.equal(microphone.readyState, 'live'); assert.equal(first.audioTransceiver.sender.track, microphone);
+});
+
+test('screen audio preferences mute only the presentation and apply live without recapturing', async t => {
+  const preferences = { screenAudio: true }, sound = track('audio'); let captures = 0;
+  const f = await fixture(t, { preferences, devices: { async getDisplayMedia(options) { captures++; assert.equal(options.audio !== false, true); return new Stream([track('video'), sound]); } } });
+  await f.call.join('room'); await f.call.toggleScreen(); const microphone = f.call.localStream.getAudioTracks()[0];
+  await f.call.applyMediaPreferences({ screenAudio: false }, preferences); assert.equal(sound.enabled, false); assert.equal(microphone.enabled, true);
+  await f.call.applyMediaPreferences({ screenAudio: true }, { screenAudio: false }); assert.equal(sound.enabled, true); assert.equal(captures, 1);
+  sound.readyState = 'ended'; sound.onended(); assert.equal(f.call.sharing, true); assert.equal(f.call.currentScreenAudioTrack(), null); assert.ok(f.call.currentScreenTrack());
+});
+
+test('a screen-only source or an explicit no-audio choice keeps the presentation usable', async t => {
+  let options; const f = await fixture(t, { preferences: { screenAudio: false }, devices: { async getDisplayMedia(value) { options = value; return new Stream([track('video')]); } } });
+  await f.call.join('room'); const peer = await f.call.createPeer('remote', true); await f.call.toggleScreen();
+  assert.equal(options.audio, false); assert.equal(options.systemAudio, 'exclude'); assert.equal(f.call.sharing, true);
+  assert.equal(f.call.currentScreenAudioTrack(), null); assert.equal(peer.screenAudioTransceiver.sender.track, null); assert.ok(peer.screenTransceiver.sender.track);
+});
+
+test('remote screen audio is routed by MID without replacing the microphone or becoming video audio', async t => {
+  const f = await fixture(t); await f.call.join('room');
+  await f.call.signal({ from: 'remote', type: 'offer', data: { type: 'offer', sdp: 'fixture' }, media: { audio: '0', camera: '1', screen: '2', screenAudio: '3' } });
+  const peer = f.call.peers.get('remote'), microphone = track('audio'), sound = track('audio'), replacement = track('audio');
+  peer.pc.ontrack({ track: microphone, transceiver: { mid: '0' } }); peer.pc.ontrack({ track: sound, transceiver: { mid: '3' } });
+  assert.deepEqual(peer.stream.getTracks(), [microphone]); assert.deepEqual(peer.screenAudioStream.getTracks(), [sound]); assert.deepEqual(peer.screenStream.getAudioTracks(), []);
+  peer.pc.ontrack({ track: replacement, transceiver: { mid: '3' } }); peer.pc.ontrack({ track: track('audio'), transceiver: { mid: 'unexpected' } });
+  assert.deepEqual(peer.stream.getTracks(), [microphone]); assert.deepEqual(peer.screenAudioStream.getTracks(), [replacement]);
+});
+
+test('a legacy three-slot offer keeps microphone and camera working without speculative screen audio slots', async t => {
+  const f = await fixture(t); await f.call.join('room');
+  await f.call.signal({ from: 'remote', type: 'offer', data: { type: 'offer', sdp: 'legacy', legacySlots: true }, media: { audio: '0', camera: '1', screen: '2' } });
+  const peer = f.call.peers.get('remote'); assert.equal(peer.pc.getTransceivers().length, 3); assert.equal(peer.screenAudioTransceiver, undefined);
+  assert.equal(peer.audioTransceiver.sender.track, f.call.localStream.getAudioTracks()[0]);
+  assert.deepEqual(f.call.mediaMids(peer), { audio: '0', camera: '1', screen: '2' }); await f.call.toggleScreen(); assert.ok(peer.screenTransceiver.sender.track);
+});
+
+test('failed, stopped and late screen captures release both presentation tracks and preserve the call', async t => {
+  const sound = track('audio'), video = track('video'), f = await fixture(t, { devices: { async getDisplayMedia() { return new Stream([video, sound]); } } });
+  await f.call.join('room'); const peer = await f.call.createPeer('remote', true), microphone = f.call.localStream.getAudioTracks()[0];
+  const previous = f.call.emit.bind(f.call); f.call.emit = async (event, payload) => { if (event === 'voice:update' && payload.sharing) throw new Error('Sharing denied'); return previous(event, payload); };
+  await assert.rejects(f.call.toggleScreen(), /Sharing denied/); assert.equal(video.readyState, 'ended'); assert.equal(sound.readyState, 'ended');
+  assert.equal(peer.screenAudioTransceiver.sender.track, null); assert.equal(peer.screenTransceiver.sender.track, null); assert.equal(microphone.readyState, 'live');
+  f.call.emit = previous; const nextVideo = track('video'), nextSound = track('audio'); f.devices.getDisplayMedia = async () => new Stream([nextVideo, nextSound]);
+  await f.call.toggleScreen(); const ended = nextVideo.onended; nextVideo.readyState = 'ended'; await ended(); await peer.operations;
+  assert.equal(f.call.sharing, false); assert.equal(nextSound.readyState, 'ended'); assert.equal(peer.screenAudioTransceiver.sender.track, null);
+  let finish; f.devices.getDisplayMedia = () => new Promise(resolve => { finish = resolve; }); const pending = f.call.toggleScreen(); f.call.leave(false);
+  const lateVideo = track('video'), lateSound = track('audio'); finish(new Stream([lateVideo, lateSound])); await pending;
+  assert.equal(lateVideo.readyState, 'ended'); assert.equal(lateSound.readyState, 'ended'); assert.equal(f.call.active, null);
 });

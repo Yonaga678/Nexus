@@ -116,3 +116,26 @@ test('a closed processing context is replaced for amplification and never reused
  controller.apply('peer','person',first.stream,audio);assert.equal(count,2);assert.equal(old.getTracks()[0].stops,1);assert.equal(controller.entries.get('peer').context,second.context);assert.equal(audio.muted,false);
  second.context.state='closed';controller.reset('person');controller.apply('peer','person',first.stream,audio);assert.equal(count,2);assert.equal(audio.srcObject,first.stream);assert.equal(audio.muted,false);controller.stop();
 });
+
+test('voice and presentation levels are independent, persist per person and migrate the old shared level',async()=>{
+ const {ParticipantAudio,PARTICIPANT_AUDIO_CONFIG}=await moduleUnderTest(),local=storage();
+ local.setItem(PARTICIPANT_AUDIO_CONFIG.storagePrefix+'listener',JSON.stringify({old:{volume:35,muted:false},silent:{volume:0,muted:true}}));
+ const controller=new ParticipantAudio({storage:local,contextFactory:()=>fixture().context});controller.attach('listener');
+ assert.deepEqual(controller.get('old'),{volume:35,muted:false});assert.deepEqual(controller.get('old','screen'),{volume:35,muted:false});assert.deepEqual(controller.get('silent','screen'),{volume:0,muted:true});
+ controller.setVolume('old',70);assert.equal(controller.get('old','screen').volume,35);controller.setVolume('old',160,'screen');assert.equal(controller.get('old').volume,70);
+ controller.setMuted('old',true);assert.equal(controller.get('old','screen').muted,true);controller.flush();controller.attach('other-listener');assert.equal(controller.get('old','screen').volume,100);
+ controller.attach('listener');assert.deepEqual(controller.get('old','screen'),{volume:160,muted:true});assert.equal(controller.get('old').volume,70);
+ controller.reset('old');assert.deepEqual(controller.get('old','screen'),{volume:100,muted:false});assert.deepEqual(controller.get('old'),{volume:100,muted:false});controller.stop();
+});
+
+test('presentation amplification and reset never rebuild or silence the microphone processing graph',async()=>{
+ const {ParticipantAudio}=await moduleUnderTest(),f=fixture(),controller=new ParticipantAudio({createElement:f.audio,contextFactory:()=>f.context}),mic=fixedVolumeAudio(f.audio()),screen=f.audio();
+ controller.setVolume('person',60);controller.apply('mic','person',f.stream,mic);const microphoneGraph=controller.entries.get('mic'),microphoneOutput=mic.srcObject;
+ for(const volume of [150,200,101,40,0,100]){
+  controller.setVolume('person',volume,'screen');controller.apply('share','person',f.stream,screen,false,'screen');controller.apply('mic','person',f.stream,mic);
+  assert.equal(controller.entries.get('mic'),microphoneGraph);assert.equal(mic.srcObject,microphoneOutput);assert.equal(mic.muted,false);assert.equal(microphoneGraph.level,.6);assert.equal(screen.muted,volume===0);
+  if(volume>100){assert.equal(controller.entries.get('share').level,volume/100);assert.notEqual(screen.srcObject,f.stream);}else{assert.equal(screen.srcObject,f.stream);assert.equal(screen.volume,volume/100);}
+ }
+ controller.setMuted('person',true);controller.apply('mic','person',f.stream,mic);controller.apply('share','person',f.stream,screen,false,'screen');assert.equal(mic.muted,true);assert.equal(screen.muted,true);
+ controller.reset('person');controller.apply('mic','person',f.stream,mic);controller.apply('share','person',f.stream,screen,false,'screen');assert.equal(mic.muted,false);assert.equal(screen.muted,false);assert.equal(mic.srcObject,f.stream);assert.equal(screen.srcObject,f.stream);assert.equal(f.track.stops,0);controller.stop();
+});

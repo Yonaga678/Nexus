@@ -1,3 +1,95 @@
+# Nexus 2.43 validation
+
+## Automated checks
+
+Node 26.12.1 passes all 408 tests. The Node 24.22.1 focused suite covers participant audio, preview, media renderer, interface, RTC and voice snapshots. Syntax checks cover 69 server/test scripts and 48 browser modules. Complete release fingerprints and ZIP/source byte equality are checked before delivery.
+
+New regressions cover independent voice/presentation levels, old shared-level migration, account isolation, 0–200% screen playback, independent processing graphs, shared mute/deafen/block gates and Reset both. Source-selection tests retain one participant descriptor and focused presentation while camera/screen choices change or disappear. The inset button stays available while new frames load. Preview tests exercise fair shuffled rounds, no immediate repeats, stable players/timers under layout/presence changes, manual selection, hidden documents, blocked/ended sources and leaving a call. A browser-discovered Illegal invocation failure is reproduced by requiring the correct global timer receiver.
+
+## Browser checks
+
+A disposable in-memory server runs the production authenticated client, API, Socket.IO and current UI modules. Capture/remote arrival uses clearly generated AudioContext/canvas streams and synthetic peer fixtures; it does not access personal devices/accounts. With camera and screen active, selecting the inset changes the large view while retaining the participant card and both video elements. Enter also switches the source and retains keyboard focus; both players reach readyState 4 and remain playing.
+
+The real delegated member-menu handlers apply Voice volume 35% with Screen share volume 150%, and 55% with 200%. The receiving HTML players remain unmuted; the voice keeps its native stream and the screen has its own gain output. Other participants' levels/players remain unchanged. Reset both restores the live range properties/labels to 100% and both native outputs without leaving the call.
+
+Outside the voice page, the native timer rotates between Nova, Orion and the local presentation. The same muted preview player is retained across selection, phone/tablet/desktop sizing and sidebar movement. Returning to voice cancels its timer and resumes both call video surfaces. Measurements at 350×640, 844×390, 768×640 and 1100×760 confirm that the preview sits below the composer on the small phone and in the sidebar on wider layouts. Source-switch buttons remain inside their cards, including 60×44 px controls on small thumbnails.
+
+These checks use desktop Chromium with sized frames, not physical iOS/Android touch devices. Remote RTP delivery, OS capture support, real microphone/camera hardware, background PWA behavior and physical touchscreen interaction still require testing on the intended HTTPS/TURN deployment. No zero-bug or universal-device guarantee is claimed. All participants should reload to 2.43.0 after applying the complete update.
+
+---
+
+# Nexus 2.42 validation
+
+## Automated checks
+
+Node 26.12.1 passes all 400 tests. Node 24.22.1 passes 146 focused RTC, device, renderer, participant-volume, interface and voice-roster tests. Syntax checks cover 69 server/test scripts and 48 browser modules. Release fingerprints and archive contents are checked before delivery.
+
+New coverage exercises optional screen-audio constraints and saved preferences, a distinct fourth sender for current/later peers, offered-slot adoption and three-slot compatibility, validated server MID forwarding, microphone independence, live audio toggle without recapture, video-only sources, track replacement, failure/end/leave/late-capture cleanup and both listening sources' volume/reset/deafen/block gates. Presentation sound is excluded from the microphone speaking detector. Existing authentication, recovery, privacy, uploads, rendering, scrolling and other regressions remain in the full suite.
+
+## Native browser checks and boundary
+
+Production call modules negotiate four actual RTCPeerConnection transceivers to stable offer/answer states with microphone, camera, screen and presentation-audio MIDs. The isolated QA browser gathers zero ICE candidates, so there is no network media connection and remote reception is not certified by this check.
+
+Using generated AudioContext/canvas tracks and explicit simulated receiver track arrival, the production playback renderer plays presentation sound while the presenter's microphone is muted. Audio-off produces RMS 0; enabled playback is approximately 0.0708 RMS. The 150% playback graph produces approximately 0.1061 RMS and Reset restores native playback. The same check passes 45% volume, local mute, deafen, blocks, live source-audio disable/enable without recapture, and complete screen video/audio cleanup while retaining the microphone. These are native playback/control checks, not a claim that synthetic receiver injection verifies RTP delivery.
+
+The screen menu is inspected at a narrow content width with its labelled audio checkbox and source-picker guidance. Physical source selection, actual tab/window/system audio, remote codec delivery, background playback and iOS/Android/desktop OS-specific support still require two-device testing on the intended HTTPS/TURN deployment. Every participant should reload to 2.42.0 and rejoin after the update.
+
+---
+
+# Nexus 2.41 validation
+
+## Reproductions and regression checks
+
+Four targeted rendering/preference regressions fail against the unchanged 2.40 archive and pass with this update: full-panel replacement during context changes, automatic refresh of hidden/draft pages, stale descendant markup caches after a parent patch, and obsolete stored compact settings. The UI regression also verifies that Preferences omits both retired switches while retaining the conversation member button.
+
+The full Node 26.12.1 suite passes 391 tests. The focused Node 24.22.1 suite covers rendering/cache guards, preference migration, interface, mobile shell/startup, interactions and input focus. Syntax, release fingerprints, browser imports and the complete archive are verified before delivery.
+
+## Browser checks
+
+A disposable in-memory service runs the production API, authenticated client, Socket.IO, UI, styles, own GIF assets and a legacy compact preference. Startup samples show the workspace visibility as visible behind an opaque cover while input is inert, with no visibility-hidden workspace samples. The legacy preference does not apply the compact body class.
+
+Switching between server text channels and returning to the remembered DM retains the same editor/scroller nodes; normal transitions through a home screen still remove conversation-only elements. A peer presence update retains the app/main/header/editor/scroller identities. Preference switches Compact messages and Show members are absent, while the DM profile/sidebar button still opens and closes the profile. Full-screen modal computed backdrop-filter and animation-name are none, while the workspace remains visible. The settings dialog stays within a 390-pixel viewport, including a short available-height layout. Navigation away and back is exercised with the real client session.
+
+These are Chromium and controlled available-height checks. They do not certify every physical Android/iOS/PWA compositor or reproduce an OS keyboard surface. The source fixes eliminate identified large remount/filter/reveal paths; a universal native-frame guarantee is not claimed. No production account, password, message, upload or database is used in QA.
+
+## Packaging and retained behavior
+
+The complete 2.41.0 package keeps exact dependency pins, account/session permissions, private-file policy, all 2.39 scroll and 2.40 typing alignment fixes, licensing and personal community setup. Pagehide cleanup does not disconnect a call merely because an app becomes hidden. Retired density values are filtered without resetting other preferences. QA helpers, installed dependencies and private test data are excluded. Copy the complete update, restart the active Node process and reload Nexus to 2.41.0.
+
+# Nexus 2.40 validation
+
+## Typing indicator geometry
+
+The prior production markup and stylesheet reproduce a 20-pixel first-line center mismatch when multiple typing display names wrap to three lines at 390 × 480. Showing the character counter adds a separate row in the old layout. The corrected stylesheet measures a zero-pixel mismatch in both cases, retains all names and the is/are typing text, and keeps the counter at the trailing side.
+
+Chromium layout checks cover one and multiple writers with a near-limit character counter at 350 × 440, 390 × 480, 390 × 844, 844 × 390, 768 × 600 and 1280 × 760. Each case has zero first-line center offset and no horizontal page/status overflow. An empty status and a single-line writer share the same footer slot. Existing draft-scroll, live-region text/escaping, pulse timing and reduced-motion behavior remain included.
+
+These checks use the production UI/CSS with disposable messages and controlled viewport sizes. They do not certify physical iOS/Android keyboard compositing. No real account, database or device setting is changed by this correction.
+
+## Release checks
+
+Node 26.12.1 passes the full 386-test suite. Release fingerprints and ZIP contents are checked for the complete 2.40.0 package. Exact dependency versions, account/server data handling, the 2.39 scroll guard, licensing and personal community setup are retained. No installed dependencies, private data, QA pages or trailer files are shipped.
+
+# Nexus 2.39 validation
+
+## Reproduction and automated checks
+
+The unchanged 2.38 composer is reproduced in Chromium with production UI markup, styles, ChatScroll and the actual resizeInput function extracted from app.js. At 390 × 480, a capped 88-pixel editor initially follows the latest message. Typing one more character temporarily measures at 48 pixels, clamps the message scroll position and leaves the latest message hidden by a 40-pixel gap. Final editor/scroller sizes are unchanged, so no ResizeObserver callback repairs it. The new regression file fails against that original behavior.
+
+The corrected composer preserves scroll position around its complete measurement. Node 26.12.1 passes all 386 tests; Node 24.22.1 passes 83 focused composer, interface, viewport and mobile-interaction cases. Syntax checks cover 68 server/test scripts and 48 browser modules. Regressions cover repeated typing at phone/desktop height caps, near-bottom and older history positions, clearing drafts, ongoing smooth latest/pin jumps, modal isolation, exceptions and replaced conversation nodes.
+
+## Browser layout checks
+
+Chromium uses actual production conversation markup/CSS and the production scroll/measurement functions with disposable messages. Continuous keyboard typing retains a zero-pixel latest gap at 350 × 440, 390 × 480, 844 × 390, 768 × 600 and 1280 × 760. DMs, server chat and forum replies are checked. Reading history remains at the same 3500-pixel scroll position after more typing, without resuming live-follow. Settled 390 × 844 and 390 × 480 viewport transitions keep the latest message visible. Existing reply/attachment/call-footer layout observers remain enabled.
+
+These are Chromium layout and controlled viewport tests. They do not emulate a physical Android/iOS keyboard or certify its native compositor. No production user account, password, message, upload, database or device preference is changed by the checks.
+
+## Archive and operation
+
+A clean archive extraction starts in production mode on Node 26.12.1 using the retained exact dependency versions. Health and rendered HTML report 2.39.0, and the served scroll module contains the corrected measurement guard. Release fingerprints pass without disabling production checks.
+
+The complete 2.39.0 archive retains the exact dependency pins, licensing and personal community setup, includes the new regression test and regenerates release fingerprints for all shipped files. No private environment, database, installed dependencies, QA page or video/trailer source is shipped. Copy the complete update, restart the active Node process, then reload Nexus to 2.39.0. No account or data reset is needed.
+
 # Nexus 2.38 validation
 
 ## Reproduction and automated checks

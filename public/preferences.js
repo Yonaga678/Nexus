@@ -1,6 +1,6 @@
 import { CONFIG } from './config.js';
 
-export const SYNC_DEFAULTS=Object.freeze({palette:'coral',sounds:true,soundVolume:45,motion:true,compact:false,gestures:true,mediaLayout:'grid',forumLayout:'grid'});
+export const SYNC_DEFAULTS=Object.freeze({palette:'coral',sounds:true,soundVolume:45,motion:true,gestures:true,mediaLayout:'grid',forumLayout:'grid'});
 const select=values=>Object.fromEntries(Object.keys(SYNC_DEFAULTS).filter(key=>Object.hasOwn(values,key)).map(key=>[key,values[key]]));
 const read=key=>{try{return JSON.parse(localStorage.getItem(key));}catch{return null;}};
 // Partial patches merge on the server; pending edits survive offline reloads.

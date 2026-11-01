@@ -23,11 +23,11 @@ Node 26.12.1 is supported. This release also repairs a previous Multer lock-entr
 2. Extract the ZIP and copy the **contents of its Nexus folder** over your existing installation, replacing the application files. Copy `package.json`, `package-lock.json` and `release.json` together with the complete `public/`, `server/` and `scripts/` folders.
 3. Keep your existing `.env`, `data/` and any externally configured storage. The ZIP does not contain or reset these private files. Retain your personal `setup/` files if you have customized them.
 4. Start that same installation with `start.bat` or `bash start.sh`, or restart its service. The launcher installs missing/mismatched dependencies when needed.
-5. Reload the website once. Settings → Account should show **Nexus 2.38.0**.
+5. Reload the website once. Settings → Account should show **Nexus 2.43.0**.
 
 No separate update command or installer is required. An overlay copy can leave retired files from earlier packages on disk. If present from an older release, you can remove `update.bat`, `update.sh`, `scripts/update.js` and `test/update.test.js` once; the current website does not load or require them. Use the current ZIP as the application-file inventory and preserve your private configuration/storage when removing older application files.
 
-The website subsequently checks for new server builds when reconnecting, returning to a tab and once per minute. It refreshes automatically when no call, modal, message send or pending upload is active. Otherwise a Reload notice lets you choose when to refresh. Active calls and unsaved work require confirmation. Pages from older releases need the first manual reload after installing this version.
+The website subsequently checks for new server builds when reconnecting, returning to a tab and once per minute. It refreshes automatically when the page is visible and no call, modal, message send, pending upload, focused editor or unsent draft is active. Otherwise a Reload notice lets you choose when to refresh. Active calls and unsaved work require confirmation. Pages from older releases need the first manual reload after installing this version.
 
 A download cannot replace another machine's running process. Update the folder actually used by the VPS service or tunnel; starting another extracted copy creates a separate installation.
 
@@ -78,9 +78,9 @@ Existing accounts do not gain a verified email or recovery codes automatically. 
 - Optional per-device system notifications with background Web Push, branded alerts and conversation links.
 - Up to 5 GiB per file, resumable uploads, previews, clipboard images, galleries and authorized in-app media viewing.
 - Blocking, timed mutes, kick/ban, voice disconnection, server/account deletion and administrative activity.
-- Independent microphone/camera/screen senders, speaking indicators, mute/deafen and incoming calls.
+- Independent microphone/camera/screen/presentation-audio senders, speaking indicators, mute/deafen and incoming calls.
 - Per-person listening volume from 0–200%, local mute/reset, plus right-click/long-press menus for members, DMs, servers, channels, categories, messages, forum posts, attachments and editable artwork. Keyboard users can open menus with Shift+F10 and navigate their actions with arrows.
-- Attached microphone/speaker/camera selectors and a screen-quality menu, plus Settings → Voice & video, local hardware choices and a speaker test.
+- Attached microphone/speaker/camera selectors and a screen quality/audio menu, plus Settings → Voice & video, local hardware choices and a speaker test.
 - Camera/screen targets through 4K, 15–60 FPS and encoding ceilings through 40 Mbps; actual capture/network quality can be lower.
 - Responsive layouts, resizable panels, a one-row local profile, stable settings tabs, gestures, themed dropdowns and sixteen dark palettes.
 
@@ -92,11 +92,17 @@ Device APIs control microphone, camera and output availability. Unsupported spea
 
 Volume reductions use the existing received stream and player when the browser supports native element volume. Devices with fixed element volume use an independent gain path; amplification above 100% also uses that path. A private muted raw-stream player keeps the WebRTC receive path active while processed audio plays through the selected speaker. Amplification waits for this input to play; interrupted processing or a refused processed output falls back to native 100% playback with an explanation, while preserving the requested boost for a later user-action retry. Fixed-volume reductions stay silent until their exact lower volume can be applied. Reset restores 100%, clears only that person's local mute and returns playback to the original received stream immediately, including when a processing context is interrupted. The slider thumb, percentage and accessibility value update together. It does not override deafen, blocks, moderation or the selected output.
 
-Each participant has one stable call card. Screen sharing replaces its main camera/avatar view; a simultaneously enabled camera appears inside that same card. Grid, focus and fullscreen retain the participant card and existing main video element. Camera/screen capture and network tracks remain independent.
+Each participant has one stable call card. Screen sharing replaces its main camera/avatar view; a simultaneously enabled camera appears inside that same card as a button. Select this smaller picture to swap camera and screen between the large view and inset. Grid, focus and fullscreen retain the participant card and existing main video element. Camera/screen capture and network tracks remain independent. Outside the voice page, one muted preview rotates screen presenters every eight seconds in shuffled rounds; Next preview still allows manual selection.
+
+## Screen sharing with audio
+
+Open the arrow beside Share screen, or Settings → Voice & video, and leave **Share screen audio** enabled. Start sharing and select **Share audio** in the browser picker when offered. For a video, sharing its browser tab avoids recapturing call output. Screen/window/system audio availability depends on the browser and operating system; a source may provide video only. The screen menu reports the actual audio state.
+
+Presentation sound uses its own track and remains audible when the presenter mutes their microphone. Member options offer independent Voice volume and Screen share volume controls from 0–200% where Web Audio is available. Mute for me, selected speakers, local deafen and blocks still apply to both. Reset both restores their live sliders and playback to 100%. Existing saved shared levels migrate to both sources. The screen-audio choice can mute/resume already captured audio live. If the browser did not grant an audio track, stop and share again with an audio-capable source; the setting cannot create or grant one. Stopping screen sharing releases both presentation tracks. Reload all participants after updating so both ends support the new optional audio slot.
 
 ## Voice state synchronization
 
-Live room updates are retained if an older workspace request completes later. The join acknowledgement supplies the current authorized participant list before initial peer offers, and completed workspace refreshes reconcile existing audio immediately. Empty rooms, mute/deafen, blocks and stage restrictions remain authoritative; account-specific volume/input choices are not reset. After updating the server, every participant should leave the call, reload Nexus to 2.38.0 and join again so old running clients do not retain the previous synchronization code. See [voice deployment and verification](docs/VOICE_DEPLOYMENT.md).
+Live room updates are retained if an older workspace request completes later. The join acknowledgement supplies the current authorized participant list before initial peer offers, and completed workspace refreshes reconcile existing audio immediately. Empty rooms, mute/deafen, blocks and stage restrictions remain authoritative; account-specific volume/input choices are not reset. After updating the server, every participant should leave the call, reload Nexus to 2.43.0 and join again so old running clients do not retain the previous synchronization code. See [voice deployment and verification](docs/VOICE_DEPLOYMENT.md).
 
 ## Skypixel Framework recovery
 

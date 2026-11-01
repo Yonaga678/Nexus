@@ -35,3 +35,37 @@ test('desktop/mobile placement moves one existing dock without replacing its pre
  placeCallDock({...options,width:390});assert.equal(dock.parentElement,app);assert.equal(dock.children[0],video);assert.equal(bar.parentElement,sidebar);
  placeCallDock({...options,width:1024});assert.equal(dock.nextElementSibling,bar);assert.equal(dock.children[0],video);
 });
+
+function clock(){let sequence=0;const tasks=new Map();return{tasks,setTimer(fn,delay){const id=++sequence;tasks.set(id,{fn,delay});return id;},clearTimer(id){tasks.delete(id);},tick(){assert.equal(tasks.size,1);const [id,task]=[...tasks][0];tasks.delete(id);task.fn();}};}
+test('preview rotates screen presenters in shuffled complete rounds while retaining one silent player',async()=>{
+ const {CallPreview,CALL_PREVIEW_CONFIG}=await load(),f=fixture(),timer=clock();
+ for(const id of ['two','three']){f.state.users.push({id,displayName:id});f.state.voice.push({socketId:id,userId:id,conversationId:'voice',sharing:true,camera:false});f.call.peers.set(id,{screenStream:stream(track())});}
+ let preview;preview=new CallPreview({getState:()=>f.state,getCall:()=>f.call,getSocketId:()=>f.state.socketId,getRoot:()=>f.root,random:()=>0,setTimer:timer.setTimer,clearTimer:timer.clearTimer,onChange:()=>preview.update(true)});
+ preview.update(true);const video=preview.video,seen=[preview.currentKey];assert.equal([...timer.tasks.values()][0].delay,CALL_PREVIEW_CONFIG.rotationMs);
+ for(let i=0;i<8;i++){timer.tick();seen.push(preview.currentKey);assert.equal(preview.video,video);assert.equal(video.muted,true);assert.equal(video.defaultMuted,true);assert.ok(preview.currentKey.endsWith(':screen'));}
+ for(let i=0;i<9;i+=3)assert.equal(new Set(seen.slice(i,i+3)).size,3);
+ for(let i=1;i<seen.length;i++)assert.notEqual(seen[i],seen[i-1]);
+ const selected=preview.currentKey,task=[...timer.tasks.keys()][0];f.state.users[1].displayName='Changed';preview.update(true);assert.equal(preview.currentKey,selected);assert.equal([...timer.tasks.keys()][0],task);
+ preview.next();preview.update(true);assert.notEqual(preview.currentKey,selected);assert.equal(timer.tasks.size,1);assert.equal(preview.video,video);
+ preview.clear();assert.equal(timer.tasks.size,0);assert.equal(f.screen.stops+f.camera.stops+f.local.stops,0);
+});
+
+test('preview timers pause while hidden and remove ended, blocked and disconnected presenters immediately',async()=>{
+ const {CallPreview}=await load(),f=fixture(),timer=clock(),doc=new EventTarget();doc.createElement=()=>node();doc.hidden=false;f.root.ownerDocument=doc;
+ const other=track();f.state.users.push({id:'two',displayName:'Two'});f.state.voice.push({socketId:'two',userId:'two',conversationId:'voice',sharing:true});f.call.peers.set('two',{screenStream:stream(other)});
+ let preview;preview=new CallPreview({getState:()=>f.state,getCall:()=>f.call,getSocketId:()=>f.state.socketId,getRoot:()=>f.root,random:()=>0,setTimer:timer.setTimer,clearTimer:timer.clearTimer,onChange:()=>preview.update(true)});
+ preview.update(true);assert.equal(timer.tasks.size,1);const stale=[...timer.tasks.values()][0].fn;
+ doc.hidden=true;doc.dispatchEvent(new Event('visibilitychange'));assert.equal(timer.tasks.size,0);assert.equal(preview.video.srcObject,null);assert.equal(preview.watched.size,0);
+ doc.hidden=false;doc.dispatchEvent(new Event('visibilitychange'));assert.equal(timer.tasks.size,1);assert.equal(preview.video.muted,true);
+ f.state.blockedIds=['peer'];preview.update(true);assert.equal(preview.currentKey,'two:screen');assert.equal(timer.tasks.size,0);
+ other.readyState='ended';other.dispatchEvent(new Event('ended'));assert.equal(preview.sources().some(s=>s.kind==='screen'),false);assert.equal(preview.currentKey,'local:camera');assert.equal(timer.tasks.size,0);
+ f.call.active=null;preview.update(true);stale();assert.equal(timer.tasks.size,0);assert.equal(preview.currentKey,null);assert.equal(preview.video.srcObject,null);assert.equal(other.stops,0);
+});
+
+test('default rotation timers use the global browser receiver instead of the preview instance',async t=>{
+ const {CallPreview}=await load(),f=fixture(),timer=clock();
+ t.mock.method(globalThis,'setTimeout',function(callback,delay){assert.equal(this,globalThis,'Browser timers require their global receiver');return timer.setTimer(callback,delay);});
+ t.mock.method(globalThis,'clearTimeout',function(value){assert.equal(this,globalThis,'Browser timer cancellation requires its global receiver');timer.clearTimer(value);});
+ f.state.users.push({id:'two',displayName:'Two'});f.state.voice.push({socketId:'two',userId:'two',conversationId:'voice',sharing:true});f.call.peers.set('two',{screenStream:stream(track())});
+ const preview=new CallPreview({getState:()=>f.state,getCall:()=>f.call,getSocketId:()=>f.state.socketId,getRoot:()=>f.root});preview.update(true);assert.equal(timer.tasks.size,1);preview.clear();assert.equal(timer.tasks.size,0);
+});

@@ -107,3 +107,15 @@ test('a speaker permission picker opened for an old account cannot change a newl
   manager.attach('alice'); const pending = manager.chooseSpeaker('headset'); manager.attach('bob'); resolve({ deviceId: 'alice-headset' }); await pending;
   assert.equal(manager.preferences.speakerId, ''); assert.equal(applications, 0);
 });
+
+test('screen audio capture is optional, keeps source playback and never applies microphone processing', async () => {
+  const { screenCaptureConstraints, normalizeMediaPreferences, MediaPreferences } = await moduleUnderTest();
+  const options = screenCaptureConstraints({ microphoneId: 'private-mic', noiseSuppression: true });
+  assert.equal(options.audio.suppressLocalAudioPlayback, false); assert.equal(Object.hasOwn(options.audio, 'deviceId'), false);
+  for (const key of ['echoCancellation', 'noiseSuppression', 'autoGainControl']) assert.equal(options.audio[key], false);
+  assert.equal(options.systemAudio, 'include'); assert.equal(options.windowAudio, 'window');
+  assert.equal(screenCaptureConstraints({ screenAudio: false }).audio, false); assert.equal(normalizeMediaPreferences({ screenAudio: 'false' }).screenAudio, true);
+  const local = storage(), manager = new MediaPreferences({ storage: local }); manager.attach('alice');
+  await manager.update({ screenAudio: false }); manager.attach('bob'); assert.equal(manager.preferences.screenAudio, true);
+  manager.attach('alice'); assert.equal(manager.preferences.screenAudio, false);
+});

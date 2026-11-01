@@ -445,7 +445,7 @@ test('sharing and simultaneous camera use one stable participant card in grid an
 });
 
 test('reset writes the live slider property and visible value even when HTML already has the default attribute',async()=>{
- const {syncParticipantAudioControls}=await browserModule('media-ui.js'),input={max:'200',value:'35',attributes:{},setAttribute(key,value){this.attributes[key]=value;}},output={textContent:'35%'},root={querySelector:selector=>selector==='[data-participant-volume]'?input:output};
+ const {syncParticipantAudioControls}=await browserModule('media-ui.js'),input={max:'200',value:'35',attributes:{},setAttribute(key,value){this.attributes[key]=value;}},output={textContent:'35%'},root={querySelector:selector=>selector==='#participant-volume'?input:selector==='#participant-volume-value'?output:null};
  syncParticipantAudioControls(root,{volume:100,muted:false});assert.equal(input.value,'100');assert.equal(output.textContent,'100%');assert.equal(input.attributes['aria-valuetext'],'100 percent');
  input.max='100';syncParticipantAudioControls(root,{volume:150});assert.equal(input.value,'100');assert.equal(output.textContent,'100%');syncParticipantAudioControls(null,{volume:100});
 });
@@ -494,4 +494,38 @@ test('wheel zoom retains the image point under the cursor and Fit restores the c
  f.stage.getBoundingClientRect=()=>({left:0,top:0});f.media.getBoundingClientRect=()=>{const width=parseFloat(f.media.style.width)||336,height=parseFloat(f.media.style.height)||189;return {width,height,left:(f.stage.scrollWidth-width)/2-f.stage.scrollLeft,top:(f.stage.scrollHeight-height)/2-f.stage.scrollTop};};
  const pointer={x:100,y:240},before=(pointer.x-f.media.getBoundingClientRect().left)/336;viewer.setZoom(2,pointer);const after=(pointer.x-f.media.getBoundingClientRect().left)/parseFloat(f.media.style.width);assert.ok(Math.abs(before-after)<.000001);assert.equal(f.stage.scrollLeft,88);assert.equal(f.renders,1);
  viewer.setZoom(4,pointer);assert.ok(f.stage.scrollTop>0);viewer.resetZoom();assert.equal(f.stage.scrollLeft,0);assert.equal(f.stage.scrollTop,0);assert.equal(viewer.zoom,1);viewer.close();
+});
+
+test('preferences omit retired density and sidebar switches while the conversation retains its member button',async()=>{
+ const ui=await browserModule('ui.js'),state=fixture();
+ const html=ui.settingsPageMarkup(state,'preferences',{sounds:true,motion:true,gestures:true,soundVolume:45,compact:true,members:true},state.user);
+ for(const old of ['Compact messages','Member sidebar','pref-compact','pref-members','compact messages follow'])assert.ok(!html.includes(old));
+ for(const active of ['Sounds','Animations','Touch gestures','notification-preferences'])assert.ok(html.includes(active));
+ assert.ok(ui.chatMarkup(state).includes('data-action="toggle-members"'));
+});
+
+test('screen share audio has one accessible choice in the existing screen menu and media settings',async()=>{
+ const {mediaMenuMarkup,mediaSettingsMarkup}=await browserModule('media-ui.js');
+ for(const render of [model=>mediaMenuMarkup('screen',model),model=>mediaSettingsMarkup(model)]){
+  const enabled=render({preferences:{screenAudio:true}}),disabled=render({preferences:{screenAudio:false}}),busy=render({preferences:{screenAudio:true},busy:true});
+  assert.equal((enabled.match(/data-media-setting="screenAudio"/g)||[]).length,1);assert.match(enabled,/data-media-setting="screenAudio" checked/);assert.doesNotMatch(disabled,/data-media-setting="screenAudio" checked/);assert.match(busy,/data-media-setting="screenAudio" checked disabled/);
+  assert.match(enabled,/data-screen-audio-status/);assert.match(enabled,/browser's source picker/);
+ }
+ assert.doesNotMatch(mediaMenuMarkup('microphone',{}),/data-media-setting="screenAudio"/);
+});
+
+test('one participant card switches main camera/screen source and keeps presentation focus across fallback',async()=>{
+ const ui=await browserModule('ui.js'),state=fixture('voice'),person={socketId:'both',userId:state.user.id,conversationId:'c_one',camera:true,sharing:true};state.voice=[person];
+ const key=ui.voiceTileKey(person);assert.equal(ui.voiceTiles(state)[0].kind,'screen');state.mediaSources={[key]:'camera'};
+ assert.equal(ui.voiceTiles(state).length,1);assert.equal(ui.voiceTiles(state)[0].kind,'camera');assert.equal(ui.voiceLayout(state).focusKey,key);
+ state.mediaFocus='grid';assert.equal(ui.voiceLayout(state).focusKey,null);state.mediaSources[key]='screen';assert.equal(ui.voiceTiles(state)[0].kind,'screen');
+ person.sharing=false;assert.equal(ui.voiceTiles(state)[0].kind,'camera');person.sharing=true;person.camera=false;state.mediaSources[key]='camera';assert.equal(ui.voiceTiles(state)[0].kind,'screen');
+});
+
+test('member menu labels and reset update both live audio sliders independently',async()=>{
+ const {participantMenuMarkup,syncParticipantAudioControls}=await browserModule('media-ui.js'),html=participantMenuMarkup({id:'person',displayName:'Member'},{volume:65,muted:false},{canAdjust:true,screenAudio:{volume:140},maximum:200});
+ assert.match(html,/Voice volume/);assert.match(html,/Screen share volume/);assert.match(html,/data-participant-source="screen"/);assert.match(html,/Reset both/);
+ const input=value=>({max:'200',value:String(value),setAttribute(key,v){this[key]=v;}}),mic=input(65),screen=input(140),micOutput={},screenOutput={},nodes={'#participant-volume':mic,'#participant-screen-volume':screen,'#participant-volume-value':micOutput,'#participant-screen-volume-value':screenOutput};
+ syncParticipantAudioControls({querySelector:selector=>nodes[selector]},{volume:35},{volume:160});assert.equal(mic.value,'35');assert.equal(screen.value,'160');assert.equal(micOutput.textContent,'35%');assert.equal(screenOutput.textContent,'160%');
+ syncParticipantAudioControls({querySelector:selector=>nodes[selector]},{volume:100},{volume:100});assert.equal(mic.value,'100');assert.equal(screen.value,'100');
 });

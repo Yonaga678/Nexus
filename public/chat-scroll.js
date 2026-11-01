@@ -18,6 +18,18 @@ export class ChatScroll {
     if(typeof ResizeObserver!=='undefined') {this.observer=new ResizeObserver(()=>this.resize());for(const item of [node,node.querySelector('#message-list'),document.querySelector('.composer-area')])if(item)this.observer.observe(item);}
   }
   distance(){return this.node?Math.max(0,this.node.scrollHeight-this.node.clientHeight-this.node.scrollTop):0;}
+  preserveLayout(update) {
+    const node=this.node,top=node?.scrollTop,following=this.getFollow();
+    try {return update();}
+    finally {
+      // Auto-size measurement can clamp scrollTop even when the final box size
+      // is unchanged, so ResizeObserver alone cannot repair the lost position.
+      if(node&&node===this.node&&node.isConnected) {
+        node.scrollTop=following&&!this.frame?node.scrollHeight:top;
+        this.onChange();
+      }
+    }
+  }
   cancel(){if(this.frame)cancelAnimationFrame(this.frame);this.frame=0;}
   history(){this.cancel();this.mode='history';this.intentUntil=0;this.anchor=null;this.setFollow(false);this.onChange();}
   userIntent(){const animating=Boolean(this.frame);this.cancel();this.anchor=null;this.intentUntil=performance.now()+CONFIG.scrollIntentMs;if(animating){this.setFollow(false);this.mode='history';this.onChange();}}

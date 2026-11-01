@@ -43,11 +43,13 @@ const $ = selector => document.querySelector(selector);
 const e = UI.escape;
 const readLocal = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
 let preferences = { ...DEFAULT_PREFERENCES, ...readLocal(CONFIG.preferencesKey, {}) };
+// Retired density choices must not change the shared message layout.
+delete preferences.compact;
 let state = {
   clientVersion: CLIENT_METADATA.version,
   screenCaptureAvailable: typeof navigator.mediaDevices?.getDisplayMedia === 'function', user: null, users: [], blockedIds: [], servers: [], dms: [], voice: [], config: { ...CONFIG },
   forumLayout:preferences.forumLayout, revealedSpoilers:new Set(), collectionLayout: preferences.mediaLayout, lastDM: null, lastChannels: {}, activeThread: null, historyWindow: false, pins: [], collapsedCategories: preferences.collapsedCategories, activeServer: null, activeConv: null, view: 'home', homeTab: 'inbox', messages: [], hasMore: false,
-  loadingMessages: false, discovery: [], discoveryLoading: false, discoveryError: false, mediaFocus: null, audioBlocked: false, connected: false, sending: false, pending: [], replyTo: null,
+  loadingMessages: false, discovery: [], discoveryLoading: false, discoveryError: false, mediaFocus: null, mediaSources: {}, audioBlocked: false, connected: false, sending: false, pending: [], replyTo: null,
 };
 let socket = null;
 let followChat = true;
@@ -147,7 +149,7 @@ const clientUpdates = new ClientUpdates({ onUpdate: () => {
   if (canRefreshClient()) location.reload();
   else notices.show('A new Nexus version is ready.', false, { duration: 0, action: { name: 'reload-client', label: 'Reload' } });
 } });
-function canRefreshClient() { return Boolean(state.user) && !call.active && !call.joining && !modalType && !state.sending && !state.pending.length && !imageUploads; }
+function canRefreshClient() { return !document.hidden && Boolean(state.user) && !call.active && !call.joining && !modalType && !state.sending && !state.pending.length && !imageUploads && document.activeElement?.id !== 'message-input' && !($('#message-input')?.value || ''); }
 const artworkEditor=new ArtworkEditor();
 const selectMenus=new SelectMenus($('#modal-root'));
 const tooltips=new Tooltips();
@@ -170,7 +172,6 @@ function savePreferences() {
 }
 function applyPreferences() {
   if(document.documentElement.dataset.palette!==preferences.palette)applyPalette(preferences.palette);
-  document.body.classList.toggle('compact', preferences.compact);
   document.body.classList.toggle('reduce-motion', preferences.motion === false);
   document.body.classList.toggle('gestures-enabled',preferences.gestures!==false);
   animatedMedia.setMotion(preferences.motion!==false);
@@ -185,7 +186,7 @@ function applyPreferences() {
 }
 function refreshSettingsControls() {
   if(modalType!=='settings')return;
-  for(const [key,action] of Object.entries({sounds:'pref-sounds',motion:'pref-motion',compact:'pref-compact',gestures:'pref-gestures',members:'pref-members'})){
+  for(const [key,action] of Object.entries({sounds:'pref-sounds',motion:'pref-motion',gestures:'pref-gestures'})){
     const node=$(`#modal-root [data-action=${action}]`);if(node){node.classList.toggle('on',Boolean(preferences[key]));node.setAttribute('aria-checked',String(Boolean(preferences[key])));}
   }
   for(const node of document.querySelectorAll('#modal-root [data-action=set-palette]')){const selected=node.dataset.palette===preferences.palette;node.classList.toggle('selected',selected);node.setAttribute('aria-pressed',String(selected));}
@@ -261,7 +262,10 @@ function renderMain({ bottom = false, preservePosition = false } = {}) {
   composerResizeObserver?.disconnect();
   const main=$('#main'),viewKey=JSON.stringify([state.user.id,state.view,state.activeConv,state.activeServer,state.homeTab,state.activeThread?.id]);
   const markup=state.view === 'home' ? UI.homeMarkup(state) : state.view === 'voice' ? UI.voiceMarkup({ ...state, socketId: socket?.id }, getCall()) : UI.chatMarkup(state);
-  if(main.dataset.viewKey===viewKey)syncMarkup(main,markup);else{mediaView.releaseVideoTiles();main.innerHTML=markup;main._nexusMarkup=markup;main.dataset.viewKey=viewKey;}
+  if(main.dataset.viewKey!==viewKey){mediaView.releaseVideoTiles();delete main._nexusMarkup;}
+  // Reuse the header, scroller and editor across navigation instead of clearing
+  // their painted surfaces, keyboard focus and image decoders.
+  syncMarkup(main,markup);main.dataset.viewKey=viewKey;
   if (state.view === 'chat') { restoreComposer();watchComposer();renderTyping(); bindChatScroll(); if (bottom) scrollBottom();else if(oldTop!=null&&$('#message-scroll'))$('#message-scroll').scrollTop=oldTop; }
   if (state.view === 'voice') mediaView.update();
 }
@@ -530,9 +534,15 @@ function syncComposerPlaceholder() {
 function resizeInput() {
   const input = $('#message-input');
   if (!input) return;
-  syncComposerPlaceholder();
-  input.style.height = `${CONFIG.composerMinHeight}px`;
-  input.style.height = `${Math.min(CONFIG.composerMaxHeight, Math.max(CONFIG.composerMinHeight, input.scrollHeight))}px`;
+  const measure = () => {
+    syncComposerPlaceholder();
+    input.style.height = `${CONFIG.composerMinHeight}px`;
+    input.style.height = `${Math.min(CONFIG.composerMaxHeight, Math.max(CONFIG.composerMinHeight, input.scrollHeight))}px`;
+  };
+  // Keep live-follow or the exact history position throughout both layout reads.
+  // Modal captions do not own the conversation scroller behind their dialog.
+  if (input.closest('#main .composer-area')) chatScroll.preserveLayout(measure);
+  else measure();
 }
 function clearPending() { for (const file of state.pending) if (file.localUrl) {if(file.uploading)file.controller?.abort();URL.revokeObjectURL(file.localUrl);} state.pending = []; }
 function renderPending() {
@@ -753,7 +763,7 @@ function refreshMediaControls() {
     const markup = deviceOptionsMarkup(select.dataset.mediaDevice, model);
     if (select._deviceOptions !== markup) { select.innerHTML = markup; select._deviceOptions = markup; }
   }
-  for (const input of document.querySelectorAll('#settings-page [data-media-setting]')) {
+  for (const input of document.querySelectorAll('#settings-page [data-media-setting], #popover-root [data-media-setting]')) {
     const value = model.preferences[input.dataset.mediaSetting];
     if (input.type === 'checkbox') input.checked = value; else input.value = value;
     input.disabled = model.busy || input.dataset.mediaDevice === 'speaker' && !model.outputSupported || ['microphone','camera'].includes(input.dataset.mediaDevice) && !model.captureSupported;
@@ -770,6 +780,10 @@ function refreshCaptureStatus() {
   for (const node of document.querySelectorAll('[data-capture-status]')) {
     const track = node.dataset.captureStatus === 'camera' ? call.currentCameraTrack() : call.currentScreenTrack(), actual = track?.getSettings?.();
     node.textContent = actual?.width && actual?.height ? `Capture: ${actual.width} × ${actual.height}${actual.frameRate ? ` · ${Math.round(actual.frameRate)} FPS` : ''}` : '';
+  }
+  for (const node of document.querySelectorAll('[data-screen-audio-status]')) {
+    const track = call.currentScreenAudioTrack();
+    node.textContent = !call.sharing ? '' : track ? track.enabled ? 'Screen audio is being shared.' : 'Screen audio is muted.' : 'This source has no shared audio. Stop sharing and select a source with Share audio enabled.';
   }
 }
 async function playSpeakerTest() {
@@ -849,6 +863,7 @@ function renderCall() {
   if(state.user){const controls=$('#sidebar .user-controls');if(controls)syncMarkup(controls,UI.userControls(call));}
   const activeId = call.active?.conversationId || null;
   if (activeId !== previousCallId) {
+    state.mediaSources = {};
     if (state.user) sounds.play(activeId ? 'join' : 'leave');
     previousCallId = activeId;
   }
@@ -1022,6 +1037,12 @@ document.addEventListener('click', async event => {
         const result = await request(`/api/servers/${encodeURIComponent(id)}/join-public`, { method: 'POST', body: {} });
         await refreshWorkspace(); state.discovery = state.discovery.filter(server => server.id !== id); closeModal(); await selectServer(result.id); break;
       }
+      case 'switch-media-source': {
+        const tile = UI.voiceTiles(state).find(tile => UI.voiceTileKey(tile) === button.dataset.key);
+        if (!tile?.camera || !tile.sharing) break;
+        state.mediaSources[button.dataset.key] = tile.kind === 'screen' ? 'camera' : 'screen';
+        state.mediaFocus = button.dataset.key; renderCall(); break;
+      }
       case 'focus-media': state.mediaFocus = button.dataset.key; renderCall(); break;
       case 'clear-media-focus': state.mediaFocus = 'grid'; renderCall(); break;
       case 'fullscreen-media': await toggleMediaFullscreen(button.closest('[data-media-key]')); break;
@@ -1176,8 +1197,6 @@ document.addEventListener('click', async event => {
         if (!await sounds.unlock() || !sounds.play('message', { preview: true })) toast('Audio is unavailable. Check this tab’s audio permissions.', true);
         else toast('Playing test sound.');
         break;
-      case 'pref-compact': preferences.compact = !preferences.compact; savePreferences(); refreshSettingsControls(); break;
-      case 'pref-members': preferences.members = !preferences.members; savePreferences(); refreshSettingsControls(); break;
       case 'pref-notifications':
         if(preferences.notifications)await browserNotifications.disable();else await browserNotifications.enable();break;
       case 'retry-notifications': await browserNotifications.reconcile();break;
@@ -1336,8 +1355,8 @@ document.addEventListener('input', event => {
     }
   }
   if (input.dataset.participantVolume) {
-    mediaView.audio.unlock();mediaView.audio.setVolume(input.dataset.participantVolume,input.value);mediaView.bind();
-    syncParticipantAudioControls($('#popover-root'),mediaView.audio.get(input.dataset.participantVolume));
+    mediaView.audio.unlock();mediaView.audio.setVolume(input.dataset.participantVolume,input.value,input.dataset.participantSource);mediaView.bind();
+    syncParticipantAudioControls($('#popover-root'),mediaView.audio.get(input.dataset.participantVolume),mediaView.audio.get(input.dataset.participantVolume,'screen'));
   }
   if (input.id === 'sound-volume') {
     preferences.soundVolume = Math.min(100, Math.max(0, Number(input.value) || 0));
@@ -1437,7 +1456,14 @@ $('#profile-image-input').addEventListener('change', async event => {
   finally { imageUploads=Math.max(0,imageUploads-1);$('#image-upload-progress')?.remove(); }
 });
 document.addEventListener('visibilitychange', () => { if (state.user) markRead(state.activeConv); });
-window.addEventListener('beforeunload', () => { sounds.stopAll(); call.leave(); });
+window.addEventListener('pagehide', () => { sounds.stopAll(); call.leave(); });
+window.addEventListener('pageshow', event => {
+  if (!event.persisted) return;
+  clientUpdates.check();
+  if (!state.user) return;
+  if (socket && !socket.connected) socket.connect();
+  else refreshWorkspace().catch(error => { if (error.status !== 401) console.warn('[Nexus] Restored page will refresh when the connection returns.'); });
+});
 document.addEventListener('visibilitychange', () => { if (!document.hidden) clientUpdates.check(); });
 window.addEventListener('resize', positionPopover);
 window.visualViewport?.addEventListener('resize',positionPopover);
@@ -1778,7 +1804,7 @@ setInterval(()=>{
 
 function participantOptions(userId) {
   const server=UI.currentServer(state),membership=server?.members.find(member=>member.userId===userId);
-  return {self:userId===state.user?.id,maximum:mediaView.audio.maximum,
+  return {self:userId===state.user?.id,maximum:mediaView.audio.maximum,screenAudio:mediaView.audio.get(userId,'screen'),
     canAdjust:Boolean(call.active&&userId!==state.user?.id&&state.voice.some(peer=>peer.userId===userId&&peer.conversationId===call.active.conversationId)),
     canModerate:Boolean(membership&&membership.role!=='owner'&&userId!==state.user?.id&&['moderateMembers','kickMembers','banMembers','timeoutMembers','disconnectMembers'].some(key=>UI.hasServerPermission(server,key)))};
 }
@@ -1793,7 +1819,7 @@ function refreshParticipantMenu() {
   const menu=$('#popover-root [data-participant-menu]');if(!menu)return;
   const id=menu.dataset.participantMenu;
   syncMarkup($('#popover-root .popover'),participantMenuMarkup(userFor(id),mediaView.audio.get(id),participantOptions(id)));positionPopover();
-  syncParticipantAudioControls($('#popover-root'),mediaView.audio.get(id));
+  syncParticipantAudioControls($('#popover-root'),mediaView.audio.get(id),mediaView.audio.get(id,'screen'));
 }
 function openContextOptions(event) {
   if(!state.user||document.getSelection()?.isCollapsed===false)return false;

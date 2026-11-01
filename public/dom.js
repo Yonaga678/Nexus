@@ -16,6 +16,9 @@ function patchNode(current,desired) {
   for(const attribute of [...current.attributes])if(!desired.hasAttribute(attribute.name))current.removeAttribute(attribute.name);
   for(const attribute of desired.attributes)if(current.getAttribute(attribute.name)!==attribute.value)current.setAttribute(attribute.name,attribute.value);
   reconcile(current,desired);
+  // A parent reconciliation can replace a child's contents while that child
+  // retains its node identity. Its previous markup shortcut is no longer valid.
+  delete current._nexusMarkup;delete current._typingMarkup;
 }
 function reconcile(parent,desiredParent) {
   const previous=[...parent.childNodes],keyed=new Map(),used=new Set();

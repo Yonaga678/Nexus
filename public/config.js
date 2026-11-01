@@ -1,5 +1,6 @@
 // Easy-to-tune client values. Server-authoritative limits arrive from /api/config.
 export const CONFIG = Object.freeze({
+  projectCredit: 'Made by Skypixel Framework', // Credit shown beside the Nexus version.
   mobileBreakpoint: 760,
   sidebarLeftMin: 220, sidebarLeftMax: 420,
   sidebarRightMin: 260, sidebarRightMax: 480,

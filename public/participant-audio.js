@@ -26,21 +26,29 @@ export class ParticipantAudio {
     if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
       for (const [id, value] of Object.entries(stored).slice(-PARTICIPANT_AUDIO_CONFIG.maxProfiles)) {
         if (!value || typeof value !== 'object') continue;
-        this.settings.set(id, { volume: Math.min(this.maximum, normalizedVolume(value.volume)), muted: value.muted === true });
+        const volume = Math.min(this.maximum, normalizedVolume(value.volume));
+        // Preserve the old shared level until the listener chooses separate levels.
+        this.settings.set(id, { volume, screenVolume: Object.hasOwn(value, 'screenVolume') ? Math.min(this.maximum, normalizedVolume(value.screenVolume)) : volume, muted: value.muted === true });
       }
     }
   }
-  get(userId) { return { volume: PARTICIPANT_AUDIO_CONFIG.defaultVolume, muted: false, ...this.settings.get(userId) }; }
+  get(userId, source = 'microphone') {
+    const saved = this.settings.get(userId);
+    return { volume: (source === 'screen' ? saved?.screenVolume ?? saved?.volume : saved?.volume) ?? PARTICIPANT_AUDIO_CONFIG.defaultVolume, muted: saved?.muted === true };
+  }
   save(userId, value) {
     if (!userId || typeof userId !== 'string') return;
     this.settings.delete(userId);
-    if (value.volume !== PARTICIPANT_AUDIO_CONFIG.defaultVolume || value.muted) this.settings.set(userId, value);
+    if (value.volume !== PARTICIPANT_AUDIO_CONFIG.defaultVolume || value.screenVolume !== PARTICIPANT_AUDIO_CONFIG.defaultVolume || value.muted) this.settings.set(userId, value);
     while (this.settings.size > PARTICIPANT_AUDIO_CONFIG.maxProfiles) this.settings.delete(this.settings.keys().next().value);
     this.dirty = true; clearTimeout(this.saveTimer); this.saveTimer = setTimeout(() => this.flush(), PARTICIPANT_AUDIO_CONFIG.saveDelayMs);
   }
-  setVolume(userId, value) { const current = this.get(userId); this.save(userId, { ...current, volume: Math.min(this.maximum, normalizedVolume(value)) }); }
-  setMuted(userId, muted) { this.save(userId, { ...this.get(userId), muted: Boolean(muted) }); }
-  reset(userId) { this.save(userId, { volume: PARTICIPANT_AUDIO_CONFIG.defaultVolume, muted: false }); }
+  setVolume(userId, value, source = 'microphone') {
+    const current = this.get(userId), screen = this.get(userId, 'screen'), volume = Math.min(this.maximum, normalizedVolume(value));
+    this.save(userId, { volume: source === 'screen' ? current.volume : volume, screenVolume: source === 'screen' ? volume : screen.volume, muted: current.muted });
+  }
+  setMuted(userId, muted) { this.save(userId, { ...this.get(userId), screenVolume: this.get(userId, 'screen').volume, muted: Boolean(muted) }); }
+  reset(userId) { this.save(userId, { volume: PARTICIPANT_AUDIO_CONFIG.defaultVolume, screenVolume: PARTICIPANT_AUDIO_CONFIG.defaultVolume, muted: false }); }
   flush() {
     clearTimeout(this.saveTimer); this.saveTimer = null;
     if (!this.userId || !this.dirty) return;
@@ -88,7 +96,7 @@ export class ParticipantAudio {
     this.onError(boost ? 'Amplification is unavailable. Normal 100% playback is used instead.' : 'Individual volume could not be applied. Enable call audio or reset this person to 100%.');
   }
   reportInputFailure(entry) {
-    const setting = this.get(entry.userId);
+    const setting = this.get(entry.userId, entry.audioSource);
     if (!entry.silenced && !setting.muted && setting.volume > 0) this.report(entry.key, setting.volume > PARTICIPANT_AUDIO_CONFIG.defaultVolume);
   }
   outputFailed(key, audio, stream) {
@@ -120,8 +128,8 @@ export class ParticipantAudio {
       this.reportInputFailure(entry);
     }
   }
-  apply(key, userId, stream, audio, silenced = false) {
-    const setting = this.get(userId), tracks = stream?.getAudioTracks().filter(track => track.readyState === 'live') || [];
+  apply(key, userId, stream, audio, silenced = false, audioSource = 'microphone') {
+    const setting = this.get(userId, audioSource), tracks = stream?.getAudioTracks().filter(track => track.readyState === 'live') || [];
     const signature = tracks.map(track => track.id).join(',');
     const boost = setting.volume > PARTICIPANT_AUDIO_CONFIG.defaultVolume;
     const nativeLevel = Math.min(1, setting.volume / PARTICIPANT_AUDIO_CONFIG.defaultVolume);
@@ -133,7 +141,7 @@ export class ParticipantAudio {
     } catch { /* Devices without writable volume use the processing fallback. */ }
     if (setting.volume === 0) native = true;
     let entry = this.entries.get(key);
-    if (entry && (native || entry.signature !== signature || entry.stream !== stream || entry.userId !== userId || entry.audio !== audio || entry.context !== this.context || entry.context.state === 'closed')) { this.remove(key); entry = null; }
+    if (entry && (native || entry.signature !== signature || entry.stream !== stream || entry.userId !== userId || entry.audioSource !== audioSource || entry.audio !== audio || entry.context !== this.context || entry.context.state === 'closed')) { this.remove(key); entry = null; }
     if (!entry && signature && !native) {
       let source, gain, destination, input;
       try {
@@ -151,7 +159,7 @@ export class ParticipantAudio {
         gain.gain.value = setting.muted || silenced ? 0 : setting.volume / 100;
         source.connect(gain); gain.connect(destination);
         // Only the existing routed HTML output can play the processed stream.
-        entry = { key, source, gain, destination, input, signature, stream, userId, audio, context, level: gain.gain.value, silenced, ready: false, failed: false, outputBlocked: false, pending: null, attempt: 0 };
+        entry = { key, source, gain, destination, input, signature, stream, userId, audioSource, audio, context, level: gain.gain.value, silenced, ready: false, failed: false, outputBlocked: false, pending: null, attempt: 0 };
         this.entries.set(key, entry);
         entry.interrupted = () => {
           if (this.entries.get(key) !== entry || !entry.ready) return;

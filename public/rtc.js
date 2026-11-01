@@ -1,4 +1,4 @@
-import { MEDIA_CONFIG, normalizeMediaPreferences, microphoneConstraints, videoConstraints, videoEncoding } from './media-devices.js';
+import { MEDIA_CONFIG, normalizeMediaPreferences, microphoneConstraints, videoConstraints, videoEncoding, screenCaptureConstraints } from './media-devices.js';
 
 // Easy-to-tune recovery limits. Per-device capture and quality live in media-devices.js.
 export const RTC_CONFIG = Object.freeze({
@@ -113,6 +113,7 @@ export class NexusCall {
   }
   currentCameraTrack() { return this.cameraStream?.getVideoTracks().find(track => track.readyState === 'live') || this.localStream?.getVideoTracks().find(track => track.readyState === 'live') || null; }
   currentScreenTrack() { return this.screenStream?.getVideoTracks().find(track => track.readyState === 'live') || null; }
+  currentScreenAudioTrack() { return this.screenStream?.getAudioTracks().find(track => track.readyState === 'live') || null; }
   currentVideoTrack() { return this.currentScreenTrack() || this.currentCameraTrack(); }
   enqueue(peer, action) { const task = peer.operations.catch(() => {}).then(action); peer.operations = task; return task; }
   async createPeer(socketId, offer = false) {
@@ -123,7 +124,7 @@ export class NexusCall {
     }
     const config = this.getConfig();
     const pc = this.peerFactory({ iceServers: config.iceServers || [], iceTransportPolicy: config.iceTransportPolicy || 'all', bundlePolicy: 'max-bundle' });
-    const peer = { pc, socketId, stream: this.streamFactory(), cameraStream: this.streamFactory(), screenStream: this.streamFactory(),
+    const peer = { pc, socketId, stream: this.streamFactory(), cameraStream: this.streamFactory(), screenStream: this.streamFactory(), screenAudioStream: this.streamFactory(),
       candidates: [], operations: Promise.resolve(), makingOffer: false, ignoreOffer: false,
       polite: String(this.getSocket()?.id).localeCompare(socketId) > 0,
       reportedIssue: false, localCandidates: 0, restarts: 0, timer: null, restartTimer: null, remoteMids: null, negotiated: false };
@@ -135,10 +136,11 @@ export class NexusCall {
       if (candidate) { peer.localCandidates++; this.emit('rtc:signal', { to: socketId, type: 'candidate', data: candidate.toJSON() }).catch(() => {}); }
     };
     pc.ontrack = ({ track, transceiver }) => {
-      const expected=track.kind==='audio'?[peer.remoteMids?.audio]:[peer.remoteMids?.camera,peer.remoteMids?.screen];
+      const expected=track.kind==='audio'?[peer.remoteMids?.audio,peer.remoteMids?.screenAudio]:[peer.remoteMids?.camera,peer.remoteMids?.screen];
       if(expected.some(mid=>mid!=null)&&!expected.includes(transceiver?.mid))return;
       const screen = peer.remoteMids?.screen != null ? transceiver?.mid === peer.remoteMids.screen : transceiver === peer.screenTransceiver || transceiver?.mid != null && transceiver.mid === peer.screenTransceiver?.mid || transceiver === pc.getTransceivers().filter(item => item.mid != null && item.receiver?.track?.kind === 'video')[1];
-      const stream = track.kind === 'audio' ? peer.stream : screen ? peer.screenStream : peer.cameraStream;
+      const screenAudio = track.kind === 'audio' && (peer.remoteMids?.screenAudio != null ? transceiver?.mid === peer.remoteMids.screenAudio : transceiver === peer.screenAudioTransceiver || transceiver?.mid != null && transceiver.mid === peer.screenAudioTransceiver?.mid || transceiver === pc.getTransceivers().filter(item => item.mid != null && item.receiver?.track?.kind === 'audio')[1]);
+      const stream = track.kind === 'audio' ? screenAudio ? peer.screenAudioStream : peer.stream : screen ? peer.screenStream : peer.cameraStream;
       for(const previous of stream.getTracks())if(previous!==track)stream.removeTrack(previous);
       if (!stream.getTracks().some(item => item.id === track.id)) stream.addTrack(track);
       track.onunmute = () => this.onChange(); track.onmute = () => this.onChange(); track.onended = () => this.onChange(); this.onChange();
@@ -174,7 +176,7 @@ export class NexusCall {
     peer.reportedIssue = true; this.connectionIssue = message; this.onError(message); this.onChange();
   }
   async configureSenders(peer, preferences = this.getMediaSettings()) {
-    for (const [sender, encoding] of [[peer.audioTransceiver?.sender, { maxBitrate: MEDIA_CONFIG.audioBitrate }], [peer.cameraTransceiver?.sender, videoEncoding('camera', preferences)], [peer.screenTransceiver?.sender, videoEncoding('screen', preferences)]]) {
+    for (const [sender, encoding] of [[peer.audioTransceiver?.sender, { maxBitrate: MEDIA_CONFIG.audioBitrate }], [peer.cameraTransceiver?.sender, videoEncoding('camera', preferences)], [peer.screenTransceiver?.sender, videoEncoding('screen', preferences)], [peer.screenAudioTransceiver?.sender, { maxBitrate: MEDIA_CONFIG.screenAudioBitrate }]]) {
       if (!sender?.getParameters || !sender.setParameters) continue;
       try { const parameters = sender.getParameters(); if (parameters.encodings?.length) { for (const item of parameters.encodings) Object.assign(item, encoding); await sender.setParameters(parameters); } }
       catch (error) { console.warn('[Nexus media] Browser could not apply an encoding preference.', { name: error.name }); }
@@ -188,6 +190,8 @@ export class NexusCall {
         peer.audioTransceiver=peer.pc.addTransceiver('audio',{direction:'sendrecv'});
         peer.cameraTransceiver=peer.pc.addTransceiver('video',{direction:'sendrecv'});
         peer.screenTransceiver=peer.pc.addTransceiver('video',{direction:'sendrecv'});
+        // Append the optional presentation audio slot; legacy camera/screen MIDs stay stable.
+        peer.screenAudioTransceiver=peer.pc.addTransceiver('audio',{direction:'sendrecv'});
         peer.videoSender=peer.cameraTransceiver.sender;
         peer.ready=this.bindLocalTracks(peer);await peer.ready;
       }
@@ -196,7 +200,8 @@ export class NexusCall {
     } finally { peer.makingOffer = false; }
   }
   async bindLocalTracks(peer) {
-    for(const [transceiver,track,stream] of [[peer.audioTransceiver,this.localStream?.getAudioTracks()[0]||null,this.localStream],[peer.cameraTransceiver,this.currentCameraTrack(),this.cameraStream||this.localStream],[peer.screenTransceiver,this.currentScreenTrack(),this.screenStream]]){
+    for(const [transceiver,track,stream] of [[peer.audioTransceiver,this.localStream?.getAudioTracks()[0]||null,this.localStream],[peer.cameraTransceiver,this.currentCameraTrack(),this.cameraStream||this.localStream],[peer.screenTransceiver,this.currentScreenTrack(),this.screenStream],[peer.screenAudioTransceiver,this.currentScreenAudioTrack(),this.screenStream]]){
+      if (!transceiver) continue; // Older peers offer only the original three slots.
       transceiver.direction='sendrecv';
       if(stream)transceiver.sender.setStreams?.(stream);
       await transceiver.sender.replaceTrack(track);
@@ -242,10 +247,12 @@ export class NexusCall {
     const kind = item => item.receiver?.track?.kind || item.sender.track?.kind;
     const video = offered.filter(item => kind(item) === 'video');
     const resolve = (name, fallback) => offered.find(item => item.mid === peer.remoteMids?.[name]) || fallback;
-    const audio = resolve('audio', offered.find(item => kind(item) === 'audio'));
+    const audioSlots = offered.filter(item => kind(item) === 'audio');
+    const audio = resolve('audio', audioSlots[0]);
+    const screenAudio = resolve('screenAudio', audioSlots.find(item => item !== audio));
     const camera = resolve('camera', video[0]), screen = resolve('screen', video[1]);
     if (!audio || !camera || !screen || camera === screen) throw new Error('The remote call did not offer separate audio, camera and screen slots. Rejoin with an updated client.');
-    const selected = new Set([audio, camera, screen]);
+    const selected = new Set([audio, camera, screen, screenAudio]);
     for (const transceiver of peer.pc.getTransceivers()) {
       if (selected.has(transceiver) || transceiver.stopped) continue;
       await transceiver.sender.replaceTrack(null);
@@ -253,7 +260,7 @@ export class NexusCall {
       // them inactive: stopping a slot with no MID cannot be acknowledged.
       transceiver.direction='inactive';
     }
-    peer.audioTransceiver = audio; peer.cameraTransceiver = camera; peer.screenTransceiver = screen; peer.videoSender = camera.sender;
+    peer.audioTransceiver = audio; peer.cameraTransceiver = camera; peer.screenTransceiver = screen; peer.screenAudioTransceiver = screenAudio; peer.videoSender = camera.sender;
     await this.bindLocalTracks(peer);
   }
   async restartPeer(peer) {
@@ -267,7 +274,7 @@ export class NexusCall {
     if (!this.active) return;
     await this.emit('voice:update', { muted: this.muted, deafened: this.deafened, camera: this.video, sharing: this.sharing }); this.onChange();
   }
-  mediaMids(peer) { return { audio: peer.audioTransceiver.mid, camera: peer.cameraTransceiver.mid, screen: peer.screenTransceiver.mid }; }
+  mediaMids(peer) { return { audio: peer.audioTransceiver.mid, camera: peer.cameraTransceiver.mid, screen: peer.screenTransceiver.mid, ...(peer.screenAudioTransceiver ? { screenAudio: peer.screenAudioTransceiver.mid } : {}) }; }
   async reconnect() { const resume = this.resumeAfterReconnect; this.resumeAfterReconnect = null; if (resume && this.getSocket()?.connected) await this.join(resume.conversationId, { video: resume.video }); }
   applyAudioState() { this.muted = this.preferredMuted || this.deafened || this.stageListener; this.syncAudio(); }
   setAudioState({ muted = false, deafened = false } = {}) {
@@ -333,6 +340,8 @@ export class NexusCall {
         this.cameraStream = cameraStream; cameraStream = null;
       }
       if (screen) screen.contentHint = next.screenFps > 30 ? 'motion' : 'detail';
+      const screenAudio = this.currentScreenAudioTrack();
+      if (screenAudio) screenAudio.enabled = next.screenAudio;
       this.watchInputTracks(); this.onChange();
       await Promise.all([...this.peers.values()].map(peer => this.configureSenders(peer, next)));
     } catch (error) {
@@ -347,10 +356,11 @@ export class NexusCall {
     }
   }
   async replaceVideo() {
-    await Promise.all([...this.peers.values()].filter(peer=>peer.cameraTransceiver&&peer.screenTransceiver).flatMap(peer => [peer.cameraTransceiver.sender.replaceTrack(this.currentCameraTrack()), peer.screenTransceiver.sender.replaceTrack(this.currentScreenTrack())]));
+    await Promise.all([...this.peers.values()].filter(peer=>peer.cameraTransceiver&&peer.screenTransceiver).flatMap(peer => [peer.cameraTransceiver.sender.replaceTrack(this.currentCameraTrack()), peer.screenTransceiver.sender.replaceTrack(this.currentScreenTrack()), ...(peer.screenAudioTransceiver ? [peer.screenAudioTransceiver.sender.replaceTrack(this.currentScreenAudioTrack())] : [])]));
     for (const peer of this.peers.values()) {
       if (peer.cameraTransceiver?.sender.setStreams && this.cameraStream) peer.cameraTransceiver.sender.setStreams(this.cameraStream);
       if (peer.screenTransceiver?.sender.setStreams && this.screenStream) peer.screenTransceiver.sender.setStreams(this.screenStream);
+      if (peer.screenAudioTransceiver?.sender.setStreams && this.screenStream) peer.screenAudioTransceiver.sender.setStreams(this.screenStream);
       await this.configureSenders(peer);
     }
     await this.update();
@@ -386,17 +396,20 @@ export class NexusCall {
     try {
       if (this.sharing) { await this.stopScreen(); return; }
       if (!this.mediaDevices?.getDisplayMedia) throw new Error('This browser cannot share its screen. You can still watch other people’s shared screens.');
-      const stream = await this.mediaDevices.getDisplayMedia({ video: videoConstraints('screen', this.getMediaSettings()), audio: false });
+      const stream = await this.mediaDevices.getDisplayMedia(screenCaptureConstraints(this.getMediaSettings()));
       if (generation !== this.generation) { stopStream(stream); return; }
       this.screenStream = stream; this.sharing = true;
       const track = stream.getVideoTracks()[0];
-      if (track) { track.contentHint = normalizeMediaPreferences(this.getMediaSettings()).screenFps > 30 ? 'motion' : 'detail'; track.onended = () => this.stopScreen().catch(error => this.onError(error.message)); }
+      if (!track) throw new Error('The selected source did not provide a screen video track.');
+      track.contentHint = normalizeMediaPreferences(this.getMediaSettings()).screenFps > 30 ? 'motion' : 'detail'; track.onended = () => this.stopScreen().catch(error => this.onError(error.message));
+      for (const audio of stream.getAudioTracks()) audio.onended = () => this.onChange();
       await this.replaceVideo();
     } catch (error) {
+      if (generation !== this.generation) return;
       stopStream(this.screenStream); this.screenStream = null; this.sharing = false;
-      await Promise.all([...this.peers.values()].map(peer => peer.screenTransceiver?.sender.replaceTrack(null).catch(() => {})));
+      await Promise.all([...this.peers.values()].flatMap(peer => [peer.screenTransceiver?.sender.replaceTrack(null).catch(() => {}), peer.screenAudioTransceiver?.sender.replaceTrack(null).catch(() => {})]));
       throw error;
-    } finally { this.screenPending = false; this.onChange(); }
+    } finally { if (generation === this.generation) { this.screenPending = false; this.onChange(); } }
   }
   async stopScreen() { stopStream(this.screenStream); this.screenStream = null; this.sharing = false; if (this.active) await this.replaceVideo(); }
   disposePeer(peer) {
