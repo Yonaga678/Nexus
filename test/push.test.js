@@ -120,7 +120,7 @@ test('host keys persist privately and reopening schema eleven preserves existing
   const initial = openDatabase(filename); initial.prepare('INSERT INTO users(id,username,displayName,passwordHash,createdAt) VALUES (?,?,?,?,?)').run('u_keep', 'keep_push', 'Existing account', 'existing-fixture-hash', new Date().toISOString());
   initial.exec('DROP TABLE push_outbox;DROP TABLE push_subscriptions;PRAGMA user_version=11;'); initial.close();
   const config = { ...CONFIG, databasePath: filename, uploadPath: path.join(folder, 'uploads'), publicOrigin: 'https://nexus.example.test' };
-  const one = createApp(config, { pushAutoStart: false }); const key = one.push.status().applicationServerKey; assert.equal(one.db.prepare('PRAGMA user_version').get().user_version, 13); one.close();
+  const one = createApp(config, { pushAutoStart: false }); const key = one.push.status().applicationServerKey; assert.equal(one.db.prepare('PRAGMA user_version').get().user_version, 18); one.close();
   const two = createApp(config, { pushAutoStart: false }); assert.equal(two.push.status().applicationServerKey, key); assert.equal(two.db.prepare('SELECT passwordHash FROM users WHERE id=?').get('u_keep').passwordHash, 'existing-fixture-hash'); assert.equal(two.db.prepare('PRAGMA foreign_key_check').all().length, 0); two.close();
 });
 
@@ -140,4 +140,13 @@ test('notification excerpts hide spoilers and bound untrusted names, Markdown an
  const message={authorId:'u',conversationId:'c',text:'# Hello **friend** ||hidden words|| [Docs](https://example.test/private?q=secret)',attachments:JSON.stringify([{type:'image/png',name:'secret.png',spoiler:true},{type:'application/pdf',name:'report.pdf'}])};
  const dm=notificationContent(db,message);assert.equal(dm.title,'Alex (@alex)');assert.ok(dm.body.includes('Hello friend [Spoiler] Docs'));assert.ok(dm.body.includes('Spoiler attachment'));assert.ok(dm.body.includes('report.pdf'));assert.ok(!dm.body.includes('hidden words'));assert.ok(!dm.body.includes('secret.png'));assert.ok(!dm.body.includes('https://'));
  channel={serverName:'Server '+ 'x'.repeat(200),name:'general'};message.text='🔥'.repeat(8000);const server=notificationContent(db,message);assert.ok(Array.from(server.title).length<=NOTIFICATION_CONTENT.titleLength);assert.ok(Array.from(server.body).length<=NOTIFICATION_CONTENT.bodyLength);assert.ok(!server.body.includes('�'));
+});
+
+test('automatic welcome delivers a real mention to its joined member without allowing ordinary self-message alerts',async t=>{
+  const f=await fixture(t),owner=await f.register('welcome_push_owner'),newcomer=await f.register('welcome_push_member'),device=browser(77);assert.equal((await f.subscribe(newcomer,device)).status,200);
+  assert.equal((await f.api('/api/servers',owner.cookie,{name:'Welcome push'})).status,201);const space=(await f.api('/api/bootstrap',owner.cookie)).data.servers[0],channel=space.channels.find(c=>c.type==='text');
+  assert.equal((await f.api('/api/servers/'+space.id,owner.cookie,{welcomeChannelId:channel.id,defaultNotifications:'mentions',joinMessage:'Welcome {user}!',joinMessageIcon:'heart'},'PATCH')).status,200);
+  assert.equal((await f.api('/api/servers/join',newcomer.cookie,{invite:space.invite})).status,200);assert.equal(f.db.prepare('SELECT count(*) AS n FROM push_outbox').get().n,1);await f.push.tick();assert.equal(f.sent.length,1);const payload=JSON.parse(f.sent[0].payload);assert.equal(payload.kind,'mention');assert.equal(payload.conversationId,channel.id);assert.ok(payload.notification.body.startsWith('Welcome: '));
+  await f.message(newcomer,channel.id,'I wrote this @welcome_push_member');await f.push.tick();assert.equal(f.sent.length,1);
+  await f.api('/api/profile',newcomer.cookie,{status:'dnd'},'PATCH');f.db.prepare('DELETE FROM welcome_posts WHERE serverId=? AND userId=?').run(space.id,newcomer.user.id);await f.api('/api/servers/'+space.id+'/leave',newcomer.cookie,{});await f.api('/api/servers/join',newcomer.cookie,{invite:space.invite});await f.push.tick();assert.equal(f.sent.length,1);
 });

@@ -22,7 +22,7 @@ function excerpt(message) {
 function notificationContent(db,message) {
   const author=db.prepare('SELECT displayName,username FROM users WHERE id=?').get(message.authorId);
   const channel=db.prepare('SELECT c.name,s.name AS serverName FROM channels c JOIN servers s ON s.id=c.serverId WHERE c.id=?').get(message.conversationId);
-  const name=plain(author?.displayName||'Nexus member',NOTIFICATION_CONTENT.nameLength),username=plain(author?.username,24),sender=name+(username?` (@${username})`:'');
+  const name=plain(author?.displayName||'Nexus member',NOTIFICATION_CONTENT.nameLength),username=plain(author?.username,24),sender=message.systemKind==='member-joined'?'Welcome':name+(username?` (@${username})`:'');
   return {title:plain(channel?`${channel.serverName} · #${channel.name}`:sender,NOTIFICATION_CONTENT.titleLength),body:plain(channel?`${sender}: ${excerpt(message)}`:`Direct message · ${excerpt(message)}`,NOTIFICATION_CONTENT.bodyLength)};
 }
 module.exports={NOTIFICATION_CONTENT,notificationContent};

@@ -27,14 +27,20 @@ function environment(ChatScroll, { limit = TEST_CONFIG.phoneMaxHeight, following
   const editor = { style: {}, clientWidth: 300, closest: selector => inChat && selector === '#main .composer-area' ? {} : null };
   Object.defineProperty(editor.style, 'height', { set: value => { inputHeight = Math.min(limit, Math.max(TEST_CONFIG.minHeight, parseFloat(value))); } });
   Object.defineProperty(editor, 'scrollHeight', { configurable: true, get: () => {
-    // Reading scrollHeight forces layout before the editor regains its old height.
-    node.scrollTop = node.scrollTop;
+    // The offscreen mirror does not change the live editor or history layout.
     return height;
   } });
   const doc = { activeElement: editor };
   const scroll = new ChatScroll({ getFollow: () => following, setFollow: value => { following = value; }, getHistory: () => false, motion: () => true, onChange: () => { changes++; } });
   scroll.bind(node); node.scrollTop = height - node.clientHeight - gap;
-  const resize = vm.runInNewContext('(' + resizeSource + ')', { CONFIG, $: selector => selector === '#message-input' ? editor : null, syncComposerPlaceholder() {}, chatScroll: scroll });
+  const composerSizer={resize(input,preserve){
+    // The production sizer measures a separate hidden field, then writes only
+    // the final height. This fixture models the browser's resulting scroll clamp.
+    const next=Math.min(limit,Math.max(TEST_CONFIG.minHeight,input.scrollHeight));
+    if(next===inputHeight)return false;
+    preserve(()=>{input.style.height=`${next}px`;});return true;
+  }};
+  const resize = vm.runInNewContext('(' + resizeSource + ')', { CONFIG, $: selector => selector === '#message-input' ? editor : null, syncComposerPlaceholder() {}, composerSizer, chatScroll: scroll });
   return { node, editor, doc, scroll, resize, following: () => following, changes: () => changes, inputHeight: () => inputHeight };
 }
 
@@ -72,7 +78,7 @@ test('composer measurements do not interrupt a smooth jump to the latest or a pi
 });
 test('editing a modal caption does not reposition the conversation behind it', async () => {
   const { ChatScroll } = await load(), f = environment(ChatScroll, { inChat: false, gap: 30 });
-  let guarded = 0; f.scroll.preserveLayout = () => { guarded++; };
+  let guarded = 0; f.scroll.preserveLayout = update => { guarded++;update(); };
   f.resize(); assert.equal(guarded, 0); assert.equal(f.inputHeight(), TEST_CONFIG.phoneMaxHeight);
 });
 test('a failed layout measurement restores scroll state and a replaced conversation is left untouched', async () => {

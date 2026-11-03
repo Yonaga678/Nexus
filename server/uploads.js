@@ -13,6 +13,17 @@ function isoMediaType(header) {
   return null;
 }
 
+// Custom welcome artwork remains referenced by both saved settings and events.
+function orphanedUploads(db,cutoff) {
+  return db.prepare(`SELECT f.* FROM files f WHERE f.conversationId IS NULL AND f.createdAt<?
+    AND NOT EXISTS (SELECT 1 FROM users u WHERE u.avatar='/files/'||f.id OR u.banner='/files/'||f.id)
+    AND NOT EXISTS (SELECT 1 FROM servers s WHERE s.icon='/files/'||f.id OR s.banner='/files/'||f.id OR s.joinMessageIcon='/files/'||f.id)
+    AND NOT EXISTS (SELECT 1 FROM channels c WHERE c.cover='/files/'||f.id)
+    AND NOT EXISTS (SELECT 1 FROM server_roles r WHERE r.icon='/files/'||f.id)
+    AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.systemKind='member-joined'
+      AND json_extract(CASE WHEN json_valid(m.systemData) THEN m.systemData ELSE '{}' END,'$.icon')='/files/'||f.id)`).all(cutoff);
+}
+
 // Disk storage bounds memory regardless of the configured multi-gigabyte limit.
 function installUploads(app, ctx) {
   const { db, config, onFileRemoved, onFileCommitted, auth, permission, HttpError, id, now, imageType, PROFILE_IMAGE_TYPES, limit, text } = ctx;
@@ -23,7 +34,7 @@ function installUploads(app, ctx) {
   function validateTarget(req, purpose) {
     if (!['server','channel','role'].includes(purpose)) return null;
     const serverId = text(req.query.serverId, 80, 'Server ID', 1);
-    permission(serverId, req.userId, purpose==='channel'?'manageChannels':purpose==='role'?'manageRoles':'manageServer'); return serverId;
+    permission(serverId, req.userId, purpose==='channel'?'editChannels':purpose==='role'?'manageRoles':'manageServer'); return serverId;
   }
   const maximum = purpose => purpose === 'profile' ? config.maxProfileBytes : ['server','channel','role'].includes(purpose) ? config.maxServerImageBytes : config.maxUploadBytes;
   async function commit(file, ownerId, purpose, serverId) {
@@ -120,14 +131,10 @@ function installUploads(app, ctx) {
       db.prepare('DELETE FROM upload_sessions WHERE id=?').run(upload.id); remove(`.${upload.id}`);
     }
     const cutoff = new Date(Date.now()-config.uploadExpiryMs).toISOString();
-    for (const file of db.prepare(`SELECT f.* FROM files f WHERE f.conversationId IS NULL AND f.createdAt<?
-      AND NOT EXISTS (SELECT 1 FROM users u WHERE u.avatar='/files/'||f.id OR u.banner='/files/'||f.id)
-      AND NOT EXISTS (SELECT 1 FROM servers s WHERE s.icon='/files/'||f.id OR s.banner='/files/'||f.id)
-      AND NOT EXISTS (SELECT 1 FROM channels c WHERE c.cover='/files/'||f.id)
-      AND NOT EXISTS (SELECT 1 FROM server_roles r WHERE r.icon='/files/'||f.id)`).all(cutoff)) {
+    for (const file of orphanedUploads(db,cutoff)) {
       db.prepare('DELETE FROM files WHERE id=?').run(file.id); remove(file.diskName);
     }
   }, 60000); janitor.unref();
   return () => clearInterval(janitor);
 }
-module.exports = { installUploads, isoMediaType };
+module.exports = { installUploads, isoMediaType, orphanedUploads };

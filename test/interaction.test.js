@@ -26,7 +26,7 @@ test('mention parsing ignores escaped mentions and code; spoiler metadata accept
  assert.equal(markSpoilers(files,['image'],4)[0].spoiler,true);assert.equal(files[0].spoiler,undefined);
  assert.equal(markSpoilers(files,['document'],4)[1].spoiler,true);
  for(const value of [['missing'],['image','image'],true])assert.throws(()=>markSpoilers(files,value,4),/valid attachment/);
- assert.deepEqual(normalizePreferences({palette:'blue',soundVolume:0,motion:false}),{palette:'blue',soundVolume:0,motion:false});
+ assert.deepEqual(normalizePreferences({palette:'blue',soundVolume:0,motion:false}),{palette:'blue',soundVolume:100,motion:false});
  for(const patch of [{palette:'unknown'},{soundVolume:101},{sounds:'yes'},{sidebarLeft:500},{userId:'other'}])assert.throws(()=>normalizePreferences(patch),/valid account/);
 });
 test('pin navigation remains in history mode through native scroll events and later image resizing',async t=>{

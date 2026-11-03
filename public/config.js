@@ -1,5 +1,8 @@
 // Easy-to-tune client values. Server-authoritative limits arrive from /api/config.
 export const CONFIG = Object.freeze({
+  donationUrl: 'https://revolut.me/norbertbaricz',
+  welcomeIcons: Object.freeze([['nexus','Nexus'],['server','Server icon'],['hash','Channel'],['voice','Voice'],['megaphone','Announcement'],['chat','Chat'],['image','Image'],['mic','Microphone'],['star','Star'],['book','Book'],['code','Code'],['game','Game'],['music','Music'],['heart','Heart'],['flag','Flag'],['shield','Shield'],['sparkle','Sparkles'],['folder','Folder'],['help','Help'],['grid','Grid'],['list','List'],['crown','Crown'],['people','Community'],['rocket','Rocket']].map(option=>Object.freeze(option))),
+  maxChannelTopicLength: 8000,
   projectCredit: 'Made by Skypixel Framework', // Credit shown beside the Nexus version.
   mobileBreakpoint: 760,
   sidebarLeftMin: 220, sidebarLeftMax: 420,
@@ -14,6 +17,8 @@ export const CONFIG = Object.freeze({
   draftPrefix: 'nexus.draft.',
   viewStoragePrefix: 'nexus.view.', // Durable per-account navigation with independent tab restoration.
   maxMessageLength: 8000,
+  maxCustomStatusLength: 128,
+  statusMenuWidth: 280,
   maxUploadBytes: 5 * 1024 ** 3,
   maxProfileBytes: 5 * 1024 ** 3,
   maxServerImageBytes: 5 * 1024 ** 3,

@@ -16,6 +16,9 @@ Creator badges use an immutable account ID. On a fresh installation the reserved
 
 ## Blocking and provider GIFs
 
+Directory avatar reads are an explicit, narrow exception for administrative identification. A blocked-list URL requires the authenticated account to own that live block. A moderation URL requires current membership and a moderation-reading permission in the specified server, plus a current ban/mute entry for the picture owner. Both require a profile-purpose file assigned as that user's current avatar. They do not grant access to a banner, older/unassigned image, attachment, file metadata/download or compatibility output. Each read rechecks scope, role/membership and expiry; responses remain private/no-store. Ordinary blocked profile and media URLs still fail.
+
+
 Blocks are stored by immutable account ID with ownership and foreign-key constraints. HTTP history, pins, search, files, unread counts and live delivery enforce the block on the server. Direct contact and signaling are denied while either side blocks the other. The client closes existing peer transports and removes their playback elements. Server moderators retain their normal administrative powers; blocking is not a ban or deletion.
 
 GIPHY requests originate from authenticated browsers using a web API key. The key is browser-visible by design and must be domain-restricted with the provider. Nexus cookies are omitted from these requests. The backend accepts only validated HTTPS GIPHY CDN references as provider attachments, applies normal attachment permissions and persists no provider API key inside messages. See GIF_SEARCH.md.
@@ -33,7 +36,7 @@ The application offers uploaded image Download only for DMs and Media channels a
 
 The Markdown renderer used for messages, captions, rules, biographies and descriptions bounds input length and nesting, escapes raw HTML, and permits HTTP(S) links without embedded credentials. It never executes message markup or embeds arbitrary HTML. Mentions in code examples or escaped `@` text do not create notification recipients. Server `@everyone` requires an explicit non-basic permission, a group-mention rate limit and current recipient/channel access; it cannot cross a private-channel boundary.
 
-Account preference routes require a current session and accept only eight documented portable keys with validated types/ranges. Partial changes merge on the server and emit only to that account's authenticated sessions. Client queues are namespaced by immutable account ID; a late response after sign-out/account switch cannot apply to another account. Preferences are not an end-to-end encrypted vault. Device panel sizes and OS notification permission are not uploaded as portable preferences.
+Account preference routes require a current session and accept only documented portable keys with validated types/ranges. Partial changes merge on the server and emit only to that account's authenticated sessions. Client queues are namespaced by immutable account ID; a late response after sign-out/account switch cannot apply to another account. Preferences are not an end-to-end encrypted vault. Device panel sizes and OS notification permission are not uploaded as portable preferences.
 
 Pin lists/counts/read receipts require conversation access and filter blocked authors. Monotonic pin revisions and bounded read acknowledgements prevent acknowledging a newer unseen pin by replaying an older read. A pin receipt is an account's notification state, not another participant's message read receipt.
 
@@ -83,3 +86,25 @@ Schema 12 stores private push subscriptions and an expiring outbox. Authenticate
 Each subscription references a live account session with cascading deletion. Logout, password reset and account deletion remove its delivery authority. Sending rechecks DND, blocks, conversation access, read state and recent per-device foreground activity. The worker accepts only the current account binding and fixed generic alert content; navigation accepts only validated same-origin conversation identifiers. In-flight provider requests cannot be recalled. Bounded queues, coalescing, per-account settings/test limits, timeouts and job expiry reduce abuse; they do not guarantee delivery or replace host capacity controls.
 
 Web Push payloads use the standard encrypted content encoding and VAPID supplied by the pinned web-push dependency. Generic routing metadata is encrypted in transport, but provider timing, endpoint and the operating system's visible notification remain observable. This is not a claim of end-to-end encrypted chat or host-inaccessible storage. Worker IndexedDB contains minimal binding/public-key data, with no messages or private signing key. It has no fetch handler/private offline cache. See [push operation](PUSH_NOTIFICATIONS.md).
+
+## Community joining and customization
+
+Join previews are authenticated and rate limited. A private server requires its valid invitation or current membership; previews omit invitation codes, private channels and member rosters. Public and invitation joins both require explicit acceptance of the current nonempty rulebook fingerprint, checked again on the backend. Acceptance records an account acknowledgment, not proof of human reading. Banned users remain denied. Empty-rule servers retain legacy API compatibility.
+
+Configured welcome targets must belong to the same server, be public text channels and be visible to the newcomer. Membership, acknowledgment and an optional welcome commit together. System kind/data come only from the backend; normal message submission cannot forge them. Editing a system welcome is rejected, and deleting it requires message moderation. Each real membership insertion can produce one welcome; duplicate joins while already a member are idempotent. The existing 30-join-per-account-per-minute limit and normal API limits remain enforced. Template expansion is bounded by the normal message size.
+
+Custom welcome icons require Manage server and an existing server-purpose image belonging to that same server. Foreign images, external URLs and arbitrary markup are rejected. Schema 18 stores validated numeric crop metadata, never CSS. Saved server settings and historical welcome events both retain the file during orphan cleanup. A deleted uploader’s settings/event references reset to Nexus before their file is removed. The existing authenticated server-file visibility policy remains authoritative.
+
+Channel links resolve only against the supplied authorized server channels. Unknown/ambiguous references remain text and code stays literal. Markdown still escapes HTML and allows only safe HTTP(S) links. Theme names are allowlisted local styles, never arbitrary CSS URLs. Owner display customization changes no capabilities or ownership and cannot create an assignable reserved role. Moderation searches use bound query values and bounded pages under the existing capability checks.
+
+## Reaction identity reader
+
+GET message reactions requires the same authenticated conversation/channel/history access as the message itself. The emoji and bounded offset are validated; identity queries use SQL parameters, deterministic order and a 30-row limit. A separate account read limit applies. Results contain existing public user fields, not password hashes or account recovery details, and exclude both directions of a block. History reaction metadata applies the same block filter. POST reaction toggling retains its previous permission/validation flow.
+
+The UI discards late replies after an account, message, emoji or dialog change. Errors clear the rendered people and pause automatic retries. This feature neither grants Add reactions nor changes private-channel access. Names and emoji labels are escaped before rendering. Current production sound code is unchanged by the separate design audition.
+
+## Installation and floating calls
+
+Installation remains browser-owned and requires its consent and a secure public origin. Root worker registration is independent of notification permission, does not enroll push and does not cache private application data. The existing worker account/session binding remains authoritative.
+
+Floating-call documents are native same-origin picture-in-picture windows, never arbitrary navigated popups. They use bundled styles/font, escaped text via DOM textContent and fixed local controls. A video preview contains only a borrowed video track and stays muted; existing receive-audio gates remain in the opener. Closing the view never calls stop on borrowed tracks. Sources are restricted to the current room, published live tracks and allowed participants. Account/call generation checks discard late windows, and media-session handlers are removed after the call. Browser capability/permission checks fail closed without acquiring another device or bypassing normal channel/stage call permissions. The picture-in-picture Permissions-Policy is limited to self.

@@ -14,7 +14,8 @@ export function installGestures({ enabled, dismissToast, closeModal, closePopove
   const clearHold = () => { if (hold !== null) win.clearTimeout(hold); hold = null; };
   const reset = () => {
     clearHold();
-    if (start?.kind === 'message') { start.node.style.removeProperty('--swipe-x'); start.node.classList.remove('swiping'); }
+    const message=start?.messageNode||(start?.kind==='message'?start.node:null);
+    if(message){message.style.removeProperty('--swipe-x');message.classList.remove('swiping');}
     start = null;
   };
   const cancel = () => { if(suppress?.awaitingRelease){suppress.awaitingRelease=false;suppress.until=Date.now()+CONFIG.gestureClickSuppressMs;}reset(); };
@@ -32,12 +33,14 @@ export function installGestures({ enabled, dismissToast, closeModal, closePopove
     if (start !== current || current.cancelled || !enabled()) return;
     consumed(current.node);
     suppress.pointerId = current.id; suppress.awaitingRelease = true;
+    suppress.compatibilityPending=true;suppress.x=current.x;suppress.y=current.y;
     if (current.kind === 'context') contextOptions?.(current.context);
     else if (current.kind === 'person') userOptions?.(current.userId, current.node);
     else if (current.kind === 'message') messageOptions?.(current.messageId);
     reset();
   };
   const down = event => {
+    if(suppress&&!suppress.awaitingRelease)suppress=null;
     reset();
     if (!enabled() || !['touch','pen'].includes(event.pointerType) || event.isPrimary === false) return;
     const target = event.target;
@@ -55,6 +58,9 @@ export function installGestures({ enabled, dismissToast, closeModal, closePopove
     else if (contextOptions && context) start = { kind: 'context', node: context.node, context };
     else if (drawer) start = { kind: 'drawer', node: doc.querySelector('#app') };
     if (!start) return;
+    // Inline mentions and author controls remain tappable/holdable, while a
+    // deliberate horizontal drag keeps the same reply swipe as adjacent text.
+    if(message&&!target.closest('.message-actions,.reactions')&&target.closest('[data-action=profile],[data-action=channel-link]'))start.messageNode=message;
     Object.assign(start, { id: event.pointerId, x: event.clientX, y: event.clientY, drawer: ['message','context','person','drawer'].includes(start.kind) ? drawer : null });
     if (['message','context','person'].includes(start.kind)) { const current = start; hold = win.setTimeout(() => openHold(current), CONFIG.messageHoldMs); }
   };
@@ -64,14 +70,14 @@ export function installGestures({ enabled, dismissToast, closeModal, closePopove
     if (Math.hypot(dx, dy) > CONFIG.gestureCancelDistance) clearHold();
     if (currentVerticalScroll(start.kind, dx, dy)) { start.cancelled = true; return; }
     if (start.cancelled || Math.abs(dx) <= CONFIG.gestureCancelDistance || Math.abs(dx) <= Math.abs(dy) * CONFIG.gestureAxisRatio) return;
-    if (start.kind === 'message' || start.kind === 'toast' || start.kind === 'viewer' || start.drawer) {
+    if (start.kind === 'message' || start.messageNode || start.kind === 'toast' || start.kind === 'viewer' || start.drawer) {
       if (event.cancelable) event.preventDefault();
       try { start.node.setPointerCapture?.(event.pointerId); } catch { /* Optional on older touch engines. */ }
-      if (start.kind === 'message' && !start.drawer) { start.node.classList.add('swiping'); start.node.style.setProperty('--swipe-x', `${Math.max(-CONFIG.gesturePreviewDistance, Math.min(CONFIG.gesturePreviewDistance, dx))}px`); }
+      if ((start.kind === 'message'||start.messageNode) && !start.drawer) { const message=start.messageNode||start.node;message.classList.add('swiping'); message.style.setProperty('--swipe-x', `${Math.max(-CONFIG.gesturePreviewDistance, Math.min(CONFIG.gesturePreviewDistance, dx))}px`); }
     }
   };
   const up = event => {
-    if (suppress?.awaitingRelease && suppress.pointerId === event.pointerId) { suppress.awaitingRelease = false; suppress.until = Date.now() + CONFIG.gestureClickSuppressMs; }
+    if (suppress?.awaitingRelease && suppress.pointerId === event.pointerId) { suppress.awaitingRelease = false; suppress.until = Date.now() + CONFIG.gestureClickSuppressMs;suppress.x=event.clientX;suppress.y=event.clientY; }
     const current = start;
     if (!current || current.id !== event.pointerId) { reset(); return; }
     const threshold = current.kind === 'toast' ? CONFIG.toastSwipeDistance : current.kind === 'modal' ? CONFIG.modalSwipeDistance : current.kind === 'message' ? CONFIG.replySwipeDistance : CONFIG.drawerSwipeDistance;
@@ -79,7 +85,7 @@ export function installGestures({ enabled, dismissToast, closeModal, closePopove
     reset();
     if (!enabled() || current.cancelled) return;
     if (current.drawer && swipeDirection(dx, dy, CONFIG.drawerSwipeDistance) === current.drawer.direction) { consumed(current.node); current.drawer.action(); }
-    else if (current.kind === 'message' && ['left','right'].includes(direction)) { consumed(current.node); if (direction === 'right' && canReply?.()) reply?.(current.messageId); else messageOptions?.(current.messageId); }
+    else if ((current.kind === 'message'||current.messageNode) && ['left','right'].includes(direction)) { const messageId=current.messageNode?.dataset.message||current.messageId;consumed(current.node); if (direction === 'right' && canReply?.()) reply?.(messageId); else messageOptions?.(messageId); }
     else if (current.kind === 'toast' && ['left','right'].includes(direction)) { consumed(current.node); dismissToast(current.node); }
     else if (current.kind === 'modal' && direction === 'down') { consumed(current.node); closeModal(); }
     else if (current.kind === 'viewer' && ['left','right'].includes(direction)) { consumed(current.node); viewerNavigate(direction === 'left' ? 1 : -1); }
@@ -101,7 +107,9 @@ export function installGestures({ enabled, dismissToast, closeModal, closePopove
   }
   doc.addEventListener('visibilitychange', () => { if(doc.hidden)cancel(); }, { signal });
   for (const type of ['click','contextmenu']) doc.addEventListener(type, event => {
-    if (suppress && (suppress.awaitingRelease || Date.now() < suppress.until) && suppress.node.contains(event.target)) { event.preventDefault(); event.stopImmediatePropagation(); }
+    // Opening a dialog can retarget the compatibility click to a row under the finger.
+    const retargeted=suppress?.compatibilityPending&&Number.isFinite(event.clientX)&&Number.isFinite(event.clientY)&&Math.hypot(event.clientX-suppress.x,event.clientY-suppress.y)<=CONFIG.gestureCancelDistance&&(type!=='click'||event.detail!==0);
+    if (suppress && (suppress.awaitingRelease || Date.now() < suppress.until) && (suppress.node.contains(event.target)||retargeted)) { if(type==='click')suppress.compatibilityPending=false;event.preventDefault(); event.stopImmediatePropagation(); }
     else if (type === 'contextmenu' && start && !start.cancelled && ['person','context','message'].includes(start.kind)) { event.preventDefault(); event.stopImmediatePropagation(); openHold(start); }
   }, { capture: true, signal });
   return () => { cancel(); controller.abort(); };

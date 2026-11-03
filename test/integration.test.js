@@ -280,7 +280,8 @@ test('discovery lists real opted-in servers, keeps private metadata hidden and h
   await api(`/api/servers/${created}`, { cookie: alice.cookie, method: 'PATCH', body: { publicListing: false } });
   assert.equal((await api('/api/discovery', { cookie: viewer.cookie })).data.servers.some(s => s.id === created), false);
   await api(`/api/servers/${created}`, { cookie: alice.cookie, method: 'PATCH', body: { publicListing: true } });
-  assert.equal((await api(`/api/servers/${created}/join-public`, { cookie: viewer.cookie, method: 'POST', body: {} })).status, 200);
+  const joinPreview=(await api(`/api/servers/${created}/join-preview`,{cookie:viewer.cookie})).data.server;
+  assert.equal((await api(`/api/servers/${created}/join-public`, { cookie: viewer.cookie, method: 'POST', body: {rulesAccepted:true,rulesVersion:joinPreview.rulesVersion} })).status, 200);
   assert.equal((await api('/api/discovery', { cookie: viewer.cookie })).data.servers.find(s => s.id === created).joined, true);
   assert.equal((await api('/api/bootstrap', { cookie: viewer.cookie })).data.servers.find(s => s.id === created).rules, listing.rules);
 });
@@ -742,7 +743,7 @@ test('account preferences are private, merge partial patches, and synchronize se
  const observer=await connect(second),update=observer.wait('preferences:updated',value=>value.preferences.palette==='blue');
  assert.equal((await api('/api/preferences',{cookie:a.cookie,method:'PATCH',body:{preferences:{palette:'blue',soundVolume:31}}})).status,200);assert.equal((await update).revision,1);
  await api('/api/preferences',{cookie:second,method:'PATCH',body:{preferences:{motion:false}}});
- const saved=(await api('/api/preferences',{cookie:a.cookie})).data;assert.equal(saved.preferences.palette,'blue');assert.equal(saved.preferences.soundVolume,31);assert.equal(saved.preferences.motion,false);
+ const saved=(await api('/api/preferences',{cookie:a.cookie})).data;assert.equal(saved.preferences.palette,'blue');assert.equal(saved.preferences.soundVolume,100);assert.equal(saved.preferences.motion,false);
  assert.equal((await api('/api/preferences',{cookie:b.cookie})).data.preferences.palette,'coral');
  assert.equal((await api('/api/preferences',{cookie:a.cookie,method:'PATCH',body:{preferences:{sidebarLeft:1000}}})).status,400);
  assert.equal((await api('/api/preferences',{cookie:a.cookie,method:'PATCH',body:{preferences:{soundVolume:101}}})).status,400);

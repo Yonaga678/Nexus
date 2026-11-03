@@ -35,6 +35,7 @@ test('return-to-call strip follows the active call across DMs, servers and other
   assert.equal((html.match(/data-action="leave-voice"/g)||[]).length,1);
  }
  state.activeConv=room.id;state.view='voice';assert.equal(ui.callDockMarkup(state,call),'');
+ state.view='home';assert.ok(ui.callDockMarkup(state,call));
  state.view='chat';assert.ok(ui.callDockMarkup(state,call));
  const peer={id:'u_peer',displayName:'Member <test> "one"',username:'peer'};state.users.push(peer);state.dms.push({id:'dm_live',peerId:peer.id});
  state.activeServer=null;state.activeConv='dm_live';call.active.conversationId='dm_live';
@@ -500,7 +501,7 @@ test('preferences omit retired density and sidebar switches while the conversati
  const ui=await browserModule('ui.js'),state=fixture();
  const html=ui.settingsPageMarkup(state,'preferences',{sounds:true,motion:true,gestures:true,soundVolume:45,compact:true,members:true},state.user);
  for(const old of ['Compact messages','Member sidebar','pref-compact','pref-members','compact messages follow'])assert.ok(!html.includes(old));
- for(const active of ['Sounds','Animations','Touch gestures','notification-preferences'])assert.ok(html.includes(active));
+ for(const active of ['Animations','Show scrollbars','notification-preferences'])assert.ok(html.includes(active));
  assert.ok(ui.chatMarkup(state).includes('data-action="toggle-members"'));
 });
 
@@ -528,4 +529,74 @@ test('member menu labels and reset update both live audio sliders independently'
  const input=value=>({max:'200',value:String(value),setAttribute(key,v){this[key]=v;}}),mic=input(65),screen=input(140),micOutput={},screenOutput={},nodes={'#participant-volume':mic,'#participant-screen-volume':screen,'#participant-volume-value':micOutput,'#participant-screen-volume-value':screenOutput};
  syncParticipantAudioControls({querySelector:selector=>nodes[selector]},{volume:35},{volume:160});assert.equal(mic.value,'35');assert.equal(screen.value,'160');assert.equal(micOutput.textContent,'35%');assert.equal(screenOutput.textContent,'160%');
  syncParticipantAudioControls({querySelector:selector=>nodes[selector]},{volume:100},{volume:100});assert.equal(mic.value,'100');assert.equal(screen.value,'100');
+});
+
+test('custom status is escaped in members and profiles while DM list rows retain only the latest message',async()=>{
+ const ui=await browserModule('ui.js'),state=fixture();
+ const message='Making **progress** <img src=x onerror=alert(1)> 🚀';state.user.customStatus=message;state.user.preferredStatus='dnd';
+ const safe='Making **progress** &lt;img src=x onerror=alert(1)&gt; 🚀';
+ for(const markup of [ui.renderMembers(state),ui.profileMarkup(state,state.user),ui.profileCard(state.user,{editable:true}),ui.userBarMarkup(state,{}),ui.statusMenuMarkup(state.user),ui.customStatusFormMarkup(state)]){
+  assert.ok(markup.includes(safe));assert.ok(!markup.includes('<img src=x'));assert.ok(!markup.includes('<strong>progress</strong>'));
+ }
+ assert.match(ui.statusMenuMarkup(state.user),/data-action="custom-status"/);assert.match(ui.statusMenuMarkup(state.user),/data-status="dnd" aria-pressed="true"/);
+ const peer={...state.user,id:'u_peer',username:'peer',displayName:'Peer'};state.users.push(peer);state.dms=[{id:'dm_peer',peerId:peer.id,lastMessage:{text:'Last message stays visible',attachments:[]}}];state.activeServer=null;state.activeConv='dm_peer';state.homeTab='inbox';
+ for(const markup of [ui.renderMembers(state),ui.chatHeader(state,peer.displayName,{dm:true,topic:'Online'})])assert.ok(markup.includes(safe));
+ const sidebar=ui.sidebarMainMarkup(state);assert.ok(sidebar.includes('Last message stays visible'));assert.ok(!sidebar.includes(safe));assert.doesNotMatch(sidebar,/data-custom-status=/);
+ assert.match(ui.profileMarkup(state,peer),/class="profile-avatar-row">[\s\S]*?class="profile-custom-status"/);
+ assert.match(ui.profileCard(peer,{editable:true}),/class="profile-avatar-row profile-preview-identity-row">[\s\S]*?class="profile-custom-status"/);
+ assert.ok(!ui.profileCard(peer,{editable:true}).includes('profile-preview-custom-status'));
+ state.config.maxCustomStatusLength=64;assert.match(ui.customStatusFormMarkup(state),/maxlength="64"/);
+ assert.match(ui.customStatusFormMarkup(state),/data-action="reset-custom-status"/);
+});
+test('clearing custom status hides its text and bubble while preserving presence and latest-message previews',async()=>{
+ const ui=await browserModule('ui.js'),state=fixture();state.user.customStatus='';state.user.preferredStatus='dnd';
+ assert.match(ui.customStatusMarkup(state.user),/hidden><\/span>/);
+ assert.match(ui.customStatusMarkup(state.user,{profile:true}),/hidden><\/span>/);
+ assert.match(ui.userBarMarkup(state,{}),/Do not disturb<\/small>/);
+ assert.match(ui.statusMenuMarkup(state.user),/Set a custom status/);
+ assert.match(ui.customStatusFormMarkup(state),/value="" maxlength="128"/);
+});
+
+test('New message uses real server contacts rather than cached server members or previous username results',async()=>{
+ const vm=require('node:vm'),ui=await browserModule('ui.js'),{normalizeUsernameQuery}=await browserModule('chat-tools.js');
+ const app=readFileSync(path.join(MODULE_ROOT,'app.js'),'utf8'),code=app.slice(app.indexOf('async function searchDMContacts('),app.indexOf('\nasync function openDM(',app.indexOf('async function searchDMContacts(')));
+ const self={id:'u_owner',username:'owner',displayName:'Owner'},roxy={id:'u_roxy',username:'roxy',displayName:'Roxy'},bob={id:'u_bob',username:'bob',displayName:'Bob'},blocked={id:'u_blocked',username:'blocked',displayName:'Blocked'};
+ const input={value:''},results={scrollTop:0,markup:''},calls=[],responses=[{users:[bob,blocked],nextCursor:null},{users:[roxy],nextCursor:null},{users:[],nextCursor:null}];
+ const context=vm.createContext({searchRevision:0,modalType:'search:new-dm',state:{user:self,users:[self,roxy],blockedIds:[blocked.id]},CONFIG:{usernameSearchMinLength:2},dmContactsPage:{users:[],cursor:null},normalizeUsernameQuery,UI:ui,e:ui.escape,icon:()=>'', $:selector=>selector==='#workspace-search'?input:results,syncMarkup:(node,html)=>{node.markup=html;},request:async route=>{calls.push(route);return responses.shift();},toast(){}});
+ const run=vm.runInContext('('+code+')',context);await run('');assert.equal(calls[0],'/api/dms/contacts');assert.ok(results.markup.includes('Bob'));assert.ok(!results.markup.includes('Roxy'));assert.ok(!results.markup.includes('Blocked'));
+ input.value='@roxy';await run('@roxy');assert.equal(calls[1],'/api/users?q=%40roxy');assert.ok(results.markup.includes('Roxy'));
+ input.value='';await run('');assert.equal(calls[2],'/api/dms/contacts');assert.ok(!results.markup.includes('Roxy'));assert.ok(results.markup.includes('No previous conversations yet'));
+ input.value='r';await run('r');assert.equal(calls.length,3);assert.ok(results.markup.includes('at least 2 characters'));
+});
+test('late recent-contact responses cannot overwrite a typed username search or contaminate its user cache',async()=>{
+ const vm=require('node:vm'),ui=await browserModule('ui.js'),{normalizeUsernameQuery}=await browserModule('chat-tools.js');
+ const app=readFileSync(path.join(MODULE_ROOT,'app.js'),'utf8'),code=app.slice(app.indexOf('async function searchDMContacts('),app.indexOf('\nasync function openDM(',app.indexOf('async function searchDMContacts(')));
+ const input={value:''},results={scrollTop:0,markup:''};let release;
+ const context=vm.createContext({searchRevision:0,modalType:'search:new-dm',state:{user:{id:'u_owner'},users:[],blockedIds:[]},CONFIG:{usernameSearchMinLength:2},dmContactsPage:{users:[],cursor:null},normalizeUsernameQuery,UI:ui,e:ui.escape,icon:()=>'', $:selector=>selector==='#workspace-search'?input:results,syncMarkup:(node,html)=>{node.markup=html;},request:route=>route==='/api/dms/contacts'?new Promise(resolve=>{release=resolve;}):Promise.resolve({users:[{id:'u_found',username:'found',displayName:'Found person'}]}),toast(){}});
+ const run=vm.runInContext('('+code+')',context),pending=run('');input.value='found';context.searchRevision++;await run('found');release({users:[{id:'u_old',username:'old',displayName:'Stale recent contact'}],nextCursor:null});await pending;
+ assert.ok(results.markup.includes('Found person'));assert.ok(!results.markup.includes('Stale recent contact'));assert.equal(context.state.users.some(user=>user.id==='u_old'),false);
+});
+test('recent-contact pages append without duplicates, retain scrolling and keep existing contacts on retryable failures',async()=>{
+ const vm=require('node:vm'),ui=await browserModule('ui.js'),{normalizeUsernameQuery}=await browserModule('chat-tools.js');
+ const app=readFileSync(path.join(MODULE_ROOT,'app.js'),'utf8'),code=app.slice(app.indexOf('async function searchDMContacts('),app.indexOf('\nasync function openDM(',app.indexOf('async function searchDMContacts(')));
+ const a={id:'u_a',username:'alpha',displayName:'Alpha'},b={id:'u_b',username:'beta',displayName:'Beta'},input={value:''},results={scrollTop:77,markup:''},calls=[];let fail=false;
+ const context=vm.createContext({searchRevision:0,modalType:'search:new-dm',state:{user:{id:'u_owner'},users:[a],blockedIds:[]},CONFIG:{usernameSearchMinLength:2},dmContactsPage:{users:[a],cursor:'next_page'},normalizeUsernameQuery,UI:ui,e:ui.escape,icon:()=>'', $:selector=>selector==='#workspace-search'?input:results,syncMarkup:(node,html)=>{node.markup=html;},request:async route=>{calls.push(route);if(fail)throw Error('Disconnected');return {users:[a,b],nextCursor:'another_page'};},toast(){}});
+ const run=vm.runInContext('('+code+')',context);await run('',{append:true});assert.equal(calls[0],'/api/dms/contacts?cursor=next_page');assert.equal((results.markup.match(/data-action="open-dm" data-id="u_a"/g)||[]).length,1);assert.equal(results.scrollTop,77);assert.ok(results.markup.includes('Show more conversations'));
+ fail=true;const before=results.markup;await run('',{append:true});assert.equal(results.markup,before);assert.equal(results.scrollTop,77);
+ await run('');assert.ok(results.markup.includes('Try again'));assert.ok(!results.markup.includes('Alpha'));
+});
+
+test('failed server artwork restores safe initials inside the same image wrapper',async()=>{
+ const ui=await browserModule('ui.js'),art={dataset:{serverInitials:'<S>'},textContent:''};
+ const markup=ui.serverAvatar({name:'Sky community',icon:'/files/f_server'});assert.ok(markup.includes('data-server-initials="SK"'));assert.equal(ui.serverImageFailed({matches:q=>q==='.server-art > img',parentElement:art}),true);assert.equal(art.textContent,'<S>');assert.equal(ui.serverImageFailed(null),false);assert.equal(ui.serverImageFailed({matches:()=>false}),false);
+});
+
+test('managed still-frame errors do not erase server artwork while real image errors keep their initials fallback',async()=>{
+ const ui=await browserModule('ui.js'),art={dataset:{serverInitials:'SP'},textContent:'keep'};
+ const managed={matches:()=>true,parentElement:art,_nexusMotion:{active:true,source:'/files/f_icon',applied:'blob:still'}};assert.equal(ui.serverImageFailed(managed),false);assert.equal(art.textContent,'keep');managed._nexusMotion.applied='/files/f_icon';assert.equal(ui.serverImageFailed(managed),true);assert.equal(art.textContent,'SP');
+});
+test('server welcome icons use current artwork for legacy events and custom uploaded icons retain their saved crop',async()=>{
+ const ui=await browserModule('ui.js'),server={id:'s_art',name:'Current community',icon:'/files/f_current',iconCrop:{zoom:1.4},joinMessageIcon:'server'};
+ const legacy=ui.welcomeIconMarkup(server,{icon:'server',serverName:'Old community',serverIcon:'',serverIconCrop:{zoom:1}});assert.ok(legacy.includes('/files/f_current'));assert.ok(legacy.includes('scale(1.4)'));
+ const custom=ui.welcomeIconMarkup(server,{icon:'/files/f_custom',iconCrop:{zoom:1.7}});assert.ok(custom.includes('/files/f_custom'));assert.ok(custom.includes('scale(1.7)'));const picker=ui.welcomeIconPickerMarkup({...server,joinMessageIcon:'/files/f_custom',joinMessageIconCrop:{zoom:1.7}});assert.ok(picker.includes('Upload custom icon'));assert.ok(picker.includes('welcome-icon-crop'));assert.ok(picker.includes('name="joinMessageIconCrop"'));
 });

@@ -76,9 +76,10 @@ test('read visibility excludes another conversation, an unfocused window, voice,
  const context=vm.createContext({conversationIsInFocus,state,document:doc,followChat:true,modalType:'',clearUnread:()=>{},request:async(route)=>requests.push(route)});vm.runInContext(source.slice(start,end),context);
  await context.markRead('dm_one');assert.equal(requests.length,0);doc.hasFocus=()=>true;await context.markRead('dm_one');assert.equal(requests.length,1);await context.markRead('dm_two');assert.equal(requests.length,1);
 });
-test('notification settings keep one activation switch with automatic confirmation and no test button',async()=>{
+test('notification settings stay active and expose only a device permission action when needed',async()=>{
  const source=fs.readFileSync(path.join(__dirname,'../public/notification-ui.js'),'utf8'),{notificationPreferencesMarkup}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
- const enabled=notificationPreferencesMarkup({notifications:true},{permission:'granted',enabled:true,active:true});assert.ok(!enabled.includes('test-notifications'));assert.ok(enabled.includes('confirmation alert'));assert.equal((enabled.match(/role="switch"/g)||[]).length,1);
+ const enabled=notificationPreferencesMarkup({notifications:true},{permission:'granted',enabled:true,active:true});assert.ok(!enabled.includes('test-notifications'));assert.ok(enabled.includes('Notifications · Always on'));assert.equal((enabled.match(/role="switch"/g)||[]).length,0);
+ const permission=notificationPreferencesMarkup({notifications:true},{permission:'default',notification:true,secure:true});assert.ok(permission.includes('Allow system notifications'));assert.ok(permission.includes('data-action="pref-notifications"'));
  const waiting=notificationPreferencesMarkup({notifications:true},{permission:'granted',enabled:true,active:false,push:true,secure:true,configured:true});assert.ok(waiting.includes('retry-notifications'));assert.ok(!waiting.includes('test-notifications'));
 });
 test('first-DM realtime metadata alerts before workspace refresh and server mention policy remains authoritative',async()=>{
@@ -94,4 +95,11 @@ test('live worker and native notifications display the server-generated detailed
  assert.equal(await n.live(message),true);assert.equal(f.shown[0].title,message.notification.title);assert.equal(f.shown[0].options.body,message.notification.body);
  n.registration=null;n.binding=null;assert.equal(await n.live(message),true);assert.equal(f.shown[1].title,message.notification.title);assert.ok(f.calls.includes('native-notification'));
  f.setQuiet(true);assert.equal(await n.live(message),false);assert.equal(f.shown.length,2);
+});
+
+test('automatic welcome mentions are incoming even though the joined member owns their retained event identity',async()=>{
+  const {messageIsOwn,messageWantsAlert}=await load();
+  const regular={authorId:'u_test',conversationId:'c_general',mentions:['u_test'],notificationPolicy:'mentions'},welcome={...regular,systemKind:'member-joined'};
+  assert.equal(messageIsOwn(regular,'u_test'),true);assert.equal(messageIsOwn(welcome,'u_test'),false);assert.equal(messageIsOwn(regular,'u_other'),false);assert.equal(messageIsOwn(regular,null),false);
+  assert.equal(messageWantsAlert(welcome,{userId:'u_test'}),true);assert.equal(messageWantsAlert(welcome,{userId:'u_other'}),false);
 });

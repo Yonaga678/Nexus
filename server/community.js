@@ -3,10 +3,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { transaction } = require('./database');
 const { createAudit, changedFields } = require('./audit');
+const { directoryAvatarUrl, readCrop } = require('./artwork');
 
 // Deliberately small allowlists are shared with administration controls.
 const CHANNEL_TYPES = new Set(['text', 'voice', 'announcement', 'forum', 'media', 'stage']);
-const CHANNEL_ICONS = new Set(['', 'hash', 'voice', 'megaphone', 'chat', 'image', 'mic', 'star', 'book', 'code', 'game', 'music', 'heart', 'flag', 'shield', 'sparkle', 'folder', 'help', 'grid', 'list']);
+const CHANNEL_ICONS = new Set(['', 'hash', 'voice', 'megaphone', 'chat', 'image', 'mic', 'star', 'book', 'code', 'game', 'music', 'heart', 'flag', 'shield', 'sparkle', 'folder', 'help', 'grid', 'list', 'crown']);
+const MODERATION_READ_PERMISSIONS = Object.freeze(['moderateMembers','kickMembers','banMembers','timeoutMembers','disconnectMembers']);
 const isForum = channel => channel.type === 'forum';
 const isVoice = channel => ['voice', 'stage'].includes(channel.type);
 function installCommunity(app, ctx) {
@@ -39,8 +41,14 @@ function installCommunity(app, ctx) {
     transaction(db, () => { db.prepare("UPDATE members SET role='member' WHERE serverId=? AND userId=?").run(req.params.id, req.userId); db.prepare("UPDATE members SET role='owner' WHERE serverId=? AND userId=?").run(req.params.id, target.userId); db.prepare('UPDATE servers SET ownerId=? WHERE id=?').run(target.userId, req.params.id); });
     audit(req.params.id, req.userId, 'ownership.transferred', target.userId); refreshServerAccess(req.params.id); updateWorkspace(serverUsers(req.params.id)); ctx.refreshUserBadges([req.userId,target.userId]); res.json({ ok: true });
   });
-  app.get('/api/servers/:id/moderation', auth, (req, res) => {
-    member(req.params.id,req.userId);if(!['moderateMembers','kickMembers','banMembers','timeoutMembers','disconnectMembers'].some(key=>ctx.hasPermission(req.params.id,req.userId,key)))throw new HttpError(403,'You do not have moderation permission.'); res.json({ entries: db.prepare('SELECT m.*,u.displayName,u.username FROM moderations m JOIN users u ON u.id=m.userId WHERE m.serverId=? AND (m.expiresAt IS NULL OR m.expiresAt>?)').all(req.params.id, Date.now()) });
+  app.get('/api/servers/:id/moderation', auth, (req,res)=>{
+    member(req.params.id,req.userId);if(!MODERATION_READ_PERMISSIONS.some(key=>ctx.hasPermission(req.params.id,req.userId,key)))throw new HttpError(403,'You do not have moderation permission.');
+    const query=text(req.query.q??'',80,'Member search').replace(/^@+/,''),kind=req.query.kind??'',offset=Number(req.query.offset??0),pageSize=config.moderationPageSize||20;
+    if(!['','ban','mute'].includes(kind)||!Number.isSafeInteger(offset)||offset<0||offset>1000000)throw new HttpError(400,'Choose a valid moderation page.');
+    const where="m.serverId=? AND (m.expiresAt IS NULL OR m.expiresAt>?) AND (?='' OR m.kind=?) AND (?='' OR instr(lower(u.displayName),lower(?))>0 OR instr(lower(u.username),lower(?))>0)",args=[req.params.id,Date.now(),kind,kind,query,query,query];
+    const total=db.prepare('SELECT count(*) AS n FROM moderations m JOIN users u ON u.id=m.userId WHERE '+where).get(...args).n;
+    const entries=db.prepare('SELECT m.*,u.displayName,u.username,u.avatar,u.avatarCrop FROM moderations m JOIN users u ON u.id=m.userId WHERE '+where+' ORDER BY u.displayName COLLATE NOCASE,m.userId,m.kind LIMIT ? OFFSET ?').all(...args,pageSize,offset);
+    res.json({entries:entries.map(entry=>({...entry,avatar:directoryAvatarUrl(entry.avatar,'moderation',req.params.id),avatarCrop:readCrop(entry.avatarCrop)})),total,offset,pageSize,hasMore:offset+entries.length<total});
   });
   app.post('/api/servers/:id/moderation', auth, (req, res) => {
     const userId = text(req.body.userId, 80, 'User ID', 1), kind = req.body.kind;
@@ -71,7 +79,7 @@ function installCommunity(app, ctx) {
   });
   app.get('/api/servers/:id/audit', auth, (req, res) => { permission(req.params.id, req.userId, 'viewAuditLog'); res.json({ entries: activity.list(req.params.id) }); });
   app.post('/api/servers/:id/categories', auth, (req, res) => {
-    permission(req.params.id, req.userId, 'manageChannels'); const name = text(req.body.name, 50, 'Category name', 1);
+    permission(req.params.id, req.userId, 'manageCategories'); const name = text(req.body.name, 50, 'Category name', 1);
     if (db.prepare('SELECT count(*) AS n FROM categories WHERE serverId=?').get(req.params.id).n >= config.maxCategories) throw new HttpError(400, 'Category limit reached.');
     if (db.prepare('SELECT 1 FROM categories WHERE serverId=? AND name=?').get(req.params.id, name)) throw new HttpError(409, 'This category name is already used.');
     const categoryId = id('cat'), position = db.prepare('SELECT coalesce(max(position),0)+1 AS n FROM categories WHERE serverId=?').get(req.params.id).n;
@@ -79,21 +87,23 @@ function installCommunity(app, ctx) {
   });
   app.patch('/api/categories/:id', auth, (req, res) => {
     const category = db.prepare('SELECT * FROM categories WHERE id=?').get(req.params.id); if (!category) throw new HttpError(404, 'Category not found.');
-    permission(category.serverId, req.userId, 'manageChannels'); const name = text(req.body.name ?? category.name, 50, 'Category name', 1);
+    permission(category.serverId, req.userId, 'manageCategories'); const name = text(req.body.name ?? category.name, 50, 'Category name', 1);
     if (db.prepare('SELECT 1 FROM categories WHERE serverId=? AND name=? AND id!=?').get(category.serverId, name, category.id)) throw new HttpError(409, 'This category name is already used.');
     transaction(db, () => { db.prepare('UPDATE channels SET category=? WHERE serverId=? AND category=?').run(name, category.serverId, category.name); db.prepare('UPDATE categories SET name=? WHERE id=?').run(name, category.id); });
     audit(category.serverId, req.userId, 'category.updated', category.id, '', {targetName:name,changes:changedFields(category,{name})}); updateWorkspace(serverUsers(category.serverId)); res.json({ ok: true });
   });
   app.delete('/api/categories/:id', auth, (req, res) => {
     const category = db.prepare('SELECT * FROM categories WHERE id=?').get(req.params.id); if (!category) throw new HttpError(404, 'Category not found.');
-    permission(category.serverId, req.userId, 'manageChannels'); transaction(db, () => { db.prepare("UPDATE channels SET category='' WHERE serverId=? AND category=?").run(category.serverId, category.name); db.prepare('DELETE FROM categories WHERE id=?').run(category.id); });
+    permission(category.serverId, req.userId, 'manageCategories'); transaction(db, () => { db.prepare("UPDATE channels SET category='' WHERE serverId=? AND category=?").run(category.serverId, category.name); db.prepare('DELETE FROM categories WHERE id=?').run(category.id); });
     audit(category.serverId, req.userId, 'category.deleted', category.id, '', {targetName:category.name}); updateWorkspace(serverUsers(category.serverId)); res.json({ ok: true });
   });
   app.put('/api/servers/:id/layout', auth, (req, res) => {
-    permission(req.params.id, req.userId, 'manageChannels'); const { categories, channels } = req.body;
+    member(req.params.id,req.userId);const { categories, channels } = req.body;
     const existingCategories = db.prepare('SELECT * FROM categories WHERE serverId=?').all(req.params.id), existingChannels = db.prepare('SELECT * FROM channels WHERE serverId=?').all(req.params.id);
     function exactIds(values, existing) { return Array.isArray(values) && values.length === existing.length && new Set(values.map(item => item.id)).size === existing.length && values.every(item => existing.some(row => row.id === item.id)); }
     if (!exactIds(categories, existingCategories) || !exactIds(channels, existingChannels) || channels.some(channel => typeof channel.category !== 'string' || channel.category && !existingCategories.some(row => row.name === channel.category))) throw new HttpError(400, 'Reload before rearranging the server layout.');
+    if(categories.some((category,index)=>category.id!==existingCategories.slice().sort((a,b)=>a.position-b.position||a.id.localeCompare(b.id))[index].id))permission(req.params.id,req.userId,'manageCategories');
+    if(channels.some((channel,index)=>channel.id!==existingChannels.slice().sort((a,b)=>a.position-b.position||a.id.localeCompare(b.id))[index].id||channel.category!==existingChannels.find(row=>row.id===channel.id).category))permission(req.params.id,req.userId,'manageChannelOrder');
     transaction(db, () => { categories.forEach((category, i) => db.prepare('UPDATE categories SET position=? WHERE id=?').run(i, category.id)); channels.forEach((channel, i) => db.prepare('UPDATE channels SET position=?,category=? WHERE id=?').run(i, channel.category, channel.id)); });
     const changes=[...categories.flatMap((item,index)=>{const before=existingCategories.find(row=>row.id===item.id);return before.position===index?[]:[{label:`Category ${before.name}`,before:`Position ${before.position+1}`,after:`Position ${index+1}`}];}),...channels.flatMap((item,index)=>{const before=existingChannels.find(row=>row.id===item.id);return before.position===index&&before.category===item.category?[]:[{label:`Channel ${before.name}`,before:`${before.category||'Outside categories'} · position ${before.position+1}`,after:`${item.category||'Outside categories'} · position ${index+1}`}];})];
     audit(req.params.id, req.userId, 'layout.updated', '', '', {changes}); updateWorkspace(serverUsers(req.params.id)); res.json({ ok: true });
@@ -108,4 +118,4 @@ function installCommunity(app, ctx) {
   });
   return { activeModeration, checkBan, checkMute, audit };
 }
-module.exports = { installCommunity, CHANNEL_TYPES, CHANNEL_ICONS, isVoice, isForum };
+module.exports = { installCommunity, CHANNEL_TYPES, CHANNEL_ICONS, MODERATION_READ_PERMISSIONS, isVoice, isForum };

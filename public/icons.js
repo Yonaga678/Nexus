@@ -65,6 +65,7 @@ const paths = {
   phone: '<path d="M22 17v3a2 2 0 0 1-2 2A20 20 0 0 1 2 4a2 2 0 0 1 2-2h3l2 6-3 2a16 16 0 0 0 8 8l2-3 6 2Z"/>',
   hangup: '<path d="M3 15v4h4v-4a15 15 0 0 1 10 0v4h4v-4C21 6 3 6 3 15Z"/>',
   logout: '<path d="M9 3H3v18h6M13 8l5 4-5 4M8 12h13"/>',
+  pictureInPicture: '<rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="11" width="7" height="6" rx="1"/>',
   download: '<path d="M12 3v12m-5-5 5 5 5-5M3 16v5h18v-5"/>',
   folder: '<path d="M3 5h7l2 3h9v12H3V5Z"/>',
   shield: '<path d="M12 2 3 6v6c0 5 9 10 9 10s9-5 9-10V6l-9-4Z"/><path d="m8 12 3 3 5-6"/>',

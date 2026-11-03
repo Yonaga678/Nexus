@@ -1,7 +1,10 @@
 import { CONFIG } from './config.js';
 
-export const SYNC_DEFAULTS=Object.freeze({palette:'coral',sounds:true,soundVolume:45,motion:true,gestures:true,mediaLayout:'grid',forumLayout:'grid'});
+export const SYNC_DEFAULTS=Object.freeze({palette:'coral',theme:'nexus',showScrollbars:true,sounds:true,soundVolume:100,motion:true,gestures:true,mediaLayout:'grid',forumLayout:'grid',showTypingIndicators:true,sendTypingIndicators:true,showMessageTimestamps:true,spellcheck:true,spoilerUploads:false});
+export const FIXED_PREFERENCES=Object.freeze({sounds:true,soundVolume:100,gestures:true});
+export const enforcePreferences=values=>({...values,...FIXED_PREFERENCES});
 const select=values=>Object.fromEntries(Object.keys(SYNC_DEFAULTS).filter(key=>Object.hasOwn(values,key)).map(key=>[key,values[key]]));
+const mutable=values=>Object.fromEntries(Object.entries(select(values)).filter(([key])=>!Object.hasOwn(FIXED_PREFERENCES,key)));
 const read=key=>{try{return JSON.parse(localStorage.getItem(key));}catch{return null;}};
 // Partial patches merge on the server; pending edits survive offline reloads.
 export class PreferenceSync {
@@ -10,20 +13,20 @@ export class PreferenceSync {
   storageKey(){return `${CONFIG.preferenceQueuePrefix}${this.userId}`;}
   persist(){if(!this.userId)return;try{localStorage.setItem(this.storageKey(),JSON.stringify({pending:this.pending,remote:this.remote,revision:this.revision}));}catch{/* Account sync still works without browser storage. */}}
   attach(userId,snapshot,local) {
-    if(this.userId!==userId){clearTimeout(this.timer);this.epoch++;this.userId=userId;this.busy=false;this.flight=null;const saved=read(this.storageKey());this.pending=select(saved?.pending||{});this.remote={...SYNC_DEFAULTS};this.revision=-1;
-      const owner=read(CONFIG.preferenceOwnerKey);if(snapshot.revision===0&&(!owner||owner===userId))this.pending={...select(local),...this.pending};
+    if(this.userId!==userId){clearTimeout(this.timer);this.epoch++;this.userId=userId;this.busy=false;this.flight=null;const saved=read(this.storageKey());this.pending=mutable(saved?.pending||{});this.remote={...SYNC_DEFAULTS};this.revision=-1;
+      const owner=read(CONFIG.preferenceOwnerKey);if(snapshot.revision===0&&(!owner||owner===userId))this.pending={...mutable(local),...this.pending};
       try{localStorage.setItem(CONFIG.preferenceOwnerKey,JSON.stringify(userId));}catch{/* Optional migration marker. */}
     }
     this.accept(snapshot);if(Object.keys(this.pending).length)this.schedule();
   }
   accept(snapshot) {
     if(!snapshot||snapshot.revision<this.revision)return;
-    this.remote={...SYNC_DEFAULTS,...select(snapshot.preferences||{})};this.revision=snapshot.revision;
-    this.onApply({...this.remote,...this.pending});this.persist();this.status();
+    this.remote={...SYNC_DEFAULTS,...select(enforcePreferences(snapshot.preferences||{}))};this.revision=snapshot.revision;
+    this.onApply(enforcePreferences({...this.remote,...this.pending}));this.persist();this.status();
   }
   queue(values) {
     if(!this.userId)return;
-    for(const [key,value] of Object.entries(select(values))) {if(value===this.remote[key]&&(!this.flight||!Object.hasOwn(this.flight,key)||this.flight[key]===value))delete this.pending[key];else if(value!==({...this.remote,...this.pending})[key])this.pending[key]=value;}
+    for(const [key,value] of Object.entries(mutable(values))) {if(value===this.remote[key]&&(!this.flight||!Object.hasOwn(this.flight,key)||this.flight[key]===value))delete this.pending[key];else if(value!==({...this.remote,...this.pending})[key])this.pending[key]=value;}
     this.persist();this.status();if(Object.keys(this.pending).length)this.schedule();
   }
   status(){this.onStatus(!Object.keys(this.pending).length?'synced':navigator.onLine===false?'offline':this.busy?'saving':'pending');}

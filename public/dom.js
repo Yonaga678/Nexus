@@ -13,7 +13,10 @@ function compatible(a,b){return a?.nodeType===b.nodeType&&(a.nodeType!==1||a.tag
 function patchNode(current,desired) {
   if(current.nodeType!==1){if(current.nodeValue!==desired.nodeValue)current.nodeValue=desired.nodeValue;return;}
   preserveMotionSource(current,desired);
-  for(const attribute of [...current.attributes])if(!desired.hasAttribute(attribute.name))current.removeAttribute(attribute.name);
+  for(const attribute of [...current.attributes]){
+    const editorHeight = current.tagName==='TEXTAREA' && current.id==='message-input' && attribute.name==='style' && current.style.height;
+    if(!desired.hasAttribute(attribute.name) && !editorHeight)current.removeAttribute(attribute.name);
+  }
   for(const attribute of desired.attributes)if(current.getAttribute(attribute.name)!==attribute.value)current.setAttribute(attribute.name,attribute.value);
   reconcile(current,desired);
   // A parent reconciliation can replace a child's contents while that child

@@ -1,3 +1,12 @@
+import {ReactionDirectory,reactionDialogMarkup,reactionPeopleMarkup,reactionOptionsMarkup} from './reactions.js';
+import { blockedResultsMarkup,moderationResultsMarkup } from './people-settings.js';
+import { applyTheme,applyScrollbarVisibility } from './themes.js';
+import { channelTopicMarkup, rulesDialogMarkup, scrollToRuleSection, JoinRuleReader } from './community-views.js';
+import { channelMentionMatch,channelSuggestions,channelSlug } from './channel-links.js';
+import { memberResultsMarkup } from './member-settings.js';
+import { MessageCooldowns, cooldownLabel } from './message-cooldowns.js';
+import { MediaDiagnostics } from './media-diagnostics.js';
+import { createSettingsNavigation, syncSettingsNavigation } from './settings-navigation.js';
 import { contextMenuModel, contextMenuMarkup, resolveContextTarget, CONTEXT_MENU_CONFIG } from './context-menu.js';
 import { auditEntryMarkup } from './audit.js';
 import { authScreenMarkup, accountSecurityMarkup, recoveryEmailFormMarkup, recoveryCodesFormMarkup, recoveryCodesMarkup, readRecoveryFragment, SECURITY_UI_CONFIG } from './security-ui.js';
@@ -10,7 +19,9 @@ import { CONFIG } from './config.js';
 import { syncMarkup } from './dom.js';
 import { AnimatedMedia, motionImageAttributes } from './animated-media.js';
 import { ChatScroll, showLatest } from './chat-scroll.js';
-import { PreferenceSync, SYNC_DEFAULTS } from './preferences.js';
+import { ComposerSizer, enterSendsMessage } from './composer-layout.js';
+import { canDismissModal } from './modal-policy.js';
+import { PreferenceSync, SYNC_DEFAULTS, enforcePreferences } from './preferences.js';
 import { Notices } from './notices.js';
 import { installGestures } from './gestures.js';
 import { ArtworkEditor, cropStyle, readCrop } from './artwork.js';
@@ -18,7 +29,7 @@ import { SelectMenus } from './select-menus.js';
 import { orderedRoles } from './role-display.js';
 import { SidebarResize } from './layout.js';
 import { ViewportLayout } from './viewport.js';
-import { BrowserNotifications, conversationIsInFocus, messageWantsAlert } from './notifications.js';
+import { BrowserNotifications, conversationIsInFocus, messageWantsAlert, messageIsOwn } from './notifications.js';
 import { attachmentMenuMarkup, chooseAttachment, installComposerInteractions } from './composer-interactions.js';
 import { finishStartup } from './startup.js';
 import { validChannelHistory, lastServerChannel, readNavigation, saveNavigation } from './navigation.js';
@@ -36,13 +47,19 @@ import * as UI from './ui.js';
 import * as CommunityUI from './community-ui.js';
 import { NexusMediaView, toggleMediaFullscreen } from './media-view.js';
 import { CallPreview, placeCallDock } from './call-preview.js';
+import { AppInstall, installGuideMarkup } from './app-install.js';
+import { CallWindow } from './call-window.js';
 
 // Account preferences sync with the server; device layout and unsent drafts stay local.
-const DEFAULT_PREFERENCES = { ...SYNC_DEFAULTS, members: false, notifications: false, collapsedCategories: {}, voiceMembers: false };
+const composerSizer = new ComposerSizer();
+const desktopEnter = enterSendsMessage();
+document.documentElement.dataset.messageEnter = desktopEnter ? 'send' : 'newline';
+const DEFAULT_PREFERENCES = { ...SYNC_DEFAULTS, members: false, notifications: true, collapsedCategories: {}, voiceMembers: false };
 const $ = selector => document.querySelector(selector);
 const e = UI.escape;
+const settingsNavigation = createSettingsNavigation($('#modal-root'), { beforeOpen: () => { closePopover(); tooltips.hide(); } });
 const readLocal = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
-let preferences = { ...DEFAULT_PREFERENCES, ...readLocal(CONFIG.preferencesKey, {}) };
+let preferences = enforcePreferences({ ...DEFAULT_PREFERENCES, ...readLocal(CONFIG.preferencesKey, {}), notifications:true });
 // Retired density choices must not change the shared message layout.
 delete preferences.compact;
 let state = {
@@ -92,6 +109,10 @@ let serverSettingsTab = 'general';
 let serverChildReturnTab = null;
 let roleDraft = null;
 let serverMemberId = null;
+let memberSearch={query:'',page:0};
+let blockedDirectory={userId:null,users:[],query:'',offset:0};
+let moderationDirectory={serverId:null,query:'',kind:'',offset:0};
+let moderationSearchTimer=0,moderationSearchRevision=0;
 let discoveryUpdatedAt = 0;
 let previousCallId = null;
 let settingsTab = 'profile';
@@ -101,9 +122,9 @@ let displayedRecoveryCodes = [];
 let contextSelection = null;
 let notificationConversation = null;
 let incomingCall = null;
-let speakerTest = null;
 let searchResults = [];
 let searchRevision = 0;
+let dmContactsPage = { users: [], cursor: null };
 let searchTimer;
 let lastTyping = 0;
 const typingUsers = new Map();
@@ -127,22 +148,42 @@ const call = new NexusCall({
   getMediaSettings:()=>mediaPreferences.preferences,
   getMediaAllowed:(conversationId,kind='camera')=>{
     const server=state.servers.find(server=>server.channels.some(channel=>channel.id===conversationId)),channel=server?.channels.find(channel=>channel.id===conversationId);
-    return !server || (channel.type!=='stage'||UI.hasServerPermission(server,'manageChannels')) && (channel.allowMedia!==false||UI.hasServerPermission(server,'manageChannels')) && UI.hasServerPermission(server,kind==='screen'?'shareScreen':'useVideo');
+    return !server || (channel.type!=='stage'||UI.hasServerPermission(server,'speakOnStage')) && (channel.allowMedia!==false||UI.hasServerPermission(server,'manageChannels')) && UI.hasServerPermission(server,kind==='screen'?'shareScreen':'useVideo');
   },
-  getCanSpeak:conversationId=>{const server=state.servers.find(server=>server.channels.some(channel=>channel.id===conversationId)),channel=server?.channels.find(channel=>channel.id===conversationId);return !server||UI.hasServerPermission(server,'speak')&&(channel.type!=='stage'||UI.hasServerPermission(server,'manageChannels'));},
+  getCanSpeak:conversationId=>{const server=state.servers.find(server=>server.channels.some(channel=>channel.id===conversationId)),channel=server?.channels.find(channel=>channel.id===conversationId);return !server||UI.hasServerPermission(server,'speak')&&(channel.type!=='stage'||UI.hasServerPermission(server,'speakOnStage'));},
   onAudioState:value=>{if(state.user)try{localStorage.setItem(`${CONFIG.audioStatePrefix}${state.user.id}`,JSON.stringify(value));}catch{/* Device choices can work without storage. */}},
   onParticipants:payload=>receiveVoiceState(payload,false),
   getPeerAllowed:userId=>!state.blockedIds.includes(userId),onChange:()=>renderCall(),onIncoming:payload=>showIncomingCall(payload),onError:message=>toast(message,true)
 });
 const sounds = new NexusSounds({ getSettings: () => preferences, isQuiet: () => call.deafened || state.user?.preferredStatus === 'dnd' || state.user?.status === 'dnd', isFeedbackQuiet: () => state.user?.preferredStatus === 'dnd' || state.user?.status === 'dnd' });
 const mediaView = new NexusMediaView({ getState: () => ({ ...state, socketId: socket?.id }), getCall: () => call, getSocketId: () => socket?.id, getRoot: () => $('#main'), getMediaRoot: () => $('#media-root'), storage: (() => { try { return localStorage; } catch { return null; } })(), onOutputError: message => toast(message, true), onPlaybackBlocked: blocked => { state.audioBlocked = blocked; if (state.view === 'voice') mediaView.update(); } });
+const mediaDiagnostics = new MediaDiagnostics({
+  getRoot:()=>modalType==='settings'&&settingsTab==='media'?$('#media-settings'):null,
+  getPreferences:()=>mediaPreferences.preferences,getInputStream:()=>call.localStream,
+  getOutputs:()=>[...$('#media-root')?.querySelectorAll('audio')||[]].map(audio=>({key:`output:${audio.dataset.audioPeer}`,stream:audio.srcObject,muted:audio.muted||audio.paused||audio.volume===0||call.deafened})),
+  refreshDevices:()=>mediaPreferences.refresh(),
+});
+window.addEventListener('focus',()=>{if(state.user)mediaPreferences.refresh().catch(()=>{});});
 const callPreview = new CallPreview({ getState:()=>state, getCall:()=>call, getSocketId:()=>socket?.id, getRoot:()=>$('#call-preview'), onChange:()=>renderDock() });
+const callWindow = new CallWindow({getState:()=>state,getCall:()=>call,getSocketId:()=>socket?.id,getAppearance:()=>preferences,getLabel:()=>UI.conversationName(state,call.active?.conversationId),onAction:handleFloatingCallAction,onError:message=>toast(message,true),onChange:value=>{state.callWindow=value;for(const button of document.querySelectorAll('.floating-call-button')){button.classList.toggle('active',value.open);button.setAttribute('aria-pressed',String(value.open));button.setAttribute('aria-label',value.open?'Close floating call':'Open floating call');button.title=value.open?'Close floating call':'Open floating call';}}});
+const appInstall = new AppInstall({onChange:value=>{state.appInstallation=value;if(state.user)syncMarkup($('#workspace-nav'),UI.renderNavigation(state));}});
+appInstall.start();
 const panels=new SidebarResize({getPreferences:()=>preferences,onSave:()=>savePreferences()});
+const joinRuleReader=new JoinRuleReader(()=>$('#modal-root .rules-dialog'));
+let joinPreview=null;
+const reactionDirectory=new ReactionDirectory({request,getAccountId:()=>state.user?.id,isOpen:()=>modalType==='reactions',
+  onResult:(result,view)=>{for(const user of result.users){const index=state.users.findIndex(item=>item.id===user.id);if(index<0)state.users.push(user);else state.users[index]={...state.users[index],...user};}const root=$('#reaction-people');if(root){const key=view.emoji+'/'+view.offset,reset=root.dataset.reactionPage!==key;syncMarkup(root,reactionPeopleMarkup(result));if(reset)root.querySelector('.reaction-person-list')?.scrollTo(0,0);root.dataset.reactionPage=key;}const filter=$('#reaction-emoji-filter');if(filter){syncMarkup(filter,reactionOptionsMarkup(messageForUI(view.messageId),view.emoji));filter.value=view.emoji;selectMenus.sync(filter);}},
+  onLoading:busy=>{const root=$('#reaction-people');if(root){root.setAttribute('aria-busy',String(busy));for(const button of root.querySelectorAll('[data-action=reaction-page]')){if(busy){button.dataset.wasDisabled=String(button.disabled);button.disabled=true;}else if(button.dataset.wasDisabled!==undefined){button.disabled=button.dataset.wasDisabled==='true';delete button.dataset.wasDisabled;}}}},
+  onError:error=>{const root=$('#reaction-people');if(root)syncMarkup(root,`<p class="field-hint" role="alert">${e(error.message||'Could not load reactions.')}</p><button class="button-secondary" data-action="retry-reactions">Try again</button>`);}
+});
+function showReactions(messageId,emoji) {const message=messageForUI(messageId);emoji ||= message?.reactions?.[0]?.emoji;if(!message||!emoji)return false;showModal(reactionDialogMarkup(message,emoji),{type:'reactions'});reactionDirectory.open(messageId,emoji);return true;}
+
 const imageViewer=new ImageViewer({getState:()=>state,showModal,request,toast,escape:e,canDownload:file=>UI.canDownload(state,file)});
+const messageCooldowns=new MessageCooldowns({onChange:()=>updateComposerLimit()});
 const notices=new Notices($('#toasts'));
 const browserNotifications=new BrowserNotifications({request,getPreferences:()=>preferences,isQuiet:()=>state.user?.preferredStatus==='dnd'||state.user?.status==='dnd',
   storage:(()=>{try{return localStorage;}catch{return null;}})(),
-  onEnabled:enabled=>{preferences.notifications=enabled;savePreferences();refreshSettingsControls();},
+  onEnabled:()=>{preferences.notifications=true;savePreferences();refreshSettingsControls();},
   onChange:value=>{state.notificationSettings=value;refreshSettingsControls();},onOpen:openNotificationConversation,
 });
 const clientUpdates = new ClientUpdates({ onUpdate: () => {
@@ -171,10 +212,16 @@ function savePreferences() {
   if (!preferences.sounds || !Number(preferences.soundVolume)) sounds.stopAll();
 }
 function applyPreferences() {
+  applyTheme(preferences.theme);applyScrollbarVisibility(preferences.showScrollbars);
+  Object.assign(preferences,enforcePreferences(preferences),{notifications:true});
+  document.body.classList.toggle('hide-message-times',preferences.showMessageTimestamps===false);
+  const composerInput=$('#message-input');if(composerInput)composerInput.spellcheck=preferences.spellcheck!==false;
+  renderTyping();
   if(document.documentElement.dataset.palette!==preferences.palette)applyPalette(preferences.palette);
   document.body.classList.toggle('reduce-motion', preferences.motion === false);
   document.body.classList.toggle('gestures-enabled',preferences.gestures!==false);
   animatedMedia.setMotion(preferences.motion!==false);
+  callWindow.appearance();
   const showMembers=state.view==='voice'?preferences.voiceMembers:preferences.members;
   $('#app').classList.toggle('no-members',!showMembers || !state.activeConv);
   if(state.view==='voice'&&!showMembers)$('#app').classList.remove('show-members');
@@ -186,12 +233,13 @@ function applyPreferences() {
 }
 function refreshSettingsControls() {
   if(modalType!=='settings')return;
-  for(const [key,action] of Object.entries({sounds:'pref-sounds',motion:'pref-motion',gestures:'pref-gestures'})){
+  for(const [key,action] of Object.entries({motion:'pref-motion'})){
     const node=$(`#modal-root [data-action=${action}]`);if(node){node.classList.toggle('on',Boolean(preferences[key]));node.setAttribute('aria-checked',String(Boolean(preferences[key])));}
   }
+  for(const node of document.querySelectorAll('#modal-root [data-action=pref-chat]')){const checked=Boolean(preferences[node.dataset.key]);node.classList.toggle('on',checked);node.setAttribute('aria-checked',String(checked));}
+  for(const node of document.querySelectorAll('[data-preference-layout]')){node.value=preferences[node.dataset.preferenceLayout];selectMenus.sync(node);}
+  for(const node of document.querySelectorAll('#modal-root [data-action=set-theme]')){const selected=node.dataset.theme===preferences.theme;node.classList.toggle('selected',selected);node.setAttribute('aria-pressed',String(selected));const indicator=node.querySelector('.theme-selection');if(indicator)indicator.textContent=selected?'✓':'';}
   for(const node of document.querySelectorAll('#modal-root [data-action=set-palette]')){const selected=node.dataset.palette===preferences.palette;node.classList.toggle('selected',selected);node.setAttribute('aria-pressed',String(selected));}
-  const volume=$('#sound-volume');if(volume&&document.activeElement!==volume)volume.value=preferences.soundVolume;
-  if($('#sound-volume-value'))$('#sound-volume-value').textContent=`${preferences.soundVolume}%`;
   const notifications=$('#notification-preferences');if(notifications)syncMarkup(notifications,UI.notificationPreferencesMarkup(preferences,state.notificationSettings));
 
 }
@@ -212,7 +260,7 @@ async function request(endpoint, options = {}, refreshSource = true) {
   }
   if (!response.ok) {
     if (response.status === 401 && state.user && !endpoint.includes('/auth/')) { socket?.disconnect(); call.leave(false); state.user = null; showAuth(); }
-    const error = new Error(result.error || 'This action could not be completed.'); error.status = response.status;error.moderation=result.moderation;error.ownedServers=result.ownedServers;throw error;
+    const error = new Error(result.error || 'This action could not be completed.'); error.status = response.status;error.code=result.code;error.moderation=result.moderation;error.messagePolicy=result.messagePolicy;error.retryAfterMs=result.retryAfterMs;error.ownedServers=result.ownedServers;throw error;
   }
   return result;
 }
@@ -299,6 +347,7 @@ function refreshWorkspace() {
       result={...result,voice:voiceSnapshots.merge(ticket,result.voice,state.voice,allowed)};
     } finally { voiceSnapshots.finish(ticket); }
     Object.assign(state,result);
+    messageCooldowns.attach(state.user.id);for(const server of state.servers)for(const channel of server.channels)messageCooldowns.accept(channel.id,channel.messagePolicy,false);messageCooldowns.update();
     const history = validChannelHistory(state.servers, state.lastChannels);
     const historyChanged = Object.keys(state.lastChannels).some(id => history[id] !== state.lastChannels[id]);
     state.lastChannels = history;
@@ -393,6 +442,7 @@ async function connectRealtime() {
   socket.on('preferences:status',({status})=>{if(!state.user)return;state.user.preferredStatus=status;if(status==='dnd')sounds.stopAll();renderChrome();});
   socket.on('pins:updated',payload=>{updatePinState(payload);if(payload.conversationId===state.activeConv&&$('#popover-root .pins-panel'))loadPins().then(()=>renderPinPanel()).catch(error=>toast(error.message,true));});
   socket.on('pins:read',updatePinState);
+  socket.on('server:presence',({serverId,memberCount,onlineCount})=>{const server=state.servers.find(server=>server.id===serverId);if(!server||!Number.isInteger(memberCount)||!Number.isInteger(onlineCount))return;Object.assign(server,{memberCount,onlineCount});const node=document.querySelector(`[data-server-member-stats="${CSS.escape(serverId)}"]`);if(node){const stats=UI.serverMemberStats(server,state.users);node.textContent=stats.text;node.title=stats.label;node.setAttribute('aria-label',stats.label);}});
   socket.on('user:updated', user => {
     if(state.blockedIds.includes(user.id))return;
     const previous=state.users.find(item=>item.id===user.id);const identityChanged=previous&&['displayName','username','avatar','banner','avatarCrop','bannerCrop','bio','pronouns'].some(key=>JSON.stringify(previous[key])!==JSON.stringify(user[key]));
@@ -406,12 +456,12 @@ async function connectRealtime() {
     if (message.conversationId === state.activeConv && typingUsers.delete(message.authorId)) renderTyping();
     const alreadyVisible = state.messages.some(item => item.id === message.id);
     const conversation = state.servers.flatMap(server => server.channels).concat(state.dms).find(item => item.id === message.conversationId);
-    if (conversation && !alreadyVisible && message.authorId !== state.user?.id) conversation.unread = (conversation.unread || 0) + 1;
-    if (!alreadyVisible && message.authorId !== state.user?.id && shouldSound(message)) sounds.play(message.mentions?.includes(state.user.id) ? 'mention' : 'message');
+    if (conversation && !alreadyVisible && !messageIsOwn(message,state.user?.id)) conversation.unread = (conversation.unread || 0) + 1;
+    if (!alreadyVisible && !messageIsOwn(message,state.user?.id) && shouldSound(message)) sounds.play(message.mentions?.includes(state.user.id) ? 'mention' : 'message');
     if (message.conversationId === state.activeConv && state.view === 'chat') {
       if (!state.historyWindow && (message.threadId || null) === (state.activeThread?.id || null)) { if (!state.messages.some(m => m.id === message.id)) state.messages.push(message); } else { const root = state.messages.find(item => item.id === message.threadId); if (root) root.replyCount = (root.replyCount || 0) + 1; }
-      if (!followChat && message.authorId !== state.user.id) unreadBelow++;
-      renderMessages(message.authorId === state.user?.id, alreadyVisible ? null : message.id);
+      if (!followChat && !messageIsOwn(message,state.user.id)) unreadBelow++;
+      renderMessages(messageIsOwn(message,state.user?.id), alreadyVisible ? null : message.id);
       if (isReadingConversation(message.conversationId)) markRead(message.conversationId);
     }
     const dm = state.dms.find(d => d.id === message.conversationId);
@@ -419,16 +469,17 @@ async function connectRealtime() {
       dm.lastMessage = message;
       state.dms = [dm, ...state.dms.filter(d => d !== dm)];
     }
-    if(!alreadyVisible&&message.authorId!==state.user?.id&&shouldSound(message)&&!isReadingConversation(message.conversationId))browserNotifications.live(message);
+    if(!alreadyVisible&&!messageIsOwn(message,state.user?.id)&&shouldSound(message)&&!isReadingConversation(message.conversationId))browserNotifications.live(message);
     renderChrome();
   });
-  socket.on('message:updated', message => { if(!state.blockedIds.includes(message.authorId)){const dm=state.dms.find(dm=>dm.id===message.conversationId);if(dm?.lastMessage?.id===message.id){dm.lastMessage=message;renderChrome();}upsertMessage(message);} });
-  socket.on('message:deleted', payload => {
+  socket.on('message:updated', message => {reactionDirectory.refresh(message.id); if(!state.blockedIds.includes(message.authorId)){const dm=state.dms.find(dm=>dm.id===message.conversationId);if(dm?.lastMessage?.id===message.id){dm.lastMessage=message;renderChrome();}upsertMessage(message);} });
+  socket.on('message:deleted', payload => {reactionDirectory.refresh(payload.id);
     if(state.dms.some(dm=>dm.id===payload.conversationId&&dm.lastMessage?.id===payload.id))refreshWorkspace().catch(error=>toast(error.message,true));
     if (payload.conversationId === state.activeConv && state.activeThread?.id===payload.id) {state.activeThread=null;loadMessages(state.activeConv).then(()=>renderMain({bottom:true}));}
     if (payload.conversationId === state.activeConv) { state.messages = state.messages.filter(m => m.id !== payload.id); state.pins = state.pins.filter(m => m.id !== payload.id); refreshPinButton(); renderMessages(); }
   });
   socket.on('conversation:read', ({ conversationId }) => { clearUnread(conversationId); });
+  socket.on('message:policy',payload=>messageCooldowns.accept(payload.conversationId,payload.messagePolicy));
   socket.on('typing', ({ userId, conversationId }) => {
     if (!state.blockedIds.includes(userId) && userId !== state.user?.id && conversationId === state.activeConv) { typingUsers.set(userId, Date.now()); renderTyping(); }
   });
@@ -498,6 +549,7 @@ async function loadMessages(conversationId, quiet = false) {
     const query=new URLSearchParams(state.activeThread?{threadId:state.activeThread.id}:{});
     const result = await request(`/api/conversations/${encodeURIComponent(conversationId)}/messages?${query}`);
     if (revision !== messageRevision || conversationId !== state.activeConv) return;
+    messageCooldowns.accept(conversationId,result.messagePolicy);
     state.messages = result.messages; state.hasMore = result.hasMore; state.historyWindow=false; state.loadingMessages = false;
     renderMessages(!quiet);
     if (!quiet) scrollBottom();
@@ -522,7 +574,7 @@ function selectHome(keepServer = false) {
 }
 function watchComposer() {
   const input=$('#main .composer-row textarea');if(!input)return;
-  composerResizeObserver ||= new ResizeObserver(syncComposerPlaceholder);
+  composerResizeObserver ||= new ResizeObserver(resizeInput);
   composerResizeObserver.observe(input);syncComposerPlaceholder();
 }
 function syncComposerPlaceholder() {
@@ -534,16 +586,13 @@ function syncComposerPlaceholder() {
 function resizeInput() {
   const input = $('#message-input');
   if (!input) return;
-  const measure = () => {
-    syncComposerPlaceholder();
-    input.style.height = `${CONFIG.composerMinHeight}px`;
-    input.style.height = `${Math.min(CONFIG.composerMaxHeight, Math.max(CONFIG.composerMinHeight, input.scrollHeight))}px`;
-  };
-  // Keep live-follow or the exact history position throughout both layout reads.
-  // Modal captions do not own the conversation scroller behind their dialog.
-  if (input.closest('#main .composer-area')) chatScroll.preserveLayout(measure);
-  else measure();
+  syncComposerPlaceholder();
+  composerSizer.resize(input, update => {
+    if (input.closest('#main .composer-area')) chatScroll.preserveLayout(update);
+    else update();
+  });
 }
+
 function clearPending() { for (const file of state.pending) if (file.localUrl) {if(file.uploading)file.controller?.abort();URL.revokeObjectURL(file.localUrl);} state.pending = []; }
 function renderPending() {
   const reply = $('#reply-area'), pending = $('#pending-area');
@@ -559,7 +608,7 @@ function renderPending() {
       state.pending.forEach((file,index)=>{
         let card=attachmentNodes.get(file);
         if(!card){card=document.createElement('div');card.className='pending-file';card.innerHTML=`${/^image\//.test(file.type)||file.gifId?`<button type="button" class="pending-thumbnail" data-action="position-attachment" aria-label="Position image preview" title="Position image preview"><img src="${e(file.localUrl||file.url)}" ${motionImageAttributes(file)} alt="${e(file.name)}"></button>`:icon('attachment',24)}<div><strong>${e(file.name)}</strong><small></small><progress max="100" aria-label="Upload progress"></progress></div><div class="pending-actions"><button type="button" data-action="toggle-attachment-spoiler" class="icon-button" aria-label="Mark as spoiler">${icon('eyeOff',18)}</button><button type="button" data-action="remove-attachment" class="icon-button" aria-label="Remove ${e(file.name)}">${icon('close',18)}</button></div>`;attachmentNodes.set(file,card);}
-        card.classList.toggle('uploading',Boolean(file.uploading));card.querySelector('small').textContent=file.uploading?`${file.paused?'Reconnecting · ':''}${file.progress||0}%`:(file.gifId||file.provider)?'GIF':UI.bytes(file.size||0);const progress=card.querySelector('progress');progress.hidden=!file.uploading;progress.value=file.progress||0;for(const button of card.querySelectorAll('[data-index], [data-action=remove-attachment], [data-action=toggle-attachment-spoiler], [data-action=position-attachment]'))button.dataset.index=index;const spoiler=card.querySelector('[data-action=toggle-attachment-spoiler]');spoiler.hidden=false;spoiler.setAttribute('aria-pressed',String(Boolean(file.spoiler)));spoiler.setAttribute('aria-label',file.spoiler?'Remove spoiler':'Mark as spoiler');card.classList.toggle('spoiler-pending',Boolean(file.spoiler));const preview=card.querySelector('.pending-thumbnail img');if(preview)preview.style.cssText=cropStyle(file.previewCrop);
+        card.classList.toggle('uploading',Boolean(file.uploading));card.querySelector('small').textContent=file.uploading?`${file.paused?'Reconnecting · ':''}${file.progress||0}%`:(file.gifId||file.provider)?'GIF':UI.bytes(file.size||0);const progress=card.querySelector('progress');progress.hidden=!file.uploading;progress.value=file.progress||0;for(const button of card.querySelectorAll('[data-index], [data-action=remove-attachment], [data-action=toggle-attachment-spoiler], [data-action=position-attachment]'))button.dataset.index=index;const spoiler=card.querySelector('[data-action=toggle-attachment-spoiler]');spoiler.hidden=Boolean(UI.currentServer(state)&&!UI.hasServerPermission(UI.currentServer(state),'useSpoilers')&&!file.spoiler);spoiler.setAttribute('aria-pressed',String(Boolean(file.spoiler)));spoiler.setAttribute('aria-label',file.spoiler?'Remove spoiler':'Mark as spoiler');card.classList.toggle('spoiler-pending',Boolean(file.spoiler));const preview=card.querySelector('.pending-thumbnail img');if(preview)preview.style.cssText=cropStyle(file.previewCrop);
         live.add(card);if(list.children[index]!==card)list.insertBefore(card,list.children[index]||null);
       });
       for(const child of [...list.children])if(!live.has(child))child.remove();
@@ -575,12 +624,14 @@ async function sendMessage() {
   if (body.length > state.config.maxMessageLength) { toast(`Messages can contain up to ${state.config.maxMessageLength.toLocaleString('en-US')} characters.`, true); return; }
   if (state.pending.some(file => file.uploading || !file.id && !file.gifId && !file.provider)) { toast('Wait for your attachments to finish uploading.', true); return; }
   if (!state.connected) { toast('Wait for your connection to return before sending.', true); return; }
+  if(messageCooldowns.remaining(conversationId).milliseconds>0){updateComposerLimit();return;}
   state.sending = true;
   const submit=$('#composer button[type="submit"]');submit.disabled = true;
   try {
     const result = await request(`/api/conversations/${encodeURIComponent(conversationId)}/messages${state.activeThread ? `?threadId=${encodeURIComponent(state.activeThread.id)}` : ''}`, { method: 'POST', body: {
       text:body,attachmentCrops:Object.fromEntries(state.pending.filter(file=>file.previewCrop).map(file=>[attachmentKey(file),file.previewCrop])),spoilers:state.pending.filter(file=>file.spoiler).map(attachmentKey), attachments: state.pending.filter(f => !f.gifId && !f.provider).map(f => f.id), gifs: state.pending.filter(f => f.gifId).map(f => f.gifId), providerGifs: state.pending.filter(f=>f.provider).map(({provider,providerId,url,title,still})=>({provider,providerId,url,title,still})), replyTo: state.replyTo, threadId: state.activeThread?.id || null,
     } });
+    messageCooldowns.accept(conversationId,result.messagePolicy);
     sounds.play('sent');
     if (conversationId === state.activeConv) {
       if (!state.messages.some(m => m.id === result.message.id)) state.messages.push(result.message);
@@ -588,18 +639,19 @@ async function sendMessage() {
       try { localStorage.removeItem(draftKey()); } catch { /* Draft storage can be unavailable. */ }
       renderMessages(true, result.message.id); renderPending(); if(['collection-upload','forum-post'].includes(modalType))closeModal(false,true);else if(!navigator.maxTouchPoints&&document.activeElement===submit&&input.isConnected)input.focus({preventScroll:true}); markRead(conversationId);
     }
-  } catch (error) { toast(error.message, true); }
-  finally { state.sending = false; const button = $('#composer button[type="submit"]'); if (button) button.disabled = false; }
+  } catch (error) { if(error.messagePolicy)messageCooldowns.accept(conversationId,error.messagePolicy);toast(error.message, true); }
+  finally { state.sending = false;updateComposerLimit(); }
 }
 function renderTyping() {
   const hint = $('#typing-status'); if (!hint) return;
   for (const [id, time] of typingUsers) if (Date.now() - time > CONFIG.typingExpiryMs) typingUsers.delete(id);
   const users = [...typingUsers.keys()].filter(id => id !== state.user?.id && !state.blockedIds.includes(id)).map(userFor);
-  const markup = UI.typingMarkup(users);
+  const markup = preferences.showTypingIndicators===false ? '' : UI.typingMarkup(users);
   if (hint._typingMarkup !== markup) { hint.innerHTML = markup; hint._typingMarkup = markup; }
 }
 setInterval(renderTyping, 1500);
 function showModal(content, { type = 'generic', wide = false, profile = false } = {}) {
+  mediaDiagnostics.close();joinRuleReader.detach();
   dismissConfirmation();closePopover();tooltips.hide();
   if(modalType==='image-viewer'&&type!==modalType)imageViewer.close();
   if(modalType==='recovery-codes'&&type!==modalType)displayedRecoveryCodes=[];
@@ -615,31 +667,46 @@ function showModal(content, { type = 'generic', wide = false, profile = false } 
     existing.querySelector('.modal-content').innerHTML = content;
     existing.querySelector('.modal-content').scrollTop = 0;
   } else {
-    $('#modal-root').innerHTML = `<div class="modal-overlay"><section class="modal ${wide ? 'wide' : ''} ${profile ? 'profile-modal' : ''} ${['settings', 'server-settings'].includes(type) ? 'settings-dialog' : ''}" data-modal-type="${e(type)}" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="modal-title">${type==='image-viewer'?'':`<button class="icon-button modal-close" data-action="close-modal" aria-label="Close dialog">${icon('close', 18)}</button>`}<div class="modal-drag-handle" aria-hidden="true"><span></span></div><div class="modal-content">${content}</div></section></div>`;
+    $('#modal-root').innerHTML = `<div class="modal-overlay"><section class="modal ${wide ? 'wide' : ''} ${profile ? 'profile-modal' : ''} ${['settings', 'server-settings', 'channel-settings'].includes(type) ? 'settings-dialog' : ''} ${['join-preview','server-rules'].includes(type)?'rules-dialog':''} ${type==='channel-topic'?'topic-dialog':''} ${type==='reactions'?'reactions-dialog':''}" data-modal-type="${e(type)}" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="modal-title">${type==='image-viewer'?'':`<button class="icon-button modal-close" data-action="close-modal" aria-label="Close dialog">${icon('close', 18)}</button>`}<div class="modal-drag-handle" aria-hidden="true"><span></span></div><div class="modal-content">${content}</div></section></div>`;
   }
+  if(type!=='reactions')reactionDirectory.close();
   modalType = type;
-  if(type==='server-rules'&&window.innerWidth<=CONFIG.mobileBreakpoint)$('#modal-root .rules-sections')?.removeAttribute('open');
-  if (stable && focusTab) { $('#modal-root')?.querySelector(`[data-tab="${CSS.escape(focusTab)}"]`)?.focus({ preventScroll: true }); return; }
+  settingsNavigation.refresh();joinRuleReader.attach();
+  if(['server-rules','join-preview'].includes(type)&&window.innerWidth<=CONFIG.mobileBreakpoint)$('#modal-root .community-rule-sections')?.removeAttribute('open');
+  if (stable && focusTab) { settingsNavigation.focusTab(focusTab); return; }
   if (!stable) $('#modal-root .modal')?.focus({preventScroll:true});
 }
-function closeModal(keepCall = false, force = false) {
+function requestModalClose(reason = 'explicit') {
+  const form = $('#modal-root form');
+  const busy = Boolean(imageUploads || $('#modal-root form[data-submitting=true], #modal-root form[data-saving=true]') || ['collection-upload','forum-post'].includes(modalType) && state.sending);
+  const dirty = modalDirty || profileDirty || serverGeneralDirty || serverPoliciesDirty || roleDirty || Object.keys(memberRoleDrafts).length > 0 || ['collection-upload','forum-post'].includes(modalType) && state.pending.length > 0;
+  if (!canDismissModal({type:modalType,hasForm:Boolean(form),dirty,busy},reason)) {
+    if (busy && ['explicit','escape'].includes(reason)) toast('Wait for the current save or upload to finish.');
+    return;
+  }
+  closeModal(false, false, true);
+}
+function closeModal(keepCall = false, force = false, protectDraft = false) {
   if($('#dialog-guard-root')){dismissConfirmation();if(!force)return;}
   if (imageUploads && !force) {toast('Wait for the image upload to finish before closing settings.');return;}
-  if ((modalDirty || modalType==='settings'&&profileDirty || modalType==='server-settings'&&(serverGeneralDirty||serverPoliciesDirty||roleDirty||Object.keys(memberRoleDrafts).length)) && !force && ['settings', 'server-settings', 'channel-settings', 'create-channel', 'category'].includes(modalType)) {
+  if ((modalDirty || modalType==='settings'&&profileDirty || modalType==='server-settings'&&(serverGeneralDirty||serverPoliciesDirty||roleDirty||Object.keys(memberRoleDrafts).length) || protectDraft&&['collection-upload','forum-post'].includes(modalType)&&state.pending.length) && !force && (protectDraft || ['settings', 'server-settings', 'channel-settings', 'create-channel', 'category'].includes(modalType))) {
     showConfirmation(`<div class="modal-emblem">${icon('edit',24)}</div><h2 id="confirmation-title">Save your changes?</h2><p class="modal-description">Your edits have not been saved. Save them before leaving, or keep editing.</p><div class="confirmation-actions"><button class="button-primary" data-action="save-modal-drafts">Save changes</button><button class="button-secondary" data-action="keep-editing">Keep editing</button><button class="button-danger" data-action="discard-changes">Discard changes</button></div>`, 'unsaved');return;
   }
   if(serverChildReturnTab && state.user){const tab=serverChildReturnTab;serverChildReturnTab=null;modalDirty=false;showServerSettings(tab,true);return;}
   if(['collection-upload','forum-post'].includes(modalType))clearPending();
-  selectMenus.close();
+  selectMenus.close();joinRuleReader.detach();reactionDirectory.close();
   stopSpeakerTest();
   modalDirty = false; profileDirty=false;serverGeneralDirty=false;serverPoliciesDirty=false;roleDirty=false;memberRoleDrafts={};
   if (modalType === 'incoming') { sounds.stopRing(); if(keepCall)incomingCall = null; }
   if (modalType === 'image-viewer') imageViewer.close();
   if (modalType === 'recovery-codes') displayedRecoveryCodes=[];
-  $('#modal-root').innerHTML = ''; modalType = ''; ++searchRevision; discoverySearch.cancel();tooltips.hide();
+  const closedType = modalType;
+  if(closedType==='join-preview')joinPreview=null;
+  $('#modal-root').innerHTML = ''; settingsNavigation.refresh(); modalType = ''; ++searchRevision; discoverySearch.cancel();tooltips.hide();
   const authenticating = Boolean($('#auth-screen')); $('#app').inert = authenticating;
   if (authenticating) $('#app').setAttribute('aria-hidden', 'true'); else $('#app').removeAttribute('aria-hidden');
   if (modalPreviousFocus?.isConnected) modalPreviousFocus.focus({preventScroll:true});
+  if (state.user && incomingCall && closedType !== 'incoming') { const pending=incomingCall;incomingCall=null;showIncomingCall(pending); }
 }
 function formError(message) { toast(message, true); const node = $('#dialog-guard-root #form-error') || $('#form-error'); if (node) node.innerHTML = `<p class="form-error" role="alert">${e(message)}</p>`; }
 function closePopover(restoreComposer = false) { const restore = $('#popover-root [data-participant-menu], #popover-root [data-context-menu]') && $('#popover-root').contains(document.activeElement) ? popoverAnchor : null; const editor=restoreComposer&&document.activeElement?.matches('#gif-search,#emoji-search')?$('#message-input'):null; if(editor&&!editor.disabled)editor.focus({preventScroll:true}); clearTimeout(gifSearchTimer); gifRequest?.abort(); gifRequest=null; ++gifRevision; popoverResizeObserver?.disconnect(); popoverAnchor=null; contextSelection=null; $('#popover-root').innerHTML = ''; if(restore?.isConnected)restore.focus?.({preventScroll:true}); }
@@ -675,12 +742,12 @@ function showCreateServer() {
   showModal(`<div class="modal-emblem">${icon('sparkle', 25)}</div><h2 id="modal-title">Create server</h2><p class="modal-description">Add a name and an optional description. You can upload an icon and banner in Server settings.</p><form data-form="create-server"><label for="server-name">SERVER NAME</label><input name="name" id="server-name" maxlength="60" minlength="2" placeholder="Server name" required><label for="server-description">Description</label><textarea name="description" id="server-description" maxlength="180" placeholder="What is this server for?"></textarea><div id="form-error"></div><div class="modal-footer"><button type="button" class="button-secondary" data-action="add-server">Back</button><button class="button-primary">Create your server ${icon('arrow', 14)}</button></div></form>`);
 }
 function showJoinServer(value = '') {
-  showModal(`<div class="modal-emblem">${icon('link', 25)}</div><h2 id="modal-title">Join server</h2><p class="modal-description">Paste an invite link or code.</p><form data-form="join-server"><label for="invite-code">INVITE LINK OR CODE</label><input id="invite-code" name="invite" value="${e(value)}" placeholder="Paste your invitation here" required maxlength="300"><div id="form-error"></div><div class="modal-footer"><button class="button-primary full-width">Join the community ${icon('arrow', 14)}</button></div></form>`);
+  showModal(`<div class="modal-emblem">${icon('link', 25)}</div><h2 id="modal-title">Join server</h2><p class="modal-description">Paste an invite link or code.</p><form data-form="join-server"><label for="invite-code">INVITE LINK OR CODE</label><input id="invite-code" name="invite" value="${e(value)}" placeholder="Paste your invitation here" required maxlength="300"><div id="form-error"></div><div class="modal-footer"><button class="button-primary full-width">Review server ${icon('arrow', 14)}</button></div></form>`);
 }
-function showAddChannel() {
+function showAddChannel(categoryId='') {
   if(modalType==='server-settings')serverChildReturnTab=serverSettingsTab;
-  const server=UI.currentServer(state);if(!server||!UI.hasServerPermission(server,'manageChannels'))return;
-  showModal(CommunityUI.createChannelMarkup(server),{type:'create-channel'});
+  const server=UI.currentServer(state);if(!server||!UI.hasServerPermission(server,'createChannels'))return;
+  showModal(CommunityUI.createChannelMarkup(server,server.categories.find(category=>category.id===categoryId)?.name||''),{type:'create-channel'});
 }
 async function showInvite() {
   const server = UI.currentServer(state); if (!server) { showAddServer(); return; }
@@ -692,18 +759,18 @@ async function showInvite() {
 function showServerSettings(tab = 'general', keepDraft = false) {
   const server = UI.currentServer(state);
   if (!server || !CommunityUI.MANAGEMENT_KEYS.some(key=>UI.hasServerPermission(server,key))) return;
-  if (!keepDraft || serverDraft?.id !== server.id) { serverDraft = { ...server }; roleDraft = null; serverMemberId = null; serverGeneralDirty=false;serverPoliciesDirty=false;roleDirty=false;memberRoleDrafts={};serverSettingsScroll.clear(); }
+  if (!keepDraft || serverDraft?.id !== server.id) { serverDraft = { ...server }; roleDraft = null; serverMemberId = null; memberSearch={query:'',page:0}; serverGeneralDirty=false;serverPoliciesDirty=false;roleDirty=false;memberRoleDrafts={};serverSettingsScroll.clear(); }
   const available=CommunityUI.serverTabs(server);if(!available.some(([key])=>key===tab))tab=available[0]?.[0];
   const page=modalType==='server-settings'&&$('#server-settings-page');
-  if(page){serverSettingsScroll.set(serverSettingsTab,page.scrollTop);serverSettingsTab=tab;page.innerHTML=CommunityUI.serverAdminMarkup(state,server,serverDraft,tab,roleDraft,serverMemberId,memberRoleDrafts,true);for(const node of document.querySelectorAll('[data-action=server-tab]')){const selected=node.dataset.tab===tab;node.classList.toggle('active',selected);node.setAttribute('aria-selected',String(selected));}page.scrollTop=serverSettingsScroll.get(tab)||0;$(`[data-action=server-tab][data-tab=${tab}]`)?.focus({preventScroll:true});}
-  else{serverSettingsTab=tab;showModal(CommunityUI.serverAdminMarkup(state,server,serverDraft,tab,roleDraft,serverMemberId,memberRoleDrafts),{type:'server-settings',wide:true});$('#server-settings-page').scrollTop=serverSettingsScroll.get(tab)||0;}
+  if(page){serverSettingsScroll.set(serverSettingsTab,page.scrollTop);serverSettingsTab=tab;page.innerHTML=CommunityUI.serverAdminMarkup(state,server,serverDraft,tab,roleDraft,serverMemberId,memberRoleDrafts,true,memberSearch);syncSettingsNavigation($('#modal-root'),tab);page.scrollTop=serverSettingsScroll.get(tab)||0;settingsNavigation.focusTab(tab);}
+  else{serverSettingsTab=tab;showModal(CommunityUI.serverAdminMarkup(state,server,serverDraft,tab,roleDraft,serverMemberId,memberRoleDrafts,false,memberSearch),{type:'server-settings',wide:true});$('#server-settings-page').scrollTop=serverSettingsScroll.get(tab)||0;}
   if (tab === 'moderation' || tab === 'audit') loadAdministration(tab, server.id).catch(error => toast(error.message,true));
 }
 function showChannelSettings(channelId) {
   if(modalType==='server-settings')serverChildReturnTab=serverSettingsTab;
   const server = state.servers.find(server => server.channels.some(channel => channel.id === channelId));
   const channel = server?.channels.find(channel => channel.id === channelId);
-  if (!channel || !UI.hasServerPermission(server, 'manageChannels')) return;
+  if (!channel || !['editChannels','manageChannelPermissions','deleteChannels'].some(key=>UI.hasServerPermission(server,key))) return;
   showModal(CommunityUI.channelSettingsMarkup(server, channel), { type: 'channel-settings', wide: true });
 }
 async function refreshDiscovery(force = false) {
@@ -714,14 +781,25 @@ async function refreshDiscovery(force = false) {
   catch { state.discoveryError = true; }
   finally { state.discoveryLoading = false; if (state.view === 'home' && !state.activeServer && state.homeTab === 'spaces') renderMain(); }
 }
-function showPublicServer(serverId) {
-  const server = [...state.discovery,...discoverySearch.servers].find(server => server.id === serverId); if (!server) return;
-  showModal(`<h2 id="modal-title">${e(server.name)}</h2><div class="modal-description prose">${UI.markdown(server.description)}</div><div class="server-editor">${UI.serverImagePreview(server)}</div><h3>Server rules</h3><div class="server-rules">${UI.markdown(server.rules || 'This server has not added any rules yet.')}</div><div class="modal-footer"><button class="button-secondary" data-action="close-modal">Cancel</button><button class="button-primary" data-action="join-public-server" data-id="${e(server.id)}">Join server</button></div>`);
+async function showPublicServer(serverId,invite='') {
+  const endpoint=invite?`/api/invites/${encodeURIComponent(invite)}`:`/api/servers/${encodeURIComponent(serverId)}/join-preview`;
+  const {server}=await request(endpoint);joinPreview={server,invite};
+  if(server.joined){closeModal();await selectServer(server.id);return;}
+  showModal(rulesDialogMarkup(state,server,{join:true,invite}),{type:'join-preview',wide:true});
+}
+async function confirmServerJoin(button) {
+  if(!joinPreview||joinPreview.server.rules?.trim()&&!joinRuleReader.accepted())throw new Error('Read the rules and check the confirmation before joining.');
+  const {server,invite}=joinPreview;button.disabled=true;
+  const body={rulesAccepted:true,rulesVersion:server.rulesVersion,...(invite?{invite}:{})};
+  try {const result=await request(invite?'/api/servers/join':`/api/servers/${encodeURIComponent(server.id)}/join-public`,{method:'POST',body});await refreshWorkspace();discoveryUpdatedAt=0;closeModal();await selectServer(result.id);}
+  catch(error){if(error.code==='RULES_ACCEPTANCE_REQUIRED'){await showPublicServer(server.id,invite);toast('The rules changed. Read the updated rules before joining.',true);return;}throw error;}
+  finally {if(button.isConnected)button.disabled=Boolean(server.rules?.trim()&&!joinRuleReader.accepted());}
 }
 function updateServerImages() {
   for(const button of document.querySelectorAll('[data-action=server-crop], [data-action=remove-server-image]'))button.disabled=!serverDraft?.[button.dataset.kind];
   const node = $('#server-image-preview');
   if (node && serverDraft) syncMarkup(node,UI.serverImagePreview(serverDraft,{editable:true}));
+  const welcomeIcon=$('.welcome-icon-picker [data-icon=server] .welcome-icon-art');if(welcomeIcon&&serverDraft)syncMarkup(welcomeIcon,UI.welcomeIconMarkup({...serverDraft,joinMessageIcon:'server'}));
 }
 function showCollectionUpload() {
   if(!UI.canWrite(state)||!UI.hasServerPermission(UI.currentServer(state),'attachFiles')){toast('You cannot publish attachments in this channel.',true);return;}
@@ -741,18 +819,19 @@ function syncChannelType() {
 }
 function showProfile(userId) { if(state.blockedIds.includes(userId))return;showModal(UI.profileMarkup(state, userFor(userId)), { type: 'profile', profile: true }); }
 function showSettings(tab = 'profile', keepDraft = false) {
+  if(tab!=='media')mediaDiagnostics.close();
   if (!keepDraft) {profileDraft={...state.user};profileDirty=false;settingsScroll.clear();}
   const stable=modalType==='settings'&&$('#settings-page');
   if(stable) {
     if(settingsTab===tab){refreshSettingsControls();if(tab==='account')loadAccountSecurity();return;}
     settingsScroll.set(settingsTab,$('#settings-page').scrollTop);
     settingsTab=tab;$('#settings-page').innerHTML=UI.settingsPageMarkup(state,tab,preferences,profileDraft);
-    for(const node of document.querySelectorAll('#modal-root [data-action=settings-tab]')){const selected=node.dataset.tab===tab;node.classList.toggle('active',selected);node.setAttribute('aria-selected',String(selected));}
+    syncSettingsNavigation($('#modal-root'),tab);
     $('#settings-page').scrollTop=settingsScroll.get(tab)||0;
-    $(`#modal-root [data-action=settings-tab][data-tab=${tab}]`)?.focus({preventScroll:true});
+    settingsNavigation.focusTab(tab);
   } else {settingsTab=tab;showModal(UI.settingsMarkup(state,tab,preferences,profileDraft),{type:'settings',wide:true});}
   refreshSettingsControls();
-  if (tab === 'media') { refreshMediaControls(); mediaPreferences.refresh().catch(error => toast(mediaError(error), true)); }
+  if (tab === 'media') { refreshMediaControls(); mediaPreferences.refresh().catch(error => toast(mediaError(error), true)); mediaDiagnostics.open({requestAccess:true}).catch(error=>toast(mediaError(error),true)); }
   if (tab === 'account') loadAccountSecurity();
 }
 function refreshMediaControls() {
@@ -770,11 +849,12 @@ function refreshMediaControls() {
     if (input.tagName === 'SELECT') selectMenus.sync(input);
   }
   for (const button of document.querySelectorAll('#settings-page [data-action^=media-]')) {
-    button.disabled = model.busy;
+    button.disabled = model.busy || button.dataset.action==='media-test-microphone'&&!model.captureSupported;
   }
   for (const node of document.querySelectorAll('.media-inline-error')) { node.hidden = !model.error; node.textContent = model.error; }
   for (const node of document.querySelectorAll('[data-quality-summary]')) node.textContent = qualitySummary(node.dataset.qualitySummary, model.preferences);
   refreshCaptureStatus();
+  if(mediaDiagnostics?.active && !model.busy)mediaDiagnostics.open().catch(()=>{});
 }
 function refreshCaptureStatus() {
   for (const node of document.querySelectorAll('[data-capture-status]')) {
@@ -786,25 +866,8 @@ function refreshCaptureStatus() {
     node.textContent = !call.sharing ? '' : track ? track.enabled ? 'Screen audio is being shared.' : 'Screen audio is muted.' : 'This source has no shared audio. Stop sharing and select a source with Share audio enabled.';
   }
 }
-async function playSpeakerTest() {
-  stopSpeakerTest();
-  // A short original sine chime, played through an HTML audio element for setSinkId support.
-  const sampleRate = 22050, samples = Math.round(sampleRate * .55), buffer = new ArrayBuffer(44 + samples * 2), bytes = new DataView(buffer);
-  const text = (offset, value) => { for (let i = 0; i < value.length; i++) bytes.setUint8(offset + i, value.charCodeAt(i)); };
-  text(0, 'RIFF'); bytes.setUint32(4, 36 + samples * 2, true); text(8, 'WAVE'); text(12, 'fmt '); bytes.setUint32(16, 16, true); bytes.setUint16(20, 1, true); bytes.setUint16(22, 1, true); bytes.setUint32(24, sampleRate, true); bytes.setUint32(28, sampleRate * 2, true); bytes.setUint16(32, 2, true); bytes.setUint16(34, 16, true); text(36, 'data'); bytes.setUint32(40, samples * 2, true);
-  for (let i = 0; i < samples; i++) { const time = i / sampleRate, envelope = Math.min(1, time / .03) * Math.max(0, 1 - time / .55); bytes.setInt16(44 + i * 2, Math.sin(2 * Math.PI * 440 * time) * envelope * 6500, true); }
-  const url = URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' })), audio = document.createElement('audio');
-  speakerTest = { audio, url }; audio.src = url; audio.hidden = true; document.body.append(audio);
-  audio.onended = () => { if (speakerTest?.audio === audio) stopSpeakerTest(); };
-  try {
-    const deviceId = mediaPreferences.preferences.speakerId;
-    if (audio.setSinkId) await audio.setSinkId(deviceId);
-    else if (deviceId) throw new Error('Choose your speakers through your system sound settings in this browser.');
-    if (speakerTest?.audio !== audio) return;
-    await audio.play();
-  } catch (error) { if (speakerTest?.audio === audio) stopSpeakerTest(); throw new Error(mediaError(error)); }
-}
-function stopSpeakerTest() { if (!speakerTest) return; speakerTest.audio.pause(); speakerTest.audio.remove(); URL.revokeObjectURL(speakerTest.url); speakerTest = null; }
+async function playSpeakerTest() { await mediaDiagnostics.testSpeakers(mediaPreferences.preferences.speakerId); }
+function stopSpeakerTest() { mediaDiagnostics.close(); }
 function updateProfileCard() {
   for(const button of document.querySelectorAll('[data-action=profile-crop], [data-action=remove-profile-image]'))button.disabled=!profileDraft?.[button.dataset.kind];
   const profileCard = $('#profile-card-content'); if (profileCard) syncMarkup(profileCard,UI.profileCard(profileDraft,{editable:true}));
@@ -812,12 +875,14 @@ function updateProfileCard() {
 function showSearch(kind = 'quick') {
   const messageSearch = kind === 'messages' || kind === 'pinned';
   if (messageSearch && !state.activeConv) { toast('Open a conversation to search its messages.'); return; }
+  if (kind === 'new-dm') dmContactsPage = { users: [], cursor: null };
   const title = kind === 'discovery' ? 'Search public servers' : kind === 'new-dm' ? 'New message' : kind === 'pinned' ? 'Pinned messages' : messageSearch ? 'Search messages' : 'Search Nexus';
-  showModal(`<h2 id="modal-title">${title}</h2><p class="modal-description">${kind === 'discovery' ? 'Find public communities by name or description.' : kind === 'new-dm' ? 'Find someone by their permanent username.' : kind === 'pinned' ? 'Pinned messages in this conversation.' : messageSearch ? `Search in ${e(UI.conversationName(state))}.` : 'Search your channels, communities, and people.'}</p>${kind !== 'pinned' ? `<input id="workspace-search" type="search" placeholder="${kind === 'discovery' ? 'Search public servers…' : kind === 'new-dm' ? 'Type a username…' : messageSearch ? 'Search messages…' : 'Search channels or people…'}" autocomplete="off" aria-label="Search">` : ''}<div class="search-results" id="search-results"></div>`, { type: `search:${kind}`,wide:kind==='discovery' });
+  showModal(`<h2 id="modal-title">${title}</h2><p class="modal-description">${kind === 'discovery' ? 'Find public communities by name or description.' : kind === 'new-dm' ? 'Your previous conversations. Search a username to find someone new.' : kind === 'pinned' ? 'Pinned messages in this conversation.' : messageSearch ? `Search in ${e(UI.conversationName(state))}.` : 'Search your channels, communities, and people.'}</p>${kind !== 'pinned' ? `<input id="workspace-search" type="search" placeholder="${kind === 'discovery' ? 'Search public servers…' : kind === 'new-dm' ? 'Type a username…' : messageSearch ? 'Search messages…' : 'Search channels or people…'}" autocomplete="off" aria-label="Search">` : ''}<div class="search-results" id="search-results"></div>`, { type: `search:${kind}`,wide:kind==='discovery' });
   if(kind!=='pinned')$('#workspace-search')?.focus({preventScroll:true});
   runSearch('', kind).catch(error => toast(error.message, true));
 }
-async function runSearch(query, kind) {
+async function runSearch(query, kind, { append = false } = {}) {
+  if (kind === 'new-dm') { await searchDMContacts(query, { append }); return; }
   if(kind==='discovery'){await discoverySearch.search(query);return;}
   const revision = ++searchRevision;
   let html = '';
@@ -841,6 +906,30 @@ async function runSearch(query, kind) {
   if (revision !== searchRevision || modalType !== `search:${kind}`) return;
   $('#search-results').innerHTML = html || `<div class="empty-state">${icon(kind === 'pinned' ? 'pin' : 'search')}<p>${kind === 'pinned' ? 'No pinned messages yet. Keep a good one using the pin button on a message.' : query ? 'Nothing here yet. Try a different name or word.' : kind === 'new-dm' ? 'Search for a username to start your first conversation.' : 'A little quiet here. Start something good.'}</p></div>`;
 }
+async function searchDMContacts(query, { append = false } = {}) {
+  const revision = ++searchRevision, normalized = normalizeUsernameQuery(query);
+  const current = () => revision === searchRevision && modalType === 'search:new-dm' && normalizeUsernameQuery($('#workspace-search')?.value || '') === normalized;
+  if (normalized && normalized.length < CONFIG.usernameSearchMinLength) {
+    if (current()) syncMarkup($('#search-results'), `<div class="empty-state">${icon('search')}<p>Type at least ${CONFIG.usernameSearchMinLength} characters of a username.</p></div>`);
+    return;
+  }
+  const results = $('#search-results');
+  if (!append) syncMarkup(results, '<p class="search-loading" role="status">Loading…</p>');
+  try {
+    const response = await request(normalized ? `/api/users?q=${encodeURIComponent(query)}` : `/api/dms/contacts${append && dmContactsPage.cursor ? `?cursor=${encodeURIComponent(dmContactsPage.cursor)}` : ''}`);
+    if (!current()) return;
+    const users = response.users.filter(user => user.id !== state.user.id && !state.blockedIds.includes(user.id));
+    for (const user of users) { const at=state.users.findIndex(item=>item.id===user.id);if(at>=0)state.users[at]=user;else state.users.push(user); }
+    if (!normalized) dmContactsPage = { users: append ? [...new Map([...dmContactsPage.users,...users].map(user=>[user.id,user])).values()] : users, cursor:response.nextCursor || null };
+    const visible = (normalized ? users : dmContactsPage.users).filter(user=>!state.blockedIds.includes(user.id));
+    const top = append ? results.scrollTop : 0;
+    const markup = visible.map(user=>`<button class="search-item" data-action="open-dm" data-id="${e(user.id)}">${UI.avatar(user,{status:true})}<span><strong>${e(user.displayName)}</strong><small>@${e(user.username)}</small></span>${icon('chat',15)}</button>`).join('');
+    syncMarkup(results, (markup || `<div class="empty-state">${icon(normalized?'search':'chat')}<p>${normalized?'No users found. Try a different username.':'No previous conversations yet. Search a username to start one.'}</p></div>`) + (!normalized && dmContactsPage.cursor ? '<button type="button" class="button-secondary dm-contacts-more" data-action="more-dm-contacts">Show more conversations</button>' : ''));
+    results.scrollTop = top;
+  } catch (error) {
+    if (current()) {if(!append)syncMarkup(results,`<div class="empty-state">${icon('search')}<p>Could not load ${normalized?'search results':'previous conversations'}.</p><button type="button" class="button-secondary" data-action="retry-dm-contacts">Try again</button></div>`);toast(error.message,true);}
+  }
+}
 async function openDM(userId) {
   const { id } = await request('/api/dms', { method: 'POST', body: { userId } });
   await refreshWorkspace(); modalDirty = false; closeModal(); state.homeTab = 'inbox'; await selectConversation(id);
@@ -850,7 +939,9 @@ async function react(messageId, emoji) {
   upsertMessage(result.message);
 }
 function renderDock() {
-  const dock = $('#call-dock'), sources = callPreview.sources(), markup = UI.callDockMarkup(state, getCall(),{previewCount:sources.length});
+  callWindow.update();state.callWindow=callWindow.snapshot();
+  const dock = $('#call-dock'), inCallView = state.view === 'voice' && state.activeConv === call.active?.conversationId;
+  const sources = inCallView ? [] : callPreview.sources(), markup = UI.callDockMarkup(state, getCall(),{previewCount:sources.length});
   placeCallDock({dock,app:$('#app'),sidebar:$('#sidebar'),userBar:$('#user-bar'),width:window.innerWidth});
   dock.hidden = !markup;
   syncMarkup($('#call-dock-controls'), markup);
@@ -860,6 +951,7 @@ function renderDock() {
 window.matchMedia(`(max-width:${CONFIG.mobileBreakpoint}px)`).addEventListener('change',()=>renderDock());
 function renderCall() {
   refreshCaptureStatus();
+  callWindow.update();state.callWindow=callWindow.snapshot();
   if(state.user){const controls=$('#sidebar .user-controls');if(controls)syncMarkup(controls,UI.userControls(call));}
   const activeId = call.active?.conversationId || null;
   if (activeId !== previousCallId) {
@@ -872,6 +964,20 @@ function renderCall() {
   if (!getCall().active) $('#media-root').innerHTML = '';
 }
 function bindMedia() { mediaView.bind(); }
+async function changeCallControl(action) {
+  const current=getCall();
+  if(!current.active&&!['mute','deafen'].includes(action)){toast('Join a voice room or start a call to use these controls.');return;}
+  const before=action==='mute'?current.muted:current.deafened;
+  if(action==='mute')call.toggleMute();else if(action==='deafen')call.toggleDeafen();else if(action==='toggle-video'){await call.toggleVideo();await mediaPreferences.refresh();}else if(action==='toggle-screen')await call.toggleScreen();
+  const after=action==='mute'?current.muted:current.deafened;
+  if(['mute','deafen'].includes(action)&&before!==after)await sounds.feedback(action==='mute'?(after?'mute':'unmute'):(after?'deafen':'undeafen'));
+  bindMedia();renderChrome();
+}
+async function handleFloatingCallAction(action) {
+  if(['mute','deafen','toggle-video'].includes(action))await changeCallControl(action);
+  else if(action==='leave-voice'){call.leave();renderCall();toast('You left the conversation.');}
+  else if(action==='return-to-call'){const conversation=call.active?.conversationId;if(conversation){await selectConversation(conversation);state.view='voice';renderAll();}}
+}
 async function joinVoice(video = false, invite = false) {
   if (!state.activeConv || call.joining || mediaView.preparingAudio) return;
   const target = state.activeConv;
@@ -892,9 +998,11 @@ function showIncomingCall(payload) {
   incomingCall = payload;
   sounds.startRing();
   if (!state.users.some(u => u.id === payload.user.id)) state.users.push(payload.user);
+  if (modalType && !canDismissModal({type:modalType,hasForm:Boolean($('#modal-root form')),dirty:modalDirty,busy:Boolean(imageUploads)},'backdrop')) { toast(`Incoming call from ${payload.user.displayName}. Close this dialog to answer.`); return; }
   showModal(`<div style="text-align:center;padding-top:12px">${UI.avatar(payload.user, { status: true })}<h2 id="modal-title" style="margin:20px 0 10px">${e(payload.user.displayName)}</h2><p class="modal-description">${payload.video ? 'Incoming video call.' : 'Incoming voice call.'}</p><div class="modal-footer" style="justify-content:center"><button class="button-danger" data-action="decline-call">${icon('hangup', 17)}Decline</button><button class="button-primary" data-action="accept-call">${icon(payload.video ? 'video' : 'phone', 17)}Answer</button></div></div>`, { type: 'incoming' });
 }
 function showAuth(mode = 'login', error = '', notice = '') {
+  if(!state.user)messageCooldowns.attach(null);
   browserNotifications.detach();
   animatedMedia.reset();
   composerResizeObserver?.disconnect();preferenceSync.detach();clearTimeout(reconnectTimer);
@@ -963,11 +1071,11 @@ async function loadEarlier() {
 }
 
 // One delegated interaction layer keeps freshly rendered views consistent.
-document.addEventListener('error', event => UI.avatarImageFailed(event.target), true);
+document.addEventListener('error', event => { UI.avatarImageFailed(event.target)||UI.serverImageFailed(event.target)||UI.welcomeImageFailed(event.target); }, true);
 document.addEventListener('click', async event => {
   const button = event.target.closest('[data-action]');
   if (!$('#popover-root').contains(event.target)) closePopover();
-  if (event.target.classList.contains('modal-overlay')) { if (!['settings','server-settings','channel-settings','category'].includes(modalType)) closeModal(); return; }
+  if (event.target.classList.contains('modal-overlay')) { requestModalClose('backdrop'); return; }
   if (!button || button.disabled) return;
   let action = button.dataset.action, id = button.dataset.id, actionAnchor=button;
   if(button.closest('[data-participant-menu]')&&!['participant-mute','participant-reset','close-picker'].includes(action))closePopover();
@@ -980,7 +1088,7 @@ document.addEventListener('click', async event => {
       const source=selection.node,rect=button.getBoundingClientRect();
       actionAnchor={get isConnected(){return source?.isConnected;},focus:options=>source?.focus?.(options),getBoundingClientRect:()=>rect};
       action=option.action;id=option.id;
-      for(const key of ['id','serverId','value','kind','index','direction','status'])if(option[key]!==undefined)button.dataset[key]=String(option[key]);
+      for(const key of ['id','serverId','value','kind','index','direction','status','category','emoji'])if(option[key]!==undefined)button.dataset[key]=String(option[key]);
       closePopover();
       if(option.serverId&&state.activeServer!==option.serverId)await selectServer(option.serverId);
     }
@@ -994,7 +1102,7 @@ document.addEventListener('click', async event => {
       case 'confirm-client-reload': location.reload(); break;
       case 'home': state.homeTab = 'spaces'; state.activeThread = null; selectHome(); break;
       case 'inbox': state.homeTab = 'inbox'; selectHome(); break;
-      case 'community-home': selectHome(true); break;
+      case 'community-home': closePopover(); selectHome(true); break;
       case 'server': await selectServer(id); break;
       case 'conversation': closeModal(); await selectConversation(id); break;
       case 'toggle-sidebar': $('#app').classList.toggle('sidebar-open'); break;
@@ -1007,14 +1115,17 @@ document.addEventListener('click', async event => {
       case 'add-server': showAddServer(); break;
       case 'create-server': showCreateServer(); break;
       case 'join-server': showJoinServer(); break;
-      case 'add-channel': showAddChannel(); break;
+      case 'add-channel': showAddChannel(button.dataset.category||''); break;
       case 'server-settings': showServerSettings(); break;
-      case 'server-tab': showServerSettings(button.dataset.tab, true); break;
+      case 'server-tab': showServerSettings(button.dataset.tab, true); settingsNavigation.close({restoreFocus:true}); break;
       case 'edit-channel': showChannelSettings(id); break;
-      case 'rules-section': document.getElementById(id)?.scrollIntoView({block:'start',behavior:preferences.motion===false?'instant':'smooth'});break;
+      case 'rules-section': scrollToRuleSection($('#modal-root'),id,{smooth:preferences.motion!==false&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches});break;
+      case 'channel-topic': {const server=UI.currentServer(state),channel=UI.activeConversation(state);if(server&&channel)showModal(channelTopicMarkup(state,server,channel),{type:'channel-topic',wide:true});break;}
+      case 'channel-link': {if(modalDirty||imageUploads){toast('Save or close your current edits before opening another channel.');break;}if(!state.servers.some(server=>server.channels.some(channel=>channel.id===id))){toast('This channel is not available to your account.',true);break;}closeModal();await selectConversation(id);break;}
+      case 'insert-channel-reference': insertChannelReference(id);break;
       case 'server-rules': {
         const server = UI.currentServer(state); if (!server) break;
-        showModal(UI.rulesMarkup(server),{type:'server-rules',wide:true}); break;
+        showModal(rulesDialogMarkup(state,server),{type:'server-rules',wide:true}); break;
       }
       case 'edit-role': {
         const role=orderedRoles(UI.currentServer(state)).find(role=>role.id===id); if (!role) break;
@@ -1031,12 +1142,8 @@ document.addEventListener('click', async event => {
       case 'confirm-delete-channel':
         await request(`/api/channels/${encodeURIComponent(id)}`, { method: 'DELETE' }); await refreshWorkspace(); closeModal(); renderAll(); toast('Channel deleted.'); break;
       case 'refresh-discovery': await refreshDiscovery(true); break;
-      case 'discover-server': showPublicServer(id); break;
-      case 'join-public-server': {
-        button.disabled = true;
-        const result = await request(`/api/servers/${encodeURIComponent(id)}/join-public`, { method: 'POST', body: {} });
-        await refreshWorkspace(); state.discovery = state.discovery.filter(server => server.id !== id); closeModal(); await selectServer(result.id); break;
-      }
+      case 'discover-server': await showPublicServer(id); break;
+      case 'confirm-server-join': await confirmServerJoin(button);break;
       case 'switch-media-source': {
         const tile = UI.voiceTiles(state).find(tile => UI.voiceTileKey(tile) === button.dataset.key);
         if (!tile?.camera || !tile.sharing) break;
@@ -1062,7 +1169,7 @@ document.addEventListener('click', async event => {
       }
       case 'server-menu': {
         const server = UI.currentServer(state);
-        popover(`<button class="popover-item" data-action="community-home">${icon('home')}Server overview</button><button class="popover-item" data-action="server-rules">${icon('book')}Rules</button>${UI.hasServerPermission(server,'inviteMembers') ? `<button class="popover-item" data-action="invite">${icon('link')}Invite people</button>` : ''}${UI.hasServerPermission(server,'manageChannels') ? `<button class="popover-item" data-action="add-channel">${icon('plus')}Create channel</button><button class="popover-item" data-action="new-category">${icon('folder')}Create category</button>` : ''}${CommunityUI.MANAGEMENT_KEYS.some(key=>UI.hasServerPermission(server,key)) ? `<button class="popover-item" data-action="server-settings">${icon('settings')}Server settings</button>` : ''}<div class="popover-divider"></div>${server.role==='owner'?`<button class="popover-item danger" data-action="delete-server" data-id="${e(server.id)}">${icon('trash')}Delete server</button>`:`<button class="popover-item danger" data-action="leave-server">${icon('logout')}Leave server</button>`}`,button,250); break;
+        popover(`<button class="popover-item" data-action="community-home">${icon('home')}Server overview</button><button class="popover-item" data-action="server-rules">${icon('book')}Rules</button>${UI.hasServerPermission(server,'inviteMembers') ? `<button class="popover-item" data-action="invite">${icon('link')}Invite people</button>` : ''}${UI.hasServerPermission(server,'createChannels') ? `<button class="popover-item" data-action="add-channel">${icon('plus')}Create channel</button>` : ''}${UI.hasServerPermission(server,'manageCategories') ? `<button class="popover-item" data-action="new-category">${icon('folder')}Create category</button>` : ''}${CommunityUI.MANAGEMENT_KEYS.some(key=>UI.hasServerPermission(server,key)) ? `<button class="popover-item" data-action="server-settings">${icon('settings')}Server settings</button>` : ''}<div class="popover-divider"></div>${server.role==='owner'?`<button class="popover-item danger" data-action="delete-server" data-id="${e(server.id)}">${icon('trash')}Delete server</button>`:`<button class="popover-item danger" data-action="leave-server">${icon('logout')}Leave server</button>`}`,button,250); break;
       }
       case 'context-copy': await navigator.clipboard.writeText(button.dataset.value);toast('Copied.');break;
       case 'copy-user-username': {const user=state.users.find(user=>user.id===id)||(state.user.id===id?state.user:null);if(user){await navigator.clipboard.writeText('@'+user.username);toast('Username copied.');}break;}
@@ -1076,7 +1183,7 @@ document.addEventListener('click', async event => {
       case 'profile': showProfile(id); break;
       case 'dismiss-toast': notices.dismiss(button.closest('.toast'));break;
       case 'position-attachment': {const file=state.pending[Number(button.dataset.index)];if(file){const crop=await artworkEditor.open({url:file.localUrl||file.url,crop:file.previewCrop,kind:'attachment',title:'Position image preview'});if(crop&&state.pending.includes(file)){file.previewCrop=crop;renderPending();}}break;}
-      case 'toggle-attachment-spoiler': {const file=state.pending[Number(button.dataset.index)];if(file){file.spoiler=!file.spoiler;renderPending();}break;}
+      case 'toggle-attachment-spoiler': {const file=state.pending[Number(button.dataset.index)];if(file&&(file.spoiler||!UI.currentServer(state)||UI.hasServerPermission(UI.currentServer(state),'useSpoilers'))){file.spoiler=!file.spoiler;renderPending();}break;}
       case 'reveal-image': {const message=messageForUI(id),index=Number(button.dataset.index);if(message?.attachments?.[index]?.spoiler){state.revealedSpoilers.add(`${id}:${index}`);renderMessages();}break;}
       case 'conversation-menu': {const peer=UI.activeConversation(state)?.peerId;popover(`<button class="popover-item" data-action="start-call">${icon('phone',20)}Start voice call</button><button class="popover-item danger" data-action="delete-dm" data-id="${e(state.activeConv)}">${icon('trash',20)}Delete conversation</button><button class="popover-item danger" data-action="block-user" data-id="${e(peer)}">${icon('ban',20)}Block user</button>`,button,260);break;}
       case 'view-image': imageViewer.open(id,Number(button.dataset.index)); break;
@@ -1095,6 +1202,8 @@ document.addEventListener('click', async event => {
       case 'remove-channel-cover': {const input=$('#channel-cover-value');if(input){input.value='';$('#channel-cover-preview').innerHTML=`<span>${icon('image',28)}Optional forum cover</span>`;for(const control of document.querySelectorAll('[data-action=channel-cover-crop], [data-action=remove-channel-cover]'))control.disabled=true;modalDirty=true;}break;}
       case 'open-dm': await openDM(id); break;
       case 'new-dm': showSearch('new-dm'); break;
+      case 'more-dm-contacts': button.disabled=true;try{await runSearch('', 'new-dm', {append:true});}finally{if(button.isConnected)button.disabled=false;}break;
+      case 'retry-dm-contacts': await runSearch($('#workspace-search')?.value || '', 'new-dm');break;
       case 'quick-search': showSearch('quick'); break;
       case 'search-discovery': showSearch('discovery'); break;
       case 'more-discovery': await discoverySearch.more(); break;
@@ -1124,6 +1233,7 @@ document.addEventListener('click', async event => {
       case 'close-picker': closePopover(true); break;
       case 'gif-more': await loadGifResults(true); break;
       case 'gif-retry': await loadGifResults(); break;
+      case 'set-theme': preferences.theme=button.dataset.theme;savePreferences();refreshSettingsControls();break;
       case 'set-palette': preferences.palette=button.dataset.palette; savePreferences(); refreshSettingsControls(); break;
       case 'block-user': showBlockConfirmation(id); break;
       case 'confirm-block-user': await request(`/api/blocks/${encodeURIComponent(id)}`,{method:'PUT',body:{}}); closeModal(false,true); await refreshBlockedView(); toast('User blocked. Their messages and media are hidden.'); break;
@@ -1131,7 +1241,10 @@ document.addEventListener('click', async event => {
       case 'insert-emoji': {
         const input = $('#message-input'); if (input) { input.setRangeText(button.dataset.emoji, input.selectionStart, input.selectionEnd, 'end'); input.dispatchEvent(new Event('input', { bubbles: true })); input.focus({preventScroll:true}); } closePopover(true); break;
       }
-      case 'reaction': closePopover(); await react(id, button.dataset.emoji); break;
+      case 'reaction': if(button.getAttribute('aria-disabled')==='true'){toast('You can view reactions but cannot change them in this channel.');break;}closePopover(); await react(id, button.dataset.emoji); break;
+      case 'view-reactions': showReactions(id,button.dataset.emoji);break;
+      case 'reaction-page': await reactionDirectory.load(Number(button.dataset.offset));break;
+      case 'retry-reactions': await reactionDirectory.load();break;
       case 'message-menu': showMessageOptions(id,button);break;
       case 'pin-message': {
         const message = messageForUI(id); await request(`/api/messages/${encodeURIComponent(id)}/pin`, { method: 'POST', body: {} });
@@ -1147,6 +1260,10 @@ document.addEventListener('click', async event => {
         button.disabled = true; await request(`/api/messages/${encodeURIComponent(id)}`, { method: 'DELETE' }); state.messages = state.messages.filter(m => m.id !== id); renderMessages(); closeModal(); toast('Message removed.'); break;
       case 'settings': case 'edit-profile': showSettings(); break;
       case 'media-settings': showSettings('media'); break;
+      case 'install-app': {
+        if(!appInstall.snapshot().ready){showModal(installGuideMarkup(appInstall.snapshot()),{type:'app-install'});break;}
+        try {await appInstall.prompt();}catch{showModal(installGuideMarkup(appInstall.snapshot()),{type:'app-install'});}break;
+      }
       case 'participant-menu': showParticipantMenu(id,button); break;
       case 'participant-mute': mediaView.audio.unlock();mediaView.audio.setMuted(id,!mediaView.audio.get(id).muted);mediaView.bind();refreshParticipantMenu();break;
       case 'participant-reset': mediaView.audio.unlock();mediaView.audio.reset(id);mediaView.bind();refreshParticipantMenu();break;
@@ -1156,7 +1273,6 @@ document.addEventListener('click', async event => {
         refreshCaptureStatus();
         if(['microphone','camera'].includes(button.dataset.kind))await mediaPreferences.prepare(button.dataset.kind);else await mediaPreferences.refresh(); break;
       }
-      case 'media-refresh': { const kind = $('#popover-root [data-media-menu]')?.dataset.mediaMenu; if(kind==='microphone'||kind==='camera')await mediaPreferences.prepare(kind);else await mediaPreferences.refresh(); break; }
       case 'media-speaker-permission': await mediaPreferences.requestSpeaker(); break;
       case 'media-device': {
         const kind = button.dataset.kind;
@@ -1166,14 +1282,25 @@ document.addEventListener('click', async event => {
       }
       case 'media-quality': if (Object.hasOwn(MEDIA_DEFAULTS, button.dataset.key)) await mediaPreferences.update({ [button.dataset.key]: button.dataset.value }); break;
       case 'media-test-speaker': await playSpeakerTest(); break;
-      case 'settings-tab': if(button.dataset.tab==='blocked')await showBlockedUsers(); else showSettings(button.dataset.tab, true); break;
+      case 'settings-tab': {
+        const loading=button.dataset.tab==='blocked'?showBlockedUsers():null;
+        if(!loading)showSettings(button.dataset.tab,true);
+        settingsNavigation.close({restoreFocus:true});
+        if(loading)await loading;
+        break;
+      }
       case 'choose-icon': {
         const input=document.getElementById(button.dataset.input);if(input){input.value=button.dataset.icon;for(const choice of button.parentElement.querySelectorAll('[data-action=choose-icon]')){const selected=choice===button;choice.classList.toggle('selected',selected);choice.setAttribute('aria-pressed',String(selected));}input.dispatchEvent(new Event('input',{bubbles:true}));}break;
       }
       case 'profile-crop': await adjustArtwork(profileDraft,button.dataset.kind,'profile');break;
       case 'server-crop': await adjustArtwork(serverDraft,button.dataset.kind,'server');break;
       case 'channel-cover-crop': await adjustCover();break;
+      case 'welcome-icon-upload': if(modalType==='server-settings'&&serverDraft&&!imageUploads)$('#welcome-icon-input').click();break;
+      case 'welcome-icon-crop': await adjustWelcomeIcon();break;
       case 'role-icon-crop': await adjustRoleIcon();break;
+      case 'select-role-member': serverMemberId=id;showServerSettings('members',true);$('#member-search-input')?.focus({preventScroll:true});break;
+      case 'settings-list-page': {const offset=Math.max(0,Number(button.dataset.offset)||0);if(button.dataset.list==='blocked'){blockedDirectory.offset=offset;renderBlockedDirectory();}else{moderationDirectory.offset=offset;await loadAdministration('moderation',state.activeServer);}break;}
+      case 'member-search-page': memberSearch.page=Math.max(0,Number(button.dataset.page)||0);syncMarkup($('#member-search-results'),memberResultsMarkup(state,UI.currentServer(state),serverMemberId,memberSearch));break;
       case 'move-role': await moveRole(id,Number(button.dataset.direction));break;
       case 'copy-account-id': await navigator.clipboard.writeText(state.user.id);toast('Account ID copied.');break;
       case 'copy-message': {const message=messageForUI(id);if(message){await navigator.clipboard.writeText(message.text);toast('Message text copied.');}break;}
@@ -1188,20 +1315,18 @@ document.addEventListener('click', async event => {
       case 'remove-profile-image': {
         const kind = button.dataset.kind; modalDirty=true;profileDirty=true; profileDraft[kind] = ''; const input = $(`#profile-${kind}-url`); if (input) input.value = ''; updateProfileCard(); break;
       }
-      case 'pref-sounds': preferences.sounds = !preferences.sounds; savePreferences(); refreshSettingsControls(); break;
-      case 'pref-gestures': preferences.gestures=!preferences.gestures;savePreferences();refreshSettingsControls();break;
+      case 'pref-chat': if(['showTypingIndicators','sendTypingIndicators','showMessageTimestamps','spellcheck','spoilerUploads','showScrollbars'].includes(button.dataset.key)){preferences[button.dataset.key]=!preferences[button.dataset.key];savePreferences();refreshSettingsControls();}break;
       case 'pref-motion': preferences.motion = !preferences.motion; savePreferences(); refreshSettingsControls(); break;
-      case 'test-sound':
-        if (state.user.preferredStatus === 'dnd') { toast('Do not disturb is active. Change status to test sounds.'); break; }
-        if (!preferences.sounds || !Number(preferences.soundVolume)) { toast('Enable sounds and increase the volume to test.', true); break; }
-        if (!await sounds.unlock() || !sounds.play('message', { preview: true })) toast('Audio is unavailable. Check this tab’s audio permissions.', true);
-        else toast('Playing test sound.');
-        break;
       case 'pref-notifications':
-        if(preferences.notifications)await browserNotifications.disable();else await browserNotifications.enable();break;
+        await browserNotifications.enable();break;
       case 'retry-notifications': await browserNotifications.reconcile();break;
       case 'status-menu':
-        popover(['online', 'idle', 'dnd', 'invisible'].map(status => `<button class="popover-item" data-action="set-status" data-status="${status}">${UI.presenceSymbol(status)}${UI.statusLabel(status)}</button>`).join(''), button); break;
+        popover(UI.statusMenuMarkup(state.user), button, CONFIG.statusMenuWidth); break;
+      case 'custom-status':
+        showModal(UI.customStatusFormMarkup(state), { type: 'custom-status' }); break;
+      case 'reset-profile-status': {const input=$('#profile-custom-status');if(input){input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));input.focus({preventScroll:true});}break;}
+      case 'reset-custom-status':
+        await saveCustomStatus('', button.closest('form')); break;
       case 'set-status': {
         const status = button.dataset.status;
         const { user } = await request('/api/profile', { method: 'PATCH', body: { status } });
@@ -1210,15 +1335,10 @@ document.addEventListener('click', async event => {
       case 'join-voice': await joinVoice(false, Boolean(UI.activeConversation(state)?.peerId)); break;
       case 'start-call': state.view = 'voice'; renderAll(); await joinVoice(false, true); break;
       case 'mute': case 'deafen': case 'toggle-video': case 'toggle-screen': {
-        const current = getCall();
-        if (!current.active && !['mute','deafen'].includes(action)) { toast('Join a voice room or start a call to use these controls.'); break; }
-        const before=action==='mute'?current.muted:current.deafened;
-        if (action === 'mute') call.toggleMute(); else if (action === 'deafen') call.toggleDeafen(); else if (action === 'toggle-video') { await call.toggleVideo(); await mediaPreferences.refresh(); } else await call.toggleScreen();
-        const after=action==='mute'?current.muted:current.deafened;
-        if(['mute','deafen'].includes(action)&&before!==after)await sounds.feedback(action==='mute'?(after?'mute':'unmute'):(after?'deafen':'undeafen'));
-        bindMedia(); renderChrome();
+        await changeCallControl(action);
         break;
       }
+      case 'floating-call': if(callWindow.snapshot().open)callWindow.close();else await callWindow.open();break;
       case 'leave-voice':
         call.leave(); renderCall(); toast('You left the conversation.'); break;
       case 'return-to-call': { const conv = getCall().active?.conversationId; if (conv) { await selectConversation(conv); state.view = 'voice'; renderAll(); } break; }
@@ -1235,7 +1355,8 @@ document.addEventListener('click', async event => {
       case 'toggle-category': preferences.collapsedCategories[id] = !preferences.collapsedCategories[id]; state.collapsedCategories = preferences.collapsedCategories; savePreferences(); renderChrome(); break;
       case 'new-category': if(modalType==='server-settings')serverChildReturnTab=serverSettingsTab;showModal(CommunityUI.categoryMarkup(),{type:'category'}); break;
       case 'edit-category': if(modalType==='server-settings')serverChildReturnTab=serverSettingsTab;showModal(CommunityUI.categoryMarkup(UI.currentServer(state)?.categories.find(category=>category.id===id)),{type:'category'}); break;
-      case 'delete-category': await request(`/api/categories/${encodeURIComponent(id)}`,{method:'DELETE'}); await refreshWorkspace(); modalDirty=false; closeModal(); renderAll(); break;
+      case 'delete-category': showModal(`<h2 id="modal-title">Delete category?</h2><p class="modal-description">Its channels and messages stay available outside categories.</p><div class="modal-footer"><button class="button-secondary" data-action="close-modal">Cancel</button><button class="button-danger" data-action="confirm-delete-category" data-id="${e(id)}">Delete category</button></div>`,{type:'delete-category'});break;
+      case 'confirm-delete-category': await request(`/api/categories/${encodeURIComponent(id)}`,{method:'DELETE'});await refreshWorkspace();modalDirty=false;closeModal();renderAll();break;
       case 'move-category': case 'move-channel': await moveLayout(action==='move-category'?'category':'channel',id,Number(button.dataset.direction)); break;
       case 'open-thread': await openThread(id); break;
       case 'close-thread': clearPending();state.activeThread=null; await loadMessages(state.activeConv); renderMain({bottom:true}); break;
@@ -1254,7 +1375,7 @@ document.addEventListener('click', async event => {
       case 'confirm-transfer-owner':await request(`/api/servers/${state.activeServer}/transfer`,{method:'POST',body:{userId:id}});await refreshWorkspace();closeModal();renderAll();break;
       case 'cancel-image-upload':imageUploadController?.abort();break;
       case 'role-icon-upload': $('#role-icon-input').click();break;
-      case 'close-modal': closeModal(); break;
+      case 'close-modal': requestModalClose(); break;
       case 'auth-switch': showAuth(button.dataset.mode); break;
       case 'forgot-password': if(state.config.passwordRecovery?.emailAvailable)showAuth('forgot');else showAuth('recovery-code','','The host has not enabled email recovery. Use a saved code or choose recovery help below.');break;
       case 'use-recovery-code': showAuth('recovery-code');break;
@@ -1273,9 +1394,11 @@ document.addEventListener('click', async event => {
 });
 
 document.addEventListener('submit', async event => {
-  if (event.target.id === 'composer') { event.preventDefault(); await sendMessage(); return; }
+  if (event.target.id === 'composer') { event.preventDefault(); if (desktopEnter || event.submitter?.matches('.send-button')) await sendMessage(); return; }
   const form = event.target.closest('[data-form]'); if (!form) return;
   event.preventDefault(); const kind = form.dataset.form, body = Object.fromEntries(new FormData(form));
+  if (form.dataset.submitting === 'true') return;
+  form.dataset.submitting = 'true';
   const submit = form.querySelector('button[type=submit], button.button-primary:not([type=button])'); if (submit) submit.disabled = true;
   try {
     if (imageUploads) throw new Error('Wait for the image upload to finish before saving.');
@@ -1304,7 +1427,7 @@ document.addEventListener('submit', async event => {
       await request('/api/account',{method:'DELETE',body:{password:body.password,confirmUsername:body.confirmUsername,deleteOwnedServers:form.elements.deleteOwnedServers?.checked===true}});finishAccountDeletion();
     } else if (kind === 'server-settings') {
       if (!serverDraft || serverDraft.id !== form.dataset.id) throw new Error('Open Server settings again.');
-      await request(`/api/servers/${encodeURIComponent(form.dataset.id)}`, { method: 'PATCH', body: { name: body.name, description: body.description, icon:serverDraft.icon,iconCrop:serverDraft.iconCrop,banner:serverDraft.banner,bannerCrop:serverDraft.bannerCrop,accent: serverDraft.accent, welcomeMessage: body.welcomeMessage, defaultNotifications: body.defaultNotifications, rules: body.rules, publicListing: form.elements.publicListing.checked } });
+      await request(`/api/servers/${encodeURIComponent(form.dataset.id)}`, { method: 'PATCH', body: { name: body.name, description: body.description, icon:serverDraft.icon,iconCrop:serverDraft.iconCrop,banner:serverDraft.banner,bannerCrop:serverDraft.bannerCrop,accent: serverDraft.accent, welcomeMessage: body.welcomeMessage,welcomeChannelId:body.welcomeChannelId,joinMessage:body.joinMessage,joinMessageIcon:body.joinMessageIcon,joinMessageIconCrop:readCrop(body.joinMessageIconCrop), defaultNotifications: body.defaultNotifications, rules: body.rules, publicListing: form.elements.publicListing.checked } });
       await refreshWorkspace(); modalDirty=false;serverGeneralDirty=false; discoveryUpdatedAt=0; closeModal(); renderAll(); toast('Server updated.');
     } else if (kind === 'server-role') {
       const roleId = form.dataset.id;
@@ -1317,20 +1440,26 @@ document.addEventListener('submit', async event => {
       await request(`/api/servers/${encodeURIComponent(state.activeServer)}/members/${encodeURIComponent(body.userId)}/roles`, { method: 'PUT', body: { roleIds: new FormData(form).getAll('roleIds') } });
       serverMemberId = body.userId;delete memberRoleDrafts[body.userId]; await refreshWorkspace(); modalDirty=false; showServerSettings('members', true); toast('Member roles saved.');
     } else if (kind === 'channel-settings') {
-      await request(`/api/channels/${encodeURIComponent(form.dataset.id)}`, { method: 'PATCH', body: { name: body.name, topic: body.topic, type: body.type, cover:body.cover||'',coverCrop:readCrop(body.coverCrop),icon: body.icon, category: body.category, slowmodeSeconds: Number(body.slowmodeSeconds || 0), userLimit: Number(body.userLimit || 0), ...(form.elements.allowAttachments ? {allowAttachments:form.elements.allowAttachments.checked} : {}), private: form.elements.private.checked, allowedRoleIds: new FormData(form).getAll('allowedRoleIds'), ...(form.elements.readOnly ? { readOnly: form.elements.readOnly.checked } : {}), ...(form.elements.allowMedia ? { allowMedia: form.elements.allowMedia.checked } : {}) } });
+      const server=UI.currentServer(state),patch={};
+      if(UI.hasServerPermission(server,'editChannels'))Object.assign(patch,{name:body.name,topic:body.topic,type:body.type,cover:body.cover||'',coverCrop:readCrop(body.coverCrop),icon:body.icon,slowmodeSeconds:Number(body.slowmodeSeconds||0),userLimit:Number(body.userLimit||0),...(form.elements.allowAttachments?{allowAttachments:form.elements.allowAttachments.checked}:{}),...(form.elements.readOnly?{readOnly:form.elements.readOnly.checked}:{}),...(form.elements.allowMedia?{allowMedia:form.elements.allowMedia.checked}:{})});
+      if(UI.hasServerPermission(server,'manageChannelOrder'))patch.category=body.category;
+      if(UI.hasServerPermission(server,'manageChannelPermissions'))Object.assign(patch,{private:form.elements.private.checked,allowedRoleIds:new FormData(form).getAll('allowedRoleIds')});
+      await request(`/api/channels/${encodeURIComponent(form.dataset.id)}`,{method:'PATCH',body:patch});
       await refreshWorkspace();modalDirty=false; closeModal(); renderAll(); toast('Channel updated.');
     } else if (kind === 'category') {
       await request(form.dataset.id ? `/api/categories/${form.dataset.id}` : `/api/servers/${state.activeServer}/categories`, {method:form.dataset.id?'PATCH':'POST',body}); await refreshWorkspace();modalDirty=false;closeModal();renderAll();
     } else if (kind === 'moderate') {
       await request(`/api/servers/${state.activeServer}/moderation`,{method:'POST',body:{...body,userId:form.dataset.id,hours:Number(body.hours)}});await refreshWorkspace();closeModal();toast('Moderation applied.');
     } else if (kind === 'join-server') {
-      let invite = body.invite.trim(); try { const url = new URL(invite); invite = url.searchParams.get('invite') || url.pathname.split('/').filter(Boolean).pop(); } catch { /* Plain invite codes are also valid. */ }
-      const result = await request('/api/servers/join', { method: 'POST', body: { invite } }); await refreshWorkspace(); closeModal(); await selectServer(result.id); toast('Joined server.');
+      let invite=body.invite.trim();try{const url=new URL(invite);invite=url.searchParams.get('invite')||url.pathname.split('/').filter(Boolean).pop();}catch{/* Plain invite codes are supported. */}
+      await showPublicServer('',invite);
     } else if (kind === 'create-channel') {
       const result = await request(`/api/servers/${encodeURIComponent(state.activeServer)}/channels`, { method: 'POST',body:{...body,coverCrop:readCrop(body.coverCrop)} }); await refreshWorkspace(); modalDirty=false;closeModal(); await selectConversation(result.id,{autoJoin:false});
+    } else if (kind === 'custom-status') {
+      await saveCustomStatus(body.customStatus, form);
     } else if (kind === 'profile') {
       const result = await request('/api/profile', { method: 'PATCH', body: {
-        displayName: body.displayName, bio: body.bio, pronouns: body.pronouns,
+        displayName: body.displayName, bio: body.bio, pronouns: body.pronouns, customStatus:body.customStatus,
         avatar:profileDraft.avatar,avatarCrop:profileDraft.avatarCrop,banner:profileDraft.banner,bannerCrop:profileDraft.bannerCrop,accent: profileDraft.accent,
       } });
       state.user = { ...state.user, ...result.user }; state.users = state.users.map(u => u.id === state.user.id ? state.user : u);
@@ -1339,18 +1468,29 @@ document.addEventListener('submit', async event => {
       const { message } = await request(`/api/messages/${encodeURIComponent(form.dataset.id)}`, { method: 'PATCH', body }); upsertMessage(message); closeModal(); toast('The right words, saved.');
     }
   } catch (error) { if(error.moderation)showModerationRestriction(error.moderation);else formError(error.message); }
-  finally { if (submit?.isConnected) submit.disabled = false; }
+  finally { delete form.dataset.submitting; if (submit?.isConnected) submit.disabled = false; }
 });
 
 document.addEventListener('input', event => {
   const input = event.target;
   if(input.closest('#dialog-guard-root'))return;
+  if(input.id==='reaction-emoji-filter'){reactionDirectory.select(input.value);return;}
   if(input.id==='emoji-search'){updateEmojiSearch();return;}
+  if(input.id==='custom-status-input'){
+    const counter=$('#custom-status-count');
+    if(counter)counter.textContent=`${input.value.length}/${input.maxLength}`;
+  }
+  if(input.dataset.settingsSearch==='blocked'){blockedDirectory.query=input.value;blockedDirectory.offset=0;renderBlockedDirectory();return;}
+  if(input.dataset.settingsSearch==='moderation'||input.dataset.settingsSearch==='moderation-kind'){moderationDirectory={...moderationDirectory,serverId:state.activeServer,offset:0,[input.dataset.settingsSearch==='moderation-kind'?'kind':'query']:input.value};++moderationSearchRevision;clearTimeout(moderationSearchTimer);moderationSearchTimer=setTimeout(()=>loadAdministration('moderation',state.activeServer).catch(error=>toast(error.message,true)),CONFIG.searchDebounceMs);return;}
+  if(input.dataset.settingsSearch==='members'){memberSearch={query:input.value,page:0};syncMarkup($('#member-search-results'),memberResultsMarkup(state,UI.currentServer(state),serverMemberId||$('#role-member')?.value,memberSearch));return;}
+  if(input.dataset.settingsSearch==='permissions'){
+    const query=input.value.trim().toLowerCase();for(const group of document.querySelectorAll('#modal-root .permission-group')){let visible=0;for(const row of group.querySelectorAll('[data-permission-label]')){row.hidden=query&&!row.dataset.permissionLabel.toLowerCase().includes(query);if(!row.hidden)visible++;}group.hidden=!visible;if(query){group.dataset.wasOpen ??= String(group.open);group.open=true;}else if(group.dataset.wasOpen){group.open=group.dataset.wasOpen==='true';delete group.dataset.wasOpen;}}return;
+  }
   if(input.id==='moderation-action')syncModerationFields();
   if (input.id === 'message-input') {
     resizeInput(); updateComposerLimit(); showMentions(input);
     try { localStorage.setItem(draftKey(), input.value); } catch { /* Draft storage is best effort. */ }
-    if (socket?.connected && Date.now() - lastTyping > CONFIG.typingThrottleMs) {
+    if (preferences.sendTypingIndicators!==false && socket?.connected && Date.now() - lastTyping > CONFIG.typingThrottleMs) {
       socket.emit('typing', { conversationId: state.activeConv }); lastTyping = Date.now();
     }
   }
@@ -1358,12 +1498,9 @@ document.addEventListener('input', event => {
     mediaView.audio.unlock();mediaView.audio.setVolume(input.dataset.participantVolume,input.value,input.dataset.participantSource);mediaView.bind();
     syncParticipantAudioControls($('#popover-root'),mediaView.audio.get(input.dataset.participantVolume),mediaView.audio.get(input.dataset.participantVolume,'screen'));
   }
-  if (input.id === 'sound-volume') {
-    preferences.soundVolume = Math.min(100, Math.max(0, Number(input.value) || 0));
-    $('#sound-volume-value').textContent = `${preferences.soundVolume}%`; savePreferences();
-  }
-  if (modalType === 'server-settings' && serverDraft && input.closest('[data-form=server-settings]') && ['name', 'description', 'rules', 'publicListing', 'welcomeMessage', 'defaultNotifications'].includes(input.name)) {
-    serverDraft[input.name] = input.type === 'checkbox' ? input.checked : input.value; if (input.name === 'name') updateServerImages();
+  if (modalType === 'server-settings' && serverDraft && input.closest('[data-form=server-settings]') && ['name', 'description', 'rules', 'publicListing', 'welcomeMessage','welcomeChannelId','joinMessage','joinMessageIcon','joinMessageIconCrop', 'defaultNotifications'].includes(input.name)) {
+    serverDraft[input.name] = input.name==='joinMessageIconCrop'?readCrop(input.value):input.type==='checkbox'?input.checked:input.value; if (input.name === 'name') updateServerImages();
+    if(input.name==='joinMessageIcon'){const adjust=$('[data-action=welcome-icon-crop]');if(adjust)adjust.disabled=!input.value.startsWith('/files/');}
   }
   if (input.closest('[data-form=server-role]')) {
     const form = input.closest('form'); roleDraft={id:form.dataset.id,...roleBody(form)};
@@ -1377,7 +1514,7 @@ document.addEventListener('input', event => {
   if (input.closest('[data-form=member-roles]') && input.name==='roleIds') { const form=input.closest('form');memberRoleDrafts[form.elements.userId.value]=new FormData(form).getAll('roleIds'); }
   if (input.id === 'auth-user') { const visible = input.value.toLowerCase() === state.config.creatorUsername && state.config.creatorClaimAvailable; const claim=$('#creator-claim'); if(claim) { claim.hidden=!visible; $('.creator-claim-label').hidden=!visible; } }
   if (input.id === 'workspace-search') {
-    clearTimeout(searchTimer); const kind = modalType.split(':')[1];
+    ++searchRevision;clearTimeout(searchTimer); const kind = modalType.split(':')[1];
     searchTimer = setTimeout(() => runSearch(input.value.trim(), kind).catch(error => toast(error.message, true)), CONFIG.searchDebounceMs);
   }
   if (modalType === 'settings' && profileDraft && input.closest('[data-form=profile]') && input.name) {
@@ -1386,6 +1523,8 @@ document.addEventListener('input', event => {
 });
 document.addEventListener('change', async event => {
   const input = event.target;
+  if(input.dataset.settingsSearch)return;
+  if(input.dataset.preferenceLayout){preferences[input.dataset.preferenceLayout]=input.value==='list'?'list':'grid';savePreferences();return;}
   if (input.dataset.mediaSetting) {
     const key = input.dataset.mediaSetting, value = input.type === 'checkbox' ? input.checked : input.value;
     if (!Object.hasOwn(MEDIA_DEFAULTS, key)) return;
@@ -1399,6 +1538,7 @@ document.addEventListener('change', async event => {
 });
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) document.querySelectorAll('.media-expanded').forEach(tile => tile.classList.remove('media-expanded')); });
 document.addEventListener('keydown', event => {
+  if(event.target.matches?.('[data-action=channel-topic]')&&['Enter',' '].includes(event.key)){event.preventDefault();event.target.click();return;}
   if(modalType==='image-viewer'&&['ArrowLeft','ArrowRight','+','-'].includes(event.key)){event.preventDefault();if(event.key==='ArrowLeft'||event.key==='ArrowRight')imageViewer.navigate(event.key==='ArrowRight'?1:-1);else imageViewer.zoomBy(event.key==='+'?1:-1);return;}
   const category=event.target.closest('[data-action=emoji-category]');
   if(category && ['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) {
@@ -1412,14 +1552,16 @@ document.addEventListener('keydown', event => {
     const next=event.key==='Home'?0:event.key==='End'?buttons.length-1:Math.max(0,Math.min(buttons.length-1,at+({ArrowLeft:-1,ArrowRight:1,ArrowUp:-columns,ArrowDown:columns})[event.key]));buttons[next]?.focus();return;
   }
   if (event.key === 'Escape' && document.querySelector('.media-expanded')) { document.querySelectorAll('.media-expanded').forEach(tile => tile.classList.remove('media-expanded')); if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {}); return; }
+  if (event.target.id === 'message-input' && event.key === 'Enter' && (event.isComposing || event.keyCode === 229)) return;
+  if (event.target.id === 'message-input' && event.key === 'Enter' && !desktopEnter) closePopover();
   if (event.target.id === 'message-input' && $('#popover-root .mention-options') && ['ArrowDown','ArrowUp','Enter','Tab'].includes(event.key)) { event.preventDefault(); const buttons=[...$('#popover-root').querySelectorAll('[data-action=insert-mention]')];let index=buttons.findIndex(button=>button.classList.contains('selected'));if(event.key==='Enter'||event.key==='Tab'){buttons[Math.max(0,index)]?.click();return;} buttons.forEach(button=>button.classList.remove('selected'));index=(index+(event.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length;buttons[index]?.classList.add('selected');return; }
-  if (event.target.id === 'message-input' && event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); sendMessage(); }
+  if (event.target.id === 'message-input' && event.key === 'Enter' && desktopEnter && !event.shiftKey && !event.isComposing) { event.preventDefault(); sendMessage(); }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && state.user) { event.preventDefault(); showSearch(); }
   if (event.key === 'Escape') {
-    if ($('#popover-root').children.length) closePopover(true); else if ($('#modal-root').children.length) closeModal(); else $('#app').classList.remove('sidebar-open', 'show-members');
+    if ($('#popover-root').children.length) closePopover(true); else if ($('#modal-root').children.length) requestModalClose('escape'); else $('#app').classList.remove('sidebar-open', 'show-members');
   }
   if (event.key === 'Tab' && $('#modal-root').children.length) {
-    const nodes = [...($('#dialog-guard-root')||$('#modal-root')).querySelectorAll('button:not([disabled]), input:not([hidden]), textarea, select, a[href], summary')].filter(n => n.getClientRects().length);
+    const nodes = [...($('#dialog-guard-root')||$('#modal-root')).querySelectorAll('button:not([disabled]), input:not([hidden]), textarea, select, a[href], summary')].filter(n => n.getClientRects().length && !n.closest('[inert]') && n.tabIndex >= 0);
     const first = nodes[0], last = nodes.at(-1);
     if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
@@ -1517,18 +1659,21 @@ function updateComposerLimit() {
   input.setAttribute('aria-invalid', String(over));
   const count = $('#character-count');
   if (count) { count.textContent = length > limit * .75 ? `${length.toLocaleString('en-US')} / ${limit.toLocaleString('en-US')}${over ? ' — message too long' : ''}` : ''; count.classList.toggle('over-limit',over); }
-  const send = $('#composer button[type=submit]'); if (send) send.disabled = over || uploading || state.sending || isCollection(UI.activeConversation(state))&&!state.pending.length;
+  const cooldown=messageCooldowns.remaining(state.activeConv);
+  const shortcuts=$('.composer-shortcuts');if(shortcuts){shortcuts._normalMarkup ??= shortcuts.innerHTML;const active=cooldown.milliseconds>0;shortcuts.classList.toggle('cooldown-active',active);if(active){const label=cooldownLabel(cooldown.milliseconds,cooldown.account,!desktopEnter);if(shortcuts.textContent!==label)shortcuts.textContent=label;}else if(shortcuts.innerHTML!==shortcuts._normalMarkup)shortcuts.innerHTML=shortcuts._normalMarkup;}
+  if(input.spellcheck!==(preferences.spellcheck!==false))input.spellcheck=preferences.spellcheck!==false;
+  const send = $('#composer button[type=submit]'); if (send) send.disabled = over || uploading || state.sending || cooldown.milliseconds>0 || isCollection(UI.activeConversation(state))&&!state.pending.length;
 }
 async function queueAttachments(files) {
   if(!files.length)return;
   const server=UI.currentServer(state),conversation=UI.activeConversation(state);
-  if(server&&(!UI.hasServerPermission(server,'attachFiles')||conversation?.allowAttachments===false))throw new Error('Attachments are disabled for your roles in this channel.');
+  if(server&&(!UI.hasServerPermission(server,'attachFiles')||conversation?.allowAttachments===false&&!UI.hasServerPermission(server,'bypassAttachmentRestrictions')))throw new Error('Attachments are disabled for your roles in this channel.');
   if(isCollection(UI.activeConversation(state))&&!$('#message-input'))showCollectionUpload();
   if(!$('#message-input')||$('#message-input').disabled||!UI.canWrite(state))return;
   if (state.pending.length + files.length > state.config.maxAttachments) throw new Error(`Up to ${state.config.maxAttachments} attachments per message.`);
   for (const file of files) if (file.size > state.config.maxUploadBytes) throw new Error(`Files can be up to ${UI.bytes(state.config.maxUploadBytes)} each.`);
   const conversationId = state.activeConv;
-  const pending = files.map(file => ({ name:file.name || 'Screenshot.png',type:file.type,size:file.size,localUrl:URL.createObjectURL(file),uploading:true,progress:0,controller:new AbortController() }));
+  const pending = files.map(file => ({ name:file.name || 'Screenshot.png',type:file.type,size:file.size,spoiler:Boolean(preferences.spoilerUploads)&&(!server||UI.hasServerPermission(server,'useSpoilers')),localUrl:URL.createObjectURL(file),uploading:true,progress:0,controller:new AbortController() }));
   state.pending.push(...pending); renderPending();
   for (let index=0;index<files.length;index++) {
     const item=pending[index];
@@ -1600,13 +1745,17 @@ async function refreshBlockedView() {
   renderAll({bottom:followChat});
 }
 async function showBlockedUsers() {
-  showSettings('blocked',true);
+  showSettings('blocked',true);const accountId=state.user.id;
+  if(blockedDirectory.userId!==accountId)blockedDirectory={userId:accountId,users:[],query:'',offset:0};
+  const input=$('#blocked-people-search');if(input)input.value=blockedDirectory.query;
   const {users}=await request('/api/blocks');
-  if(modalType!=='settings'||settingsTab!=='blocked')return;
-  const list=$('#blocked-users');
-  if(list)list.innerHTML=users.map(user=>`<div class="blocked-user"><span><strong>${e(user.displayName)}</strong><small>@${e(user.username)}</small></span><button class="button-secondary" data-action="unblock-user" data-id="${e(user.id)}">Unblock</button></div>`).join('') || '<p class="field-hint">You have not blocked anyone.</p>';
+  if(modalType!=='settings'||settingsTab!=='blocked'||state.user?.id!==accountId)return;
+  blockedDirectory.users=users;renderBlockedDirectory();
 }
+function renderBlockedDirectory(){const root=$('#blocked-users');if(root)syncMarkup(root,blockedResultsMarkup(blockedDirectory.users,blockedDirectory));}
 function showMentions(input) {
+  const channelMatch=channelMentionMatch(input),serverForChannels=UI.currentServer(state);
+  if(channelMatch&&serverForChannels){const choices=channelSuggestions(serverForChannels,channelMatch[1]);if(!choices.length){closePopover();return;}popover(`<div class="mention-options" role="listbox" aria-label="Channel reference">${choices.map(channel=>`<button type="button" class="popover-item" role="option" data-action="insert-channel-reference" data-id="${e(channel.id)}">${UI.channelGlyph(channel,22)}<span><strong>${e(channel.name)}</strong><small>Open channel reference</small></span></button>`).join('')}</div>`,input,340);return;}
   const match=mentionMatch(input);
   if (!match) {if($('#popover-root .mention-options'))closePopover();return;}
   const server=UI.currentServer(state),dm=state.dms.find(dm=>dm.id===state.activeConv);
@@ -1616,6 +1765,12 @@ function showMentions(input) {
   const groupMarkup=group&&group.name.includes(match[1].toLowerCase())?`<button class="popover-item" role="option" data-action="insert-mention" data-username="${group.name}">${icon('people',24)}<span><strong>@${group.name}</strong><small>${group.description}</small></span></button>`:'';
   if(!users.length&&!groupMarkup){closePopover();return;}
   popover(`<div class="mention-options" role="listbox" aria-label="Mention someone">${groupMarkup}${users.map((user,index)=>`<button class="popover-item ${!index?'selected':''}" role="option" data-action="insert-mention" data-username="${e(user.username)}">${UI.avatar(user)}<span><strong>${e(user.displayName)}</strong><small>@${e(user.username)}</small></span></button>`).join('')}</div>`,input,340);
+}
+function insertChannelReference(id) {
+  const input=$('#message-input'),server=UI.currentServer(state),channel=server?.channels.find(channel=>channel.id===id);if(!input||!channel)return;
+  const match=channelMentionMatch(input);if(!match)return;const start=input.selectionStart-match[1].length-1;
+  const slug=channelSlug(channel.name),unique=server.channels.filter(item=>channelSlug(item.name)===slug).length===1;
+  input.setRangeText((slug&&unique?'#'+slug:'<#'+channel.id+'>')+' ',start,input.selectionStart,'end');input.dispatchEvent(new Event('input',{bubbles:true}));closePopover();input.focus({preventScroll:true});
 }
 function insertMention(username) {
   const input=$('#message-input');if(!input)return;const match=mentionMatch(input);if(!match)return;
@@ -1640,12 +1795,17 @@ async function moveLayout(kind,id,direction) {
   [items[index],items[next]]=[items[next],items[index]];await saveLayout(channels,categories);
 }
 async function loadAdministration(tab,serverId) {
-  const result=await request(`/api/servers/${serverId}/${tab==='audit'?'audit':'moderation'}`);
-  if(modalType!=='server-settings'||serverSettingsTab!==tab||state.activeServer!==serverId)return;
-  const node=$(tab==='audit'?'#audit-list':'#moderation-list');if(!node)return;
-  if(tab==='audit'){node.innerHTML=result.entries.map(auditEntryMarkup).join('')||'<p class="field-hint">No activity yet.</p>';return;}
-  node.innerHTML=result.entries.map(entry=>`<div class="admin-list-row"><span>${icon(tab==='audit'?'book':'shield',20)}</span><div><strong>${e(tab==='audit'?entry.action:`${entry.displayName || userFor(entry.userId).displayName} · ${entry.kind}`)}</strong><small>${e(tab==='audit'?`${userFor(entry.actorId).displayName} · ${new Date(entry.createdAt).toLocaleString('en-GB')}`:entry.expiresAt?`Until ${new Date(entry.expiresAt).toLocaleString('en-GB')}`:'Permanent')}${entry.reason?` · ${e(entry.reason)}`:''}</small></div>${tab==='moderation'?`<button class="button-secondary" data-action="revoke-moderation" data-id="${e(entry.userId)}" data-kind="un${entry.kind}">Revoke</button>`:''}</div>`).join('')||'<p class="field-hint">No entries yet.</p>';
+  if(tab==='audit'){const result=await request(`/api/servers/${serverId}/audit`);if(modalType!=='server-settings'||serverSettingsTab!==tab||state.activeServer!==serverId)return;const node=$('#audit-list');if(node)node.innerHTML=result.entries.map(auditEntryMarkup).join('')||'<p class="field-hint">No activity yet.</p>';return;}
+  if(moderationDirectory.serverId!==serverId)moderationDirectory={serverId,query:'',kind:'',offset:0};
+  const accountId=state.user?.id,revision=++moderationSearchRevision;
+  const query=new URLSearchParams({q:moderationDirectory.query,kind:moderationDirectory.kind,offset:moderationDirectory.offset});
+  const result=await request(`/api/servers/${serverId}/moderation?${query}`);
+  if(revision!==moderationSearchRevision||state.user?.id!==accountId||modalType!=='server-settings'||serverSettingsTab!==tab||state.activeServer!==serverId)return;
+  if(!result.entries.length&&result.total&&result.offset>=result.total){moderationDirectory.offset=Math.floor((result.total-1)/result.pageSize)*result.pageSize;return loadAdministration(tab,serverId);}
+  const input=$('#moderation-people-search'),filter=$('#moderation-kind-filter');if(input&&document.activeElement!==input)input.value=moderationDirectory.query;if(filter){filter.value=moderationDirectory.kind;selectMenus.sync(filter);}
+  const node=$('#moderation-list');if(node)syncMarkup(node,moderationResultsMarkup(UI.currentServer(state),result));
 }
+
 function sendActivity(force=false) {
   if(!state.user||!socket?.connected)return;
   const away=document.hidden||!document.hasFocus()||Date.now()-activityAt>state.config.idleAfterMs;
@@ -1660,6 +1820,21 @@ function installInteractionHelpers() {
     catch(error){if(error.name!=='AbortError')formError(error.message);}
     finally{imageUploads=Math.max(0,imageUploads-1);$('#image-upload-progress')?.remove();}
   });
+  const welcomeInput=document.createElement('input');welcomeInput.type='file';welcomeInput.accept='image/png,image/jpeg,image/gif,image/webp';welcomeInput.id='welcome-icon-input';welcomeInput.hidden=true;document.body.append(welcomeInput);
+  welcomeInput.addEventListener('change',async event=>{
+    const file=event.target.files[0];event.target.value='';if(!file||modalType!=='server-settings'||!serverDraft||imageUploads)return;
+    const serverId=serverDraft.id,accountId=state.user?.id;
+    const controls=[...document.querySelectorAll('.welcome-icon-picker button,.welcome-image-controls button,[data-form=server-settings] button[type=submit]')].map(button=>[button,button.disabled]);
+    controls.forEach(([button])=>button.disabled=true);
+    try {
+      imageUploads++;imageUploadController=new AbortController();setImageProgress('Welcome icon',{percent:0});
+      const [uploaded]=await uploadFiles([file],'server',serverId,progress=>setImageProgress('Welcome icon',progress),imageUploadController.signal);
+      if(state.user?.id!==accountId||serverDraft?.id!==serverId||modalType!=='server-settings')return;
+      const crop=await artworkEditor.open({url:uploaded.url,kind:'icon',title:'Position welcome icon'});
+      if(crop&&state.user?.id===accountId&&serverDraft?.id===serverId&&modalType==='server-settings')setWelcomeIcon(uploaded.url,crop);
+    } catch(error){if(error.name!=='AbortError')formError(error.message);}
+    finally{imageUploads=Math.max(0,imageUploads-1);$('#image-upload-progress')?.remove();for(const [button,disabled] of controls)if(button.isConnected)button.disabled=disabled;const adjust=$('[data-action=welcome-icon-crop]');if(adjust)adjust.disabled=!$('#join-welcome-icon')?.value.startsWith('/files/');}
+  });
   const roleInput=document.createElement('input');roleInput.type='file';roleInput.accept='image/png,image/jpeg,image/gif,image/webp';roleInput.id='role-icon-input';roleInput.hidden=true;document.body.append(roleInput);
   roleInput.addEventListener('change',async event=>{
     const file=event.target.files[0];event.target.value='';if(!file||modalType!=='server-settings'||imageUploads)return;
@@ -1670,7 +1845,7 @@ function installInteractionHelpers() {
   document.addEventListener('input',event=>{if(event.target.id==='gif-search'){clearTimeout(gifSearchTimer);gifRequest?.abort();++gifRevision;gifSearchTimer=setTimeout(()=>loadGifResults(),350);}});
   for(const eventName of ['pointerdown','keydown','touchstart'])document.addEventListener(eventName,()=>{activityAt=Date.now();sendActivity();},{capture:true,passive:true});
   document.addEventListener('visibilitychange',()=>sendActivity(true));window.addEventListener('focus',()=>{activityAt=Date.now();sendActivity(true);if(state.user)markRead(state.activeConv);});window.addEventListener('blur',()=>sendActivity(true));setInterval(()=>sendActivity(true),30000);
-  document.addEventListener('change',event=>{if(event.target.closest('#modal-root form')&&!event.target.closest('#dialog-guard-root')){modalDirty=true;event.target.dispatchEvent(new Event('input',{bubbles:true}));}});
+  document.addEventListener('change',event=>{if(event.target.closest('#modal-root form')&&!event.target.dataset.settingsSearch&&!event.target.closest('#dialog-guard-root')){modalDirty=true;event.target.dispatchEvent(new Event('input',{bubbles:true}));}});
   document.addEventListener('dragstart',event=>{const channel=event.target.closest('[data-drag-channel]'),category=event.target.closest('[data-drag-category]');if(channel)draggedItem={kind:'channel',id:channel.dataset.dragChannel};else if(category)draggedItem={kind:'category',id:category.dataset.dragCategory};else return;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',draggedItem.id);});
   document.addEventListener('dragover',event=>{if(draggedItem&&event.target.closest('[data-drop-channel],[data-drop-category]')){event.preventDefault();event.dataTransfer.dropEffect='move';}});
   document.addEventListener('drop',async event=>{if(!draggedItem)return;const targetChannel=event.target.closest('[data-drop-channel]'),targetCategory=event.target.closest('[data-drop-category]'),server=UI.currentServer(state);if(!server||!targetChannel&&!targetCategory)return;event.preventDefault();const dragged=draggedItem;draggedItem=null;const channels=server.channels.map(channel=>({...channel})),categories=[...server.categories];try{if(dragged.kind==='channel'){const index=channels.findIndex(channel=>channel.id===dragged.id);if(index<0)return;const [channel]=channels.splice(index,1);channel.category=targetCategory?.dataset.dropCategory??channels.find(channel=>channel.id===targetChannel?.dataset.dropChannel)?.category??'';const target=channels.findIndex(channel=>channel.id===targetChannel?.dataset.dropChannel);channels.splice(target<0?channels.length:target,0,channel);}else if(targetCategory){const index=categories.findIndex(category=>category.id===dragged.id),target=categories.findIndex(category=>category.name===targetCategory.dataset.dropCategory);if(index<0||target<0)return;const [category]=categories.splice(index,1);categories.splice(target,0,category);}await saveLayout(channels,categories);}catch(error){toast(error.message,true);}});
@@ -1683,10 +1858,10 @@ function bindChatScroll() {chatScroll.bind(isBoard()?null:$('#message-scroll'));
 
 async function saveModalDrafts() {
   if(modalType==='settings') {
-    const {user}=await request('/api/profile',{method:'PATCH',body:{displayName:profileDraft.displayName,bio:profileDraft.bio,pronouns:profileDraft.pronouns,avatar:profileDraft.avatar,avatarCrop:profileDraft.avatarCrop,banner:profileDraft.banner,bannerCrop:profileDraft.bannerCrop}});
+    const {user}=await request('/api/profile',{method:'PATCH',body:{displayName:profileDraft.displayName,bio:profileDraft.bio,pronouns:profileDraft.pronouns,customStatus:profileDraft.customStatus||'',avatar:profileDraft.avatar,avatarCrop:profileDraft.avatarCrop,banner:profileDraft.banner,bannerCrop:profileDraft.bannerCrop}});
     state.user={...state.user,...user};state.users=state.users.map(item=>item.id===user.id?state.user:item);profileDirty=false;
   } else if(modalType==='server-settings') {
-    if(serverGeneralDirty) {await request(`/api/servers/${serverDraft.id}`,{method:'PATCH',body:{name:serverDraft.name,description:serverDraft.description,rules:serverDraft.rules,welcomeMessage:serverDraft.welcomeMessage,defaultNotifications:serverDraft.defaultNotifications,icon:serverDraft.icon,iconCrop:serverDraft.iconCrop,banner:serverDraft.banner,bannerCrop:serverDraft.bannerCrop,publicListing:Boolean(serverDraft.publicListing)}});serverGeneralDirty=false;}
+    if(serverGeneralDirty) {await request(`/api/servers/${serverDraft.id}`,{method:'PATCH',body:{name:serverDraft.name,description:serverDraft.description,rules:serverDraft.rules,welcomeMessage:serverDraft.welcomeMessage,welcomeChannelId:serverDraft.welcomeChannelId,joinMessage:serverDraft.joinMessage,joinMessageIcon:serverDraft.joinMessageIcon,joinMessageIconCrop:serverDraft.joinMessageIconCrop,defaultNotifications:serverDraft.defaultNotifications,icon:serverDraft.icon,iconCrop:serverDraft.iconCrop,banner:serverDraft.banner,bannerCrop:serverDraft.bannerCrop,publicListing:Boolean(serverDraft.publicListing)}});serverGeneralDirty=false;}
     if(serverPoliciesDirty){await request(`/api/servers/${serverDraft.id}/permissions`,{method:'PATCH',body:{defaultPermissions:serverDraft.defaultPermissions}});serverPoliciesDirty=false;}
     if(roleDirty&&roleDraft) {await saveRole(roleDraft,roleDraft.id);roleDirty=false;}
     for(const [userId,roleIds] of Object.entries(memberRoleDrafts)){await request(`/api/servers/${serverDraft.id}/members/${userId}/roles`,{method:'PUT',body:{roleIds}});delete memberRoleDrafts[userId];}
@@ -1698,13 +1873,32 @@ async function saveModalDrafts() {
 function setImageProgress(label,{percent=0,paused=false}) {
   if(!$('#modal-root .modal-content'))return;
   let node=$('#image-upload-progress');
-  if(!node){node=document.createElement('div');node.id='image-upload-progress';node.className='image-upload-progress';node.innerHTML='<div><span></span><button class="button-secondary" data-action="cancel-image-upload" type="button">Cancel upload</button></div><progress max="100" aria-label="Image upload progress"></progress>';const description=$('#modal-root .modal-description');if(description)description.after(node);else $('#modal-root .modal-content').prepend(node);}
+  if(!node){node=document.createElement('div');node.id='image-upload-progress';node.className='image-upload-progress';node.innerHTML='<div><span></span><button class="button-secondary" data-action="cancel-image-upload" type="button">Cancel upload</button></div><progress max="100" aria-label="Image upload progress"></progress>';const page=$('#modal-root [data-settings-page]'),description=$('#modal-root .modal-description');if(page)page.prepend(node);else if(description)description.after(node);else $('#modal-root .modal-content').prepend(node);}
   node.querySelector('span').textContent=`${label} · ${paused?'Reconnecting · ':''}${percent}%`;
   node.querySelector('progress').value=percent;
 }
 
 window.addEventListener('storage',event=>{if(event.key===CONFIG.preferencesKey){preferences={...DEFAULT_PREFERENCES,...readLocal(CONFIG.preferencesKey,{})};state.collapsedCategories=preferences.collapsedCategories;applyPreferences();refreshSettingsControls();}});
 
+
+async function saveCustomStatus(customStatus, form) {
+  if (!form || form.dataset.saving === 'true') return;
+  form.dataset.saving = 'true';
+  const controls = [...form.querySelectorAll('input, button')];
+  for (const control of controls) control.disabled = true;
+  try {
+    const { user } = await request('/api/profile', { method: 'PATCH', body: { customStatus } });
+    state.user = { ...state.user, ...user };
+    const at = state.users.findIndex(item => item.id === user.id);
+    if (at >= 0) state.users[at] = user; else state.users.push(user);
+    if (form.isConnected && modalType === 'custom-status') { modalDirty = false; closeModal(); }
+    renderChrome(); patchUserPresence(user);
+    toast(user.customStatus ? 'Custom status updated.' : 'Custom status cleared.');
+  } finally {
+    delete form.dataset.saving;
+    for (const control of controls) control.disabled = false;
+  }
+}
 
 function patchUserPresence(user) {
   const status=user.status||'offline';
@@ -1713,7 +1907,11 @@ function patchUserPresence(user) {
     for(const value of ['online','idle','dnd','invisible','offline'])node.classList.toggle(`presence-${value}`,value===status);
     node.dataset.tooltip=`${user.displayName || user.username || 'Nexus user'} · ${UI.statusLabel(status)}`;node.querySelector('.presence-ring').setAttribute('aria-label',UI.statusLabel(status));if(node.hasAttribute('tabindex'))node.setAttribute('aria-label',node.dataset.tooltip);
   }
-  for(const node of document.querySelectorAll(`[data-presence-label="${CSS.escape(user.id)}"]`))node.textContent=UI.statusLabel(status);
+  for(const node of document.querySelectorAll(`[data-presence-label="${CSS.escape(user.id)}"]`)){node.textContent=user.customStatus || UI.statusLabel(status);node.title=user.customStatus || '';node.dataset.customStatusHeader=String(Boolean(user.customStatus));}
+  for(const node of document.querySelectorAll(`[data-custom-status="${CSS.escape(user.id)}"]`)){
+    if(node.closest('#profile-card-content'))continue;
+    node.textContent=user.customStatus || '';node.title=user.customStatus || '';node.hidden=!user.customStatus;
+  }
   for(const node of document.querySelectorAll(`[data-user-badges="${CSS.escape(user.id)}"]`)){if(node.closest('#profile-card-content'))continue;const template=document.createElement('template');template.innerHTML=UI.badgesMarkup(user);syncMarkup(node,template.content.firstElementChild.innerHTML);}
   for(const node of document.querySelectorAll(`[data-user-name="${CSS.escape(user.id)}"]`))if(!node.closest('#profile-card-content'))node.textContent=user.displayName;
 }
@@ -1724,7 +1922,7 @@ function syncConnectionBanner() {
 }
 
 const viewportLayout=new ViewportLayout({onLayout:()=>{syncComposerPlaceholder();positionPopover();notices.schedule(true);}});
-installGestures({enabled:()=>preferences.gestures!==false&&!artworkEditor.active,dismissToast:node=>notices.dismiss(node),closeModal:()=>closeModal(),closePopover,viewerNavigate:direction=>imageViewer.navigate(direction),viewerReady:()=>modalType==='image-viewer'&&imageViewer.zoom===1&&imageViewer.items.length>1,hasConversation:()=>Boolean(state.activeConv),canReply:()=>Boolean($('#message-input'))&&UI.canWrite(state),reply:replyToMessage,messageOptions:id=>showMessageOptions(id,document.getElementById(`message-${id}`)),userOptions:showParticipantMenu,contextTarget:target=>resolveContextTarget(target,state.activeServer),contextOptions:target=>showContextMenu(target),openMembers:()=>{preferences[state.view==='voice'?'voiceMembers':'members']=true;savePreferences();$('#app').classList.add('show-members');}});
+installGestures({enabled:()=>preferences.gestures!==false&&!artworkEditor.active,dismissToast:node=>notices.dismiss(node),closeModal:()=>requestModalClose('gesture'),closePopover,viewerNavigate:direction=>imageViewer.navigate(direction),viewerReady:()=>modalType==='image-viewer'&&imageViewer.zoom===1&&imageViewer.items.length>1,hasConversation:()=>Boolean(state.activeConv),canReply:()=>Boolean($('#message-input'))&&UI.canReply(state),reply:replyToMessage,messageOptions:id=>showMessageOptions(id,document.getElementById(`message-${id}`)),userOptions:showParticipantMenu,contextTarget:target=>resolveContextTarget(target,state.activeServer),contextOptions:target=>showContextMenu(target),openMembers:()=>{preferences[state.view==='voice'?'voiceMembers':'members']=true;savePreferences();$('#app').classList.add('show-members');}});
 
 function roleBody(form){return {name:form.elements.name.value,color:form.elements.color.value,icon:form.elements.icon.value,iconCrop:readCrop(form.elements.iconCrop?.value),displayMembers:Boolean(form.elements.displayMembers?.checked),...CommunityUI.rolePermissionValues(form)};}
 async function saveRole(body,id){return request(`/api/servers/${state.activeServer}/${id==='__owner__'?'owner-role':`roles${id?`/${id}`:''}`}`,{method:id?'PATCH':'POST',body});}
@@ -1733,7 +1931,7 @@ async function moveRole(id,direction){
   if(roleDirty)throw new Error('Save your role changes before rearranging roles.');
   [roles[index],roles[next]]=[roles[next],roles[index]];await request(`/api/servers/${server.id}/role-order`,{method:'PUT',body:{roleIds:roles.map(role=>role.id)}});await refreshWorkspace();renderChrome();showServerSettings('roles',true);
 }
-function replyToMessage(id){if(!messageForUI(id)||!UI.canWrite(state)||!$('#message-input'))return;state.replyTo=id;renderPending();$('#message-input').focus();}
+function replyToMessage(id){if(!messageForUI(id)||!UI.canReply(state)||!$('#message-input'))return;state.replyTo=id;renderPending();$('#message-input').focus();}
 async function adjustArtwork(draft,kind,purpose){
   if(!draft?.[kind]||imageUploads)return;const crop=await artworkEditor.open({url:draft[kind],crop:draft[`${kind}Crop`],kind,title:`Position ${kind}`});if(!crop)return;
   draft[`${kind}Crop`]=crop;modalDirty=true;if(purpose==='profile'){profileDirty=true;updateProfileCard();}else{serverGeneralDirty=true;updateServerImages();}
@@ -1742,12 +1940,24 @@ function setCover(url,crop){
   const input=$('#channel-cover-value');if(!input)return;input.value=url;$('#channel-cover-crop').value=JSON.stringify(crop);$('#channel-cover-preview').innerHTML=`<img src="${e(url)}" style="${cropStyle(crop)}" alt="Channel cover" draggable="false">`;for(const control of document.querySelectorAll('[data-action=channel-cover-crop], [data-action=remove-channel-cover]'))control.disabled=!url;modalDirty=true;
 }
 async function adjustCover(){const url=$('#channel-cover-value')?.value;if(!url)return;const crop=await artworkEditor.open({url,crop:readCrop($('#channel-cover-crop').value),kind:'cover',title:'Position forum cover'});if(crop)setCover(url,crop);}
+function setWelcomeIcon(url,crop) {
+  const input=$('#join-welcome-icon'),position=$('#join-welcome-icon-crop');if(!input||!position||!serverDraft)return;
+  serverDraft.joinMessageIconCrop=readCrop(crop);input.value=url;position.value=JSON.stringify(serverDraft.joinMessageIconCrop);input.dispatchEvent(new Event('input',{bubbles:true}));
+  const root=$('#welcome-icon-picker-root');if(root)syncMarkup(root,UI.welcomeIconPickerMarkup(serverDraft));
+}
+async function adjustWelcomeIcon() {
+  const url=$('#join-welcome-icon')?.value;if(!url?.startsWith('/files/')||imageUploads||!serverDraft)return;
+  const serverId=serverDraft.id,accountId=state.user?.id;
+  const crop=await artworkEditor.open({url,crop:readCrop($('#join-welcome-icon-crop').value),kind:'icon',title:'Position welcome icon'});
+  if(crop&&state.user?.id===accountId&&serverDraft?.id===serverId&&modalType==='server-settings')setWelcomeIcon(url,crop);
+}
 function setRoleIcon(url,crop){const input=$('#role-icon');if(!input)return;input.value=url;$('#role-icon-crop').value=JSON.stringify(crop);input.dispatchEvent(new Event('input',{bubbles:true}));showServerSettings('roles',true);}
 async function adjustRoleIcon(){const url=$('#role-icon')?.value;if(!url?.startsWith('/files/'))return;const crop=await artworkEditor.open({url,crop:readCrop($('#role-icon-crop').value),kind:'icon',title:'Position role icon'});if(crop)setRoleIcon(url,crop);}
 
 function contextMenuState(){return {...state,discovery:[...state.discovery,...discoverySearch.servers]};}
 function contextCapabilities(){return {call:getCall(),profileDraft,serverDraft};}
 function showContextMenu(target,anchor=target?.node){
+  if(target?.kind==='reaction')return showReactions(target.id,target.emoji);
   if(target?.kind==='person'){showParticipantMenu(target.id,anchor);return true;}
   const model=contextMenuModel(contextMenuState(),target,contextCapabilities());if(!model?.items.length)return false;
   popover(contextMenuMarkup(model),anchor,CONTEXT_MENU_CONFIG.width);contextSelection=target;

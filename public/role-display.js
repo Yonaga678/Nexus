@@ -1,7 +1,7 @@
 // Each online member appears once, under their first enabled role in server order.
 export const OWNER_DISPLAY_ID = '__owner__';
 export function orderedRoles(server) {
-  return [{id:OWNER_DISPLAY_ID,name:'Server owner',icon:'crown',color:'#e6bf70',position:server.ownerRolePosition||0,displayMembers:Boolean(server.ownerRoleDisplay),ownerRole:true},...(server.roles||[])].sort((a,b)=>(a.position||0)-(b.position||0)||a.id.localeCompare(b.id));
+  return [{id:OWNER_DISPLAY_ID,name:server.ownerRoleName||'Server owner',icon:server.ownerRoleIcon||'crown',iconCrop:server.ownerRoleIconCrop,color:server.ownerRoleColor||'#e6bf70',position:server.ownerRolePosition||0,displayMembers:Boolean(server.ownerRoleDisplay),ownerRole:true},...(server.roles||[])].sort((a,b)=>(a.position||0)-(b.position||0)||a.id.localeCompare(b.id));
 }
 export function memberGroups(server,users) {
   const roles=orderedRoles(server).filter(role=>role.displayMembers),groups=roles.map(role=>({key:role.id,label:role.name,role,members:[]})),online={key:'online',label:'Online',members:[]},offline={key:'offline',label:'Offline',members:[]};

@@ -6,7 +6,7 @@ const {readFileSync}=require('node:fs');
 const path=require('node:path');
 
 test('permission resolution preserves basic access, inherited defaults, explicit denials and owner authority',()=>{
-  assert.equal(PERMISSION_DEFINITIONS.length,26);
+  assert.equal(PERMISSION_DEFINITIONS.length,47);
   const basic=resolvePermissions();assert.equal(basic.sendMessages,true);assert.equal(basic.manageServer,false);
   assert.equal(resolvePermissions({sendMessages:false}).sendMessages,false);
   const grants=[{permissions:['sendMessages','moderateMembers','manageMessages'],deniedPermissions:[]}];

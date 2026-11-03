@@ -17,4 +17,8 @@ function normalizeCrop(value) {
 function readCrop(value) {
   try { return normalizeCrop(typeof value === 'string' ? JSON.parse(value) : value); } catch { return { ...DEFAULT_CROP }; }
 }
-module.exports = { ARTWORK_LIMITS, DEFAULT_CROP, normalizeCrop, readCrop };
+// Directory URLs authorize only the currently assigned avatar, never other media.
+function directoryAvatarUrl(value, directory, serverId = '') {
+  return /^\/files\/[^/?#]+$/.test(value || '') ? `${value}?directory=${directory}${serverId ? `&serverId=${encodeURIComponent(serverId)}` : ''}` : value;
+}
+module.exports = { ARTWORK_LIMITS, DEFAULT_CROP, normalizeCrop, readCrop, directoryAvatarUrl };

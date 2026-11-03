@@ -1,3 +1,109 @@
+# Nexus 2.54.3 · show the call card only away from the active call
+
+Restore the call-card guard for the exact connected conversation while the main view is voice. Server rooms and DM calls hide the green card inside their active call view; text, discovery and other views show the ongoing background call. Switching the same DM back to text shows Return to call. Ending the call or signing out hides the card. A hidden phone card reserves no footer height.
+
+The floating-call button remains in the off-view green card with no duplicate in the normal voice controls. Call tracks, preview ownership/cleanup, native window behavior and all other features remain unchanged. The existing call-navigation regression again checks server and DM suppression plus home/text visibility. See [validation](VALIDATION.md).
+
+# Nexus 2.54.2 · directory artwork and balanced controls
+
+Remove the pale server-picture edge while retaining full cover/crop sizing and the dark discovery backing. Discovery copy becomes a flexible column so member counts/arrows align below unequal descriptions or badges. Role actions use fixed grid columns for owner/ordinary roles; long names wrap and compact viewports stack the summary/actions. The server icon editor retains one full picture with an inset edit control.
+
+Blocked-account and moderation API lists return scoped URLs for assigned local avatars. Each file read rechecks the live block owner or the exact server's current membership, moderation-reading permissions and active restriction. Only the current avatar is eligible; banners, unassigned pictures, attachments, metadata/download/compat actions, stale pictures, expired/revoked restrictions, lost roles and departed moderators remain denied. Images retain private/no-store responses and saved crops. Mobile directory styles target the identity text separately, preventing the former 120 px minimum from stretching 40 px avatars.
+
+Install Nexus stays in navigation before installation, including browsers that need menu guidance. Remove the Account app block and its unused renderer/styles. The floating-call control lives only in the green call card, which remains available while viewing the call. The full voice row has no duplicate; the card avoids a second video preview in the active room and leaves normal preview rotation available elsewhere.
+
+Schema 18, Node ranges, dependency pins, original community setup files and production sounds are retained. Separate 48 kHz acoustic auditions use CC0 VCSL instrument recordings; no new production sound is chosen implicitly. See [validation](VALIDATION.md).
+
+# Nexus 2.54.1 · symmetric artwork and visible presence
+
+All user/server picture boxes share one 30% rounded-square radius. User presence follows the picture's own geometry through native outer shadow spreads: a 2 px opaque dark separator, 3 px colored status (4 px on large profile pictures), and a 1 px dark outer keyline. The image retains its complete cover area and saved crop. Discovery pictures regain a 4 px external backing and a 1 px neutral edge. Server pictures have no user-presence gap, including inside welcome messages.
+
+The presence-menu SVG uses a 24-unit view box with an inset that contains the non-scaling 3 px stroke at its actual 20 px size. Its wrapper is square. Ordinary and Welcome message artwork share one configurable 40/34 px desktop/phone footprint and aligned text column. Theme/palette selection leaves the status colors and frame thickness intact.
+
+This patch changes CSS and the status-menu symbol only; existing profile updates, image lifecycle, accessible presence labels, welcome events, permissions, schema 18, PWA/call windows, dependency pins, Node engine ranges, setup assets and production audio remain intact. See [validation](VALIDATION.md).
+
+# Nexus 2.54.0 · installation and floating calls
+
+Nexus exposes **Install Nexus** when the browser offers installation and keeps an installation entry in **Settings → Account**. The existing root manifest now explicitly prefers the website app. A shared service worker registers independently of notification permission, with no private offline cache. Installed/standalone windows hide repeated promotion. Safari/iOS and browsers without a prompt receive their normal Add to Dock/Add to Home Screen guidance. Public deployment needs HTTPS; the browser controls its address-bar promotion and final installation.
+
+Connected calls gain **Open floating call** in their normal controls and return-to-call strip. Supporting browsers use a native always-on-top document window with the current screen/camera preview, Next, microphone, deafen, Return and Leave call controls. It follows the account’s palette/theme and supports voice-only calls. Native media-session actions enable automatic opening when leaving the tab where the browser grants it; returning closes an automatically opened view. A manual control remains available.
+
+A browser with video-only picture-in-picture receives a muted live-video preview when a source exists; an unsupported browser retains its ordinary call view. Preview tracks are borrowed, never recaptured or stopped by the pop-out, and call audio keeps its existing output/volume route. Leaving the call, signing out, changing account or closing the source page releases the view. Closing only the pop-out preserves the call.
+
+Apply the complete archive, preserve `.env` and `data/`, restart Nexus and reload clients. Database schema 18, dependency pins, Node engine ranges, original community setup files and production sound source are retained. See [installation and floating calls](INSTALL_AND_FLOATING_CALL.md) and [validation](VALIDATION.md).
+
+# Nexus 2.53.0 · welcome artwork and presence clarity
+
+**Server settings → General → Welcome icon** now supports **Upload custom icon** and **Adjust icon** through the existing image-positioning editor. PNG, JPEG, WebP and animated GIF images retain their original bytes; the saved crop follows the icon into new welcome events. The bundled grid, normal Save changes flow and protected drafts remain available. Only managers can assign an image uploaded for that same server.
+
+The Server icon choice uses the server’s current picture, including legacy welcome events whose old image snapshot is missing. Managed image poster failures no longer replace valid server artwork with initials. Every real leave/rejoin creates another welcome when enabled and visible; repeated requests while already a member remain idempotent, and the account join limit still applies.
+
+User presence uses a constant-width outline separated from the complete profile picture by a small gap. Server pictures fill their frame without a presence gap, with larger sidebar, discovery, overview and editor sizes across all four themes. Custom welcome images remain retained while referenced by settings or historical events and are safely cleared when the uploader deletes their account.
+
+Apply the complete archive, preserve `.env` and persistent storage, restart Nexus and reload clients. The additive schema-18 crop column preserves existing records. Dependency pins, Node engine ranges, restored rule-dialog proportions, original community setup assets and production sounds are retained. New sound samples are auditioned separately pending selection. See [validation](VALIDATION.md).
+
+# Nexus 2.52.2 · shared welcome icon selection
+
+Welcome icon replaces its dropdown and separate preview with the shared icon-picker grid and choose-icon interaction. The hidden form value, current pressed state, drafts, keyboard/touch activation and normal save flow use the existing settings mechanism. Nexus uses its logo, Server icon uses actual server artwork and the remaining choices use the bundled role/channel glyphs plus Community/Rocket. Uploaded server artwork changes update the server-picture tile in place.
+
+The backend extends its existing managed welcome-icon allowlist to these bundled glyphs. Arbitrary URLs/markup remain rejected; server-management access and event snapshots are unchanged. No schema or dependency change is required. The original community setup assets, restored rule-dialog proportions, avatar/gesture fixes and production sounds are retained. See [validation](VALIDATION.md).
+
+# Nexus 2.52.1 · restore familiar rule-dialog proportions
+
+Server rules and Before you join return to the previous 1080 x 780 px maximum geometry with a 260 px sidebar and 110 px sidebar banner. Short/empty content no longer changes the window into a wide, shallow preview. The rule reader keeps one stable size bounded by the actual viewport.
+
+The single close control, continuous reading in short-height viewports, mobile community disclosure, section-scroll containment and written-rule acceptance remain in place. Welcome mentions/icon snapshots, avatar fitting, touch fixes, server behavior, schema 17, dependencies, original setup assets and production sounds are unchanged. See [validation](VALIDATION.md).
+
+# Nexus 2.52 · responsive rulebooks, real welcome mentions and full artwork
+
+Rule dialogs widen to 1220 px and use up to 860 px of available height for long documents. Read-only rules have one X close control and no duplicate footer. Short content and empty join previews size to their content. The desktop sidebar owns its scrolling; mobile identity/section navigation is an in-reader disclosure. Short-height viewports switch to a continuous main scroller so a keyboard or landscape layout cannot squeeze the document into a tiny strip. Section navigation is scoped to the reader and respects reduced motion. Current written-rule acknowledgment remains server-authoritative; empty communities have no nonexistent rulebook to accept.
+
+Automatic welcome events retain their member identity for profile/data integrity, but are treated as incoming events for unread counts and live/push mention alerts. Ordinary self-authored messages remain excluded. The usual permissions, notification policy, DND, read and block gates still apply. Server managers can choose Nexus, a server picture or eight bundled glyphs. New event metadata snapshots the icon and applicable server artwork; the backend rejects unsupported values. The additive schema-17 column defaults existing servers to Nexus.
+
+User and server artwork keeps cover sizing and saved positioning, with one parent clip, an opaque backing for transparent image pixels and a contiguous presence outline. Missing server images safely restore initials. Reply swipes work over inline mentions and author controls while retaining their tap/hold actions. Fresh pointer gestures clear completed compatibility-click suppression. Dialog controls remain reachable beneath temporary status notices.
+
+The complete archive preserves dependency pins, Node 24.15+/26.x support, original community setup files and production sound source. New sound auditions remain separate pending selection. See [validation](VALIDATION.md).
+
+# Nexus 2.51 · ordered messages, compact topics and reaction identities
+
+Dusk replaces separate message bubbles with one aligned transcript and consistent control geometry. Metadata uses a shared baseline; inline channel references no longer enlarge text line boxes. Reaction emoji/count cells have consistent height and alignment. Nexus, Orbit and Mono retain their structural styles.
+
+The topic reader sizes to short content, uses an 18 px Channel topic heading and a smaller channel label, and contains long Markdown inside its scroll area. The name remains fully available through its label/tooltip.
+
+Right-click or hold a reaction to inspect its people. The message menu also provides View reactions. A native-semantics emoji selector, 30-person pages, live refresh and explicit profile actions work without granting mutation permission. Read access uses the existing message, conversation and history checks; names/avatar metadata exclude both block directions. Paged SQL queries use bound values. Existing reaction writes retain their endpoint and permission behavior.
+
+Reader state rejects stale account/emoji/dialog responses, corrects pages after removals and pauses refresh after an error until explicit retry. A hold now suppresses the compatibility click even if opening the dialog retargets it to a person under the finger; a fresh deliberate tap remains available. Schema, dependencies, persistent data and current production audio are retained. See [validation](VALIDATION.md).
+
+# Nexus 2.50 · overview clarity and distinct themes
+
+Server overview replaces its full-width count strip with a compact Members indicator. The existing online/total ratio updates in place, with a current accessible/hover explanation. Official server identity uses the same verified badge markup as discovery cards. Choosing Server overview closes its menu.
+
+Profile settings now uses the same centered, content-sized custom-status speech bubble as View profile and the DM profile sidebar. Empty/reset and long plain text retain consistent behavior. Incoming live presence updates preserve an unsaved preview instead of mixing saved text into the draft.
+
+Nexus and Orbit keep their theme geometry. Dusk adds a capsule section switcher, floating channel header, conversation message cards and rounded composer. Mono uses a desktop navigation rail, angular controls, section rules and accent edges; small screens keep horizontal navigation. All variants use the selected palette and existing renderer, without remote CSS, new images, backdrop filters or interface remounting on theme selection. Previews describe and depict the actual layouts.
+
+Panel resizing uses drag displacement from the initial width, preserving keyboard/default-width behavior and avoiding a width jump from gaps or the new rail. Existing accounts, schema 16, permissions, welcomes, rule acknowledgment, communication and notification logic remain included. See [validation](VALIDATION.md). Replace the complete archive, restart Nexus and reload clients.
+
+# Nexus 2.49 · customizable communities and interface themes
+
+Categories and empty channel-list space now expose authorized context actions, with an always-visible category plus. Channel topics use resizable multiline editors and an internal Markdown reader accessible from the header on phones and desktop. Authorized named/stable channel references render as navigation links in server prose, with composer suggestions and protected unsaved drafts.
+
+Optional public-text-channel welcomes are transactional, marked system posts with clickable member identity, bounded expansion and independent rate/rejoin protection. Public and invitation previews use a split server/rules reader; explicit current-rule acknowledgment is checked on the backend and stored with membership.
+
+Original Nexus, Orbit, Dusk and Mono interface themes remain independent from the existing color palettes. Theme and scrollbar visibility synchronize with account preferences. Reserved owner-role name/color/icon are editable only by the owner and remain unassignable; ownership transfer keeps its separate authority. Blocked-user and moderation lists gain name/@username search and bounded pages. Support Nexus appears once in account settings.
+
+Redundant microphone-test, preference sound-test and always-on gesture presentation are removed. Existing device meters, speaker testing, fixed 100% sound, gestures and notification connection details remain. Long dialogs contain their own scroll regions, including short landscape screens. See [community customization](COMMUNITY_CUSTOMIZATION.md) and [validation](VALIDATION.md). Apply the full update, preserve `.env` and storage, restart Nexus and reload clients.
+
+# Nexus 2.48 · device meters and configurable communities
+
+Voice & video now refreshes devices automatically and displays real local microphone/output levels. Capture used only for testing is released on pane exit, page hiding and delayed permission completion. Existing call streams and audio routing are preserved. Speaker testing routes a short synthesized tone through the selected output. Camera/screen bitrate targets extend to 100 Mbps while Automatic remains the default.
+
+Preferences keeps sounds at 100%, gestures and Nexus notifications enabled, with browser permission enrollment for system alerts. It adds functional, synced chat and layout choices. Custom status can be edited/reset from Your profile, with a live preview and the existing draft/save protections.
+
+The permission registry expands from 26 to 47 capabilities with explicit denials, granular channel/category/role actions, stage access and message controls enforced on the backend. Member administration searches names and @usernames, renders at most 20 results per page and retains pending role edits. Server overview receives in-place online/total updates.
+
+Message cooldowns use persisted send times and server deadlines, with stable desktop/touch composer counters. Bound creator identity and an effective bypass grant skip the channel delay only; account-wide burst, minute and repeated-text safeguards still apply across conversations. Existing account, server, message and upload data is retained. Restart the backend and reload clients after applying the complete archive.
+
 # Nexus 2.43 · switchable call views and separate presentation volume
 
 The small second video in a participant card is now a labelled, keyboard/touch-accessible source switch. It swaps camera and screen between the large focused view and inset. The same participant card and both video elements are retained, with no recapture or track replacement. Source choices stay local to the call; ending either publication uses the remaining source.

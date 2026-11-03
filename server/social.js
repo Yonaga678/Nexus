@@ -1,4 +1,5 @@
 'use strict';
+const { directoryAvatarUrl } = require('./artwork');
 
 // Cache only block IDs. Bounds are shared with the server's permission cache.
 function installSocial(app, { db, config, auth, HttpError, getUser, now, onChange }) {
@@ -11,7 +12,7 @@ function installSocial(app, { db, config, auth, HttpError, getUser, now, onChang
   const isBlocked=(ownerId,targetId)=>targets(ownerId).has(targetId);
   const pairBlocked=(a,b)=>isBlocked(a,b)||isBlocked(b,a);
   const ids=ownerId=>[...targets(ownerId)];
-  app.get('/api/blocks',auth,(req,res)=>res.json({users:ids(req.userId).map(getUser)}));
+  app.get('/api/blocks',auth,(req,res)=>res.json({users:ids(req.userId).map(id=>{const user=getUser(id);return user?{...user,avatar:directoryAvatarUrl(user.avatar,'blocked')}:user;})}));
   app.put('/api/blocks/:id',auth,(req,res)=>{
     if(req.params.id===req.userId)throw new HttpError(400,'You cannot block yourself.');
     if(!getUser(req.params.id))throw new HttpError(404,'User not found.');

@@ -4,6 +4,8 @@ const idPattern = /^[a-zA-Z0-9_.:-]{1,128}$/;
 export function conversationIsInFocus({ conversationId, activeConversationId, view, hidden, focused, following = true, history = false, loading = false, modal = false } = {}) {
   return Boolean(conversationId && conversationId === activeConversationId && view === 'chat' && !hidden && focused && following && !history && !loading && !modal);
 }
+// System events can mention a member whose identity is retained as their author.
+export function messageIsOwn(message,userId) {return Boolean(userId&&message.authorId===userId&&message.systemKind!=='member-joined');}
 export function messageWantsAlert(message, { userId, dms = [], servers = [] } = {}) {
   // Realtime metadata also covers a first DM arriving before workspace refresh.
   if (message.notificationPolicy === 'all') return true;
@@ -43,7 +45,7 @@ export class BrowserNotifications {
     let hint = this.active ? 'Background delivery is connected on this device. Messages open their conversation when selected.' : this.getPreferences().notifications ? 'Live notifications are enabled while Nexus remains open.' : 'Enable notifications for direct messages and server alerts on this device.';
     if (!support.secure) hint = 'Open Nexus over HTTPS to enable system notifications.';
     else if (!support.notification) hint = support.ios && !support.installed ? 'Add Nexus to Home Screen on iPhone or iPad, then enable notifications from that installed copy.' : 'This browser does not expose system notifications.';
-    else if (permission === 'denied') hint = 'Notifications are blocked in browser or device settings. Allow them there before enabling this option.';
+    else if (permission === 'denied') hint = 'Notifications are blocked in browser or device settings. Allow them there for system delivery.';
     else if (this.getPreferences().notifications && this.isQuiet()) hint = 'Notifications are enabled. Do not disturb pauses alerts and the activation confirmation.';
     else if (this.error) hint = this.error;
     else if (this.getPreferences().notifications && !this.server.configured) hint = this.server.reason === 'origin' ? 'Live notifications are enabled. The host needs a valid HTTPS PUBLIC_ORIGIN for background delivery.' : 'Live notifications are enabled. Background delivery is currently unavailable on the host.';

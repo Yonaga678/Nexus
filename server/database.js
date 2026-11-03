@@ -16,7 +16,7 @@ function openDatabase(filename) {
       id TEXT PRIMARY KEY, username TEXT NOT NULL COLLATE NOCASE UNIQUE,
       displayName TEXT NOT NULL, passwordHash TEXT NOT NULL,
       avatar TEXT NOT NULL DEFAULT '', banner TEXT NOT NULL DEFAULT '',
-      bio TEXT NOT NULL DEFAULT '', pronouns TEXT NOT NULL DEFAULT '',
+      bio TEXT NOT NULL DEFAULT '', pronouns TEXT NOT NULL DEFAULT '', customStatus TEXT NOT NULL DEFAULT '',
       accent TEXT NOT NULL DEFAULT '#f37970', status TEXT NOT NULL DEFAULT 'online',
       createdAt TEXT NOT NULL
     );
@@ -254,6 +254,49 @@ function openDatabase(filename) {
       CREATE INDEX IF NOT EXISTS video_jobs_ready ON video_jobs(status,nextAttemptAt,createdAt);
       PRAGMA user_version = 13;
     `);
+  });
+  transaction(db, () => {
+    addColumns('users', { customStatus: "TEXT NOT NULL DEFAULT ''" });
+    db.exec('PRAGMA user_version = 14;');
+  });
+  transaction(db, () => {
+    const existing = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='dm_contacts'").get();
+    db.exec(`CREATE TABLE IF NOT EXISTS dm_contacts (
+      userId TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      peerId TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      lastInteractionAt TEXT NOT NULL,
+      PRIMARY KEY (userId,peerId), CHECK(userId<>peerId)
+    );
+    CREATE INDEX IF NOT EXISTS dm_contacts_recent ON dm_contacts(userId,lastInteractionAt DESC,peerId ASC);`);
+    // Backfill once from real, retained DM messages. Empty DMs and shared
+    // server membership do not establish previous contact.
+    if (!existing) db.exec(`INSERT INTO dm_contacts (userId,peerId,lastInteractionAt)
+      SELECT own.userId,peer.userId,max(message.createdAt) FROM conversations dm
+      JOIN participants own ON own.conversationId=dm.id
+      JOIN participants peer ON peer.conversationId=dm.id AND peer.userId<>own.userId
+      JOIN messages message ON message.conversationId=dm.id AND message.authorId IN (own.userId,peer.userId)
+      GROUP BY own.userId,peer.userId;`);
+    db.exec('PRAGMA user_version = 15;');
+  });
+  // Community customization uses additive columns; no existing identity/data is replaced.
+  transaction(db, () => {
+    addColumns('servers', { welcomeChannelId:"TEXT NOT NULL DEFAULT ''", joinMessage:"TEXT NOT NULL DEFAULT 'Welcome {user} to {server}!'", ownerRoleName:"TEXT NOT NULL DEFAULT 'Server owner'", ownerRoleColor:"TEXT NOT NULL DEFAULT '#e6bf70'", ownerRoleIcon:"TEXT NOT NULL DEFAULT 'crown'", ownerRoleIconCrop:"TEXT NOT NULL DEFAULT '{}'" });
+    addColumns('messages', { systemKind:"TEXT NOT NULL DEFAULT ''", systemData:"TEXT NOT NULL DEFAULT '{}'" });
+    db.exec(`CREATE TABLE IF NOT EXISTS server_join_receipts (
+      serverId TEXT NOT NULL, userId TEXT NOT NULL, rulesVersion TEXT NOT NULL, acceptedAt TEXT NOT NULL,
+      PRIMARY KEY(serverId,userId), FOREIGN KEY(serverId,userId) REFERENCES members(serverId,userId) ON DELETE CASCADE
+    ); CREATE TABLE IF NOT EXISTS welcome_posts (
+      serverId TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE, userId TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      postedAt INTEGER NOT NULL, PRIMARY KEY(serverId,userId)
+    ); PRAGMA user_version = 16;`);
+  });
+  transaction(db, () => {
+    addColumns('servers', { joinMessageIcon:"TEXT NOT NULL DEFAULT 'nexus'" });
+    db.exec('PRAGMA user_version = 17;');
+  });
+  transaction(db, () => {
+    addColumns('servers', { joinMessageIconCrop:"TEXT NOT NULL DEFAULT '{}'" });
+    db.exec('PRAGMA user_version = 18;');
   });
   return db;
 }

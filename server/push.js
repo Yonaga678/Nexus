@@ -99,7 +99,7 @@ function installPush(app, { db, config, auth, HttpError, limit, access, social, 
   }
   app.post('/api/push/test', auth, (req, res) => { ensureConfigured(); limit(`push:test:${req.userId}`, options.testsPerMinute); const found = current(req); if (!found) throw new HttpError(409, 'Enable notifications on this device first.'); if (db.prepare('SELECT status FROM users WHERE id=?').get(req.userId)?.status === 'dnd') throw new HttpError(409, 'Turn off Do not disturb before testing notifications.'); insertJob(found, null, 'test'); res.status(202).json({ queued: true }); });
   function eligible(message, subscription, checkRead = true) {
-    if (!message || message.authorId === subscription.userId) return null;
+    if (!message || message.authorId === subscription.userId && message.systemKind !== 'member-joined') return null;
     if (db.prepare('SELECT status FROM users WHERE id=?').get(subscription.userId)?.status === 'dnd') return null;
     if (social.pairBlocked(subscription.userId, message.authorId)) return null;
     let conversation; try { conversation = access(message.conversationId, subscription.userId); } catch { return null; }
@@ -131,7 +131,7 @@ function installPush(app, { db, config, auth, HttpError, limit, access, social, 
     try { browser = normalizeSubscription(JSON.parse(subscription.subscription)); } catch { db.prepare('DELETE FROM push_subscriptions WHERE id=?').run(subscription.id); return; }
     if (browser.expirationTime !== null && browser.expirationTime <= clock()) { db.prepare('DELETE FROM push_subscriptions WHERE id=?').run(subscription.id); return; }
     const preferences = JSON.parse(db.prepare('SELECT preferences FROM user_preferences WHERE userId=?').get(subscription.userId)?.preferences || '{}');
-    const payload = { version: 1, kind, bindingId: subscription.bindingId, conversationId: message?.conversationId || '', messageId: message?.id || '', sentAt: clock(), silent: preferences.sounds === false || preferences.soundVolume === 0, ...(message?{notification:notificationContent(db,message)}:{}) };
+    const payload = { version: 1, kind, bindingId: subscription.bindingId, conversationId: message?.conversationId || '', messageId: message?.id || '', sentAt: clock(), silent: false, ...(message?{notification:notificationContent(db,message)}:{}) };
     try {
       await send(browser, JSON.stringify(payload), { vapidDetails: { subject: subject.subject, ...keys }, TTL: Math.max(1, Math.ceil((job.expiresAt - clock()) / 1000)), urgency: ['dm','mention'].includes(kind) ? 'high' : 'normal', topic: hash(subscription.bindingId + ':' + job.conversationId).slice(0, 32), timeout: options.timeoutMs, contentEncoding: 'aes128gcm' });
       if (closed) return;

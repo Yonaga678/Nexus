@@ -11,13 +11,14 @@ export const EMOJI_GROUPS = Object.freeze({
 });
 export const EMOJIS = Object.values(EMOJI_GROUPS).flatMap(group => group.split(' '));
 export const CHANNEL_TYPES = Object.freeze({ text: 'Text', voice: 'Voice', announcement: 'Announcements', forum: 'Forum', media: 'Media gallery', stage: 'Stage' });
-export const CHANNEL_ICONS = ['', 'hash', 'voice', 'megaphone', 'chat', 'image', 'mic', 'star', 'book', 'code', 'game', 'music', 'heart', 'flag', 'shield', 'sparkle', 'folder', 'help', 'grid', 'list'];
+export const CHANNEL_ICONS = ['', 'hash', 'voice', 'megaphone', 'chat', 'image', 'mic', 'star', 'book', 'code', 'game', 'music', 'heart', 'flag', 'shield', 'sparkle', 'folder', 'help', 'grid', 'list', 'crown'];
 export const isForum = channel => channel?.type === 'forum';
 export const isCollection = channel => channel?.type === 'media';
 export const isVoice = channel => ['voice', 'stage'].includes(channel?.type);
 export function normalizeUsernameQuery(value) { return typeof value === 'string' ? value.trim().replace(/^@/, '').trim() : ''; }
 export function mentionMatch(input) { return input.value.slice(0, input.selectionStart).match(/(?:^|\s)@([a-z0-9_.]*)$/i); }
 export function groupMessage(previous, current) {
+  if(previous?.systemKind||current?.systemKind)return false;
   if (!previous || !current || previous.authorId !== current.authorId || current.replyTo) return false;
   const a = new Date(previous.createdAt), b = new Date(current.createdAt);
   return a.toDateString() === b.toDateString() && a.getHours() === b.getHours() && b - a < CHAT_CONFIG.groupMinutes * 60000;

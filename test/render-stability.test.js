@@ -57,5 +57,31 @@ test('retired compact settings are ignored without losing existing account prefe
  assert.throws(()=>normalizePreferences({compact:'yes'}),/valid account/);
  const row={preferences:JSON.stringify({compact:true,palette:'mint',soundVolume:31,motion:false}),revision:8,updatedAt:'2026-10-29'};
  const {snapshot}=installPreferences({get(){},patch(){}},{db:{prepare:()=>({get:()=>row})},auth(){},HttpError:Error,emitUsers(){}});
- const result=snapshot('u_qa');assert.equal(result.preferences.palette,'mint');assert.equal(result.preferences.soundVolume,31);assert.equal(result.preferences.motion,false);assert.equal(result.revision,8);assert.equal(Object.hasOwn(result.preferences,'compact'),false);
+ const result=snapshot('u_qa');assert.equal(result.preferences.palette,'mint');assert.equal(result.preferences.soundVolume,100);assert.equal(result.preferences.motion,false);assert.equal(result.revision,8);assert.equal(Object.hasOwn(result.preferences,'compact'),false);
+});
+
+test('custom-status updates patch existing labels and bubbles without replacing avatars or chat nodes',()=>{
+ const source=APP_SOURCE.slice(APP_SOURCE.indexOf('function patchUserPresence('),APP_SOURCE.indexOf('\nfunction syncConnectionBanner(',APP_SOURCE.indexOf('function patchUserPresence(')));
+ const bubble={hidden:true,textContent:'',title:'',closest:()=>null},compact={...bubble},draft={...bubble,textContent:'Unsent draft',closest:()=>({})},label={dataset:{},textContent:'Online',title:''},ring={setAttribute(){}},avatar={dataset:{},classList:{toggle(){}},querySelector:()=>ring,hasAttribute:()=>false};
+ Object.defineProperty(avatar,'innerHTML',{set(){assert.fail('A live avatar was replaced.');}});
+ const document={querySelectorAll:selector=>selector.startsWith('.avatar')?[avatar]:selector.startsWith('[data-presence-label')?[label]:selector.startsWith('[data-custom-status=')?[bubble,compact,draft]:[]};
+ const run=vm.runInNewContext('('+source+')',{document,CSS:{escape:value=>value},UI:{statusLabel:status=>status==='dnd'?'Do not disturb':'Online'}});
+ const user={id:'u_live',displayName:'Live member',status:'dnd',customStatus:'Working <carefully> 🚀'};run(user);
+ assert.equal(draft.textContent,'Unsent draft');assert.equal(bubble.textContent,user.customStatus);assert.equal(compact.hidden,false);assert.equal(label.textContent,user.customStatus);assert.equal(label.dataset.customStatusHeader,'true');
+ run({...user,customStatus:''});assert.equal(bubble.hidden,true);assert.equal(bubble.textContent,'');assert.equal(compact.title,'');assert.equal(label.textContent,'Do not disturb');assert.equal(label.dataset.customStatusHeader,'false');
+});
+test('custom-status Save and Reset persist only custom text, preserve presence and never rerender the conversation',async()=>{
+ const source=APP_SOURCE.slice(APP_SOURCE.indexOf('async function saveCustomStatus('),APP_SOURCE.indexOf('\nfunction patchUserPresence(',APP_SOURCE.indexOf('async function saveCustomStatus(')));
+ for(const message of ['A custom message','']){
+  const user={id:'u_self',displayName:'Self',preferredStatus:'dnd'},controls=[{disabled:false},{disabled:false}],form={dataset:{},isConnected:true,querySelectorAll:()=>controls},calls=[];
+  const state={user:{...user},users:[{...user}]};
+  const run=vm.runInNewContext('('+source+')',{state,modalType:'custom-status',modalDirty:true,async request(route,options){calls.push(options.body);assert.equal(route,'/api/profile');assert.equal(controls[0].disabled,true);return {user:{id:user.id,customStatus:message}};},closeModal(){calls.push('close');},renderChrome(){calls.push('chrome');},patchUserPresence(){calls.push('patch');},toast(){},renderAll(){assert.fail('Custom status rebuilt the chat.');}});
+  await run(message,form);assert.equal(Object.keys(calls[0]).join(','),'customStatus');assert.equal(calls[0].customStatus,message);assert.equal(state.user.preferredStatus,'dnd');assert.equal(state.user.customStatus,message);assert.equal(state.users[0].customStatus,message);assert.deepEqual(calls.slice(1),['close','chrome','patch']);assert.ok(controls.every(control=>!control.disabled));assert.equal(form.dataset.saving,undefined);
+ }
+});
+test('a failed custom-status save preserves the current profile and restores the editor for retry',async()=>{
+ const source=APP_SOURCE.slice(APP_SOURCE.indexOf('async function saveCustomStatus('),APP_SOURCE.indexOf('\nfunction patchUserPresence(',APP_SOURCE.indexOf('async function saveCustomStatus(')));
+ const state={user:{id:'u_self',customStatus:'Kept'},users:[]},controls=[{disabled:false}],form={dataset:{},querySelectorAll:()=>controls};
+ const run=vm.runInNewContext('('+source+')',{state,async request(){throw Error('Disconnected');}});
+ await assert.rejects(run('New',form),/Disconnected/);assert.equal(state.user.customStatus,'Kept');assert.equal(controls[0].disabled,false);assert.equal(form.dataset.saving,undefined);
 });

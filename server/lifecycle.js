@@ -80,6 +80,9 @@ function installLifecycle(app, ctx) {
       // Remove references to the deleting member's artwork, including images they uploaded for another server.
       for (const file of db.prepare('SELECT id FROM files WHERE ownerId=?').all(req.userId)) {
         const url=`/files/${file.id}`;
+        db.prepare("UPDATE servers SET joinMessageIcon='nexus',joinMessageIconCrop='{}' WHERE joinMessageIcon=?").run(url);
+        db.prepare(`UPDATE messages SET systemData=json_set(systemData,'$.icon','nexus','$.iconCrop',json('{}'))
+          WHERE systemKind='member-joined' AND json_extract(CASE WHEN json_valid(systemData) THEN systemData ELSE '{}' END,'$.icon')=?`).run(url);
         for (const [table,columns] of [['servers',['icon','banner']],['channels',['cover']],['server_roles',['icon']]]) for (const column of columns) db.prepare(`UPDATE ${table} SET ${column}='' WHERE ${column}=?`).run(url);
       }
       for(const fileId of orphanAttachments)db.prepare('DELETE FROM files WHERE id=?').run(fileId);

@@ -29,11 +29,32 @@ const PERMISSION_DEFINITIONS = Object.freeze([
   ['manageRoles', 'Manage roles', 'Administration', false, 'Manage permitted lower roles without granting permissions you do not hold.'],
   ['viewAuditLog', 'View activity log', 'Administration', false, 'Read server administrative activity.'],
   ['manageServer', 'Manage server settings', 'Administration', false, 'Change server details, images, rules and basic permission defaults.'],
+  ['readMessageHistory', 'Read message history', 'Access', true, 'Read earlier messages, search results and pinned messages.'],
+  ['replyToMessages', 'Reply to messages', 'Messages', true, 'Quote an existing message when sending a reply.'],
+  ['editOwnMessages', 'Edit own messages', 'Messages', true, 'Change your own messages after sending them.'],
+  ['deleteOwnMessages', 'Delete own messages', 'Messages', true, 'Delete your own messages and posts.'],
+  ['useExternalGifs', 'Send provider GIFs', 'Messages', true, 'Send GIFs from the searchable provider picker.'],
+  ['useSpoilers', 'Use attachment spoilers', 'Messages', true, 'Mark uploaded images, videos, audio or documents as spoilers.'],
+  ['mentionMembers', 'Mention individual members', 'Messages', true, 'Notify individual members by their permanent username.'],
+  ['publishAnnouncements', 'Publish announcements', 'Messages', false, 'Publish in announcement channels. Other message rules still apply.'],
+  ['bypassSlowmode', 'Bypass channel cooldown', 'Messages', false, 'Send without the channel delay. Account spam protection always applies.'],
+  ['bypassReadOnly', 'Bypass read-only channels', 'Messages', false, 'Publish in read-only text channels.'],
+  ['bypassAttachmentRestrictions', 'Bypass channel attachment restrictions', 'Messages', false, 'Attach permitted files in channels that normally disable attachments.'],
+  ['uploadMedia', 'Publish in media galleries', 'Forum', true, 'Publish image, video, audio and document posts in media channels.'],
+  ['connectStage', 'Join stage rooms', 'Voice', true, 'Join a stage as a listener; speaking needs a separate permission.'],
+  ['speakOnStage', 'Speak on stage', 'Voice', false, 'Use microphone and permitted media on a stage. Microphone permission is also required.'],
+  ['createChannels', 'Create channels', 'Administration', false, 'Create text, voice, announcement, forum, media and stage channels.'],
+  ['editChannels', 'Edit channel details', 'Administration', false, 'Edit channel names, topics, icons, covers and behavior.'],
+  ['deleteChannels', 'Delete channels', 'Administration', false, 'Permanently delete channels and their history.'],
+  ['manageChannelOrder', 'Arrange channels', 'Administration', false, 'Move channels between categories and change their order.'],
+  ['manageChannelPermissions', 'Edit private channel access', 'Administration', false, 'Set private access and allowed roles when creating or editing a channel.'],
+  ['manageCategories', 'Manage categories', 'Administration', false, 'Create, rename, reorder and remove channel categories.'],
+  ['assignRoles', 'Assign member roles', 'Administration', false, 'Assign eligible existing roles. Protected roles remain owner-managed.'],
 ].map(([key, label, group, defaultEnabled, description]) => Object.freeze({ key, label, group, defaultEnabled, description })));
 const PERMISSION_KEYS = new Set(PERMISSION_DEFINITIONS.map(item => item.key));
 const BASIC_PERMISSION_KEYS = new Set(PERMISSION_DEFINITIONS.filter(item => item.defaultEnabled).map(item => item.key));
-const IMPLIED_PERMISSIONS = Object.freeze({ manageMessages: ['pinMessages', 'manageTopics'], moderateMembers: ['kickMembers', 'banMembers', 'timeoutMembers', 'disconnectMembers'], manageServer: ['viewAuditLog'] });
-const PROTECTED_ROLE_PERMISSIONS = new Set(['manageServer','manageRoles','manageChannels','moderateMembers','kickMembers','banMembers','timeoutMembers','disconnectMembers']);
+const IMPLIED_PERMISSIONS = Object.freeze({ manageMessages: ['pinMessages', 'manageTopics', 'bypassSlowmode', 'bypassReadOnly', 'bypassAttachmentRestrictions', 'publishAnnouncements'], moderateMembers: ['kickMembers', 'banMembers', 'timeoutMembers', 'disconnectMembers'], manageServer: ['viewAuditLog'], manageRoles: ['assignRoles'], manageChannels: ['createChannels', 'editChannels', 'deleteChannels', 'manageChannelOrder', 'manageChannelPermissions', 'manageCategories', 'speakOnStage'] });
+const PROTECTED_ROLE_PERMISSIONS = new Set(['manageServer','manageRoles','manageChannels','moderateMembers','kickMembers','banMembers','timeoutMembers','disconnectMembers','createChannels','editChannels','deleteChannels','manageChannelOrder','manageChannelPermissions','manageCategories','assignRoles','speakOnStage']);
 
 function resolvePermissions(defaults = {}, roles = [], owner = false) {
   const result = Object.fromEntries(PERMISSION_DEFINITIONS.map(item => [item.key, owner || (BASIC_PERMISSION_KEYS.has(item.key) && (defaults[item.key] ?? item.defaultEnabled))]));

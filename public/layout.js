@@ -16,8 +16,8 @@ export class SidebarResize {
     this.getPreferences=getPreferences;this.onSave=onSave;this.drag=null;this.frame=0;
     for(const side of ['left','right']){
       const handle=document.createElement('div');handle.className=`panel-resizer ${side}`;handle.dataset.resizeSide=side;handle.role='separator';handle.tabIndex=0;handle.setAttribute('aria-orientation','vertical');handle.setAttribute('aria-label',`Resize ${side==='left'?'navigation':'profile'} sidebar`);handle.setAttribute('aria-controls',side==='left'?'sidebar':'members');document.querySelector('#app').append(handle);
-      handle.addEventListener('pointerdown',event=>{if(event.button!==0)return;event.preventDefault();this.drag={side,node:handle};handle.setPointerCapture(event.pointerId);document.body.classList.add('resizing-panels');});
-      handle.addEventListener('pointermove',event=>{if(!this.drag||this.drag.node!==handle)return;this.move(side,side==='left'?event.clientX:window.innerWidth-event.clientX);});
+      handle.addEventListener('pointerdown',event=>{if(event.button!==0)return;event.preventDefault();const panel=document.getElementById(side==='left'?'sidebar':'members');this.drag={side,node:handle,startX:event.clientX,width:panel.getBoundingClientRect().width};handle.setPointerCapture(event.pointerId);document.body.classList.add('resizing-panels');});
+      handle.addEventListener('pointermove',event=>{if(!this.drag||this.drag.node!==handle)return;this.move(side,this.drag.width+(event.clientX-this.drag.startX)*(side==='left'?1:-1));});
       const finish=()=>{if(!this.drag)return;this.drag=null;document.body.classList.remove('resizing-panels');this.onSave();};
       handle.addEventListener('pointerup',finish);handle.addEventListener('pointercancel',finish);handle.addEventListener('lostpointercapture',finish);
       handle.addEventListener('keydown',event=>{

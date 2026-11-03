@@ -1,28 +1,31 @@
-# Request coverage · Nexus 2.43.0
+# Request coverage · Nexus 2.54.3
 
 | Area | Current behavior |
 | --- | --- |
 | Identity | Sign-in first; optional @ username; exact passwords; registration; immutable username; editable display name; account deletion; creator ID binding |
 | Account recovery | Current-password enrollment; private pending/verified email; saved codes; host-only assisted links; single-use resets and session revocation |
-| Profiles | Positioned avatar/banner uploads; GIF support; bio/pronouns; account badges; server roles; presence rings |
+| Profiles | Custom status from profile settings or presence menu, live preview, reset and synced persistence; shared preview/profile status bubble with draft-safe presence updates; shared rounded-square artwork with 2 px separated 3/4 px presence frames, complete menu symbols and safe image fallbacks; positioned avatar/banner uploads; GIF support; bio/pronouns; account badges; server roles; presence rings |
 | Emoji & GIF pickers | Local emoji search across categories; provider GIF search/paging; retained composer/search focus; visible-viewport sizing |
 | Messages | DMs/server chat; Markdown; replies/grouping; stable latest/history position during multiline draft measurements; responsive typing names and aligned animation; unread markers; mentions; sounds; search; pins |
-| Notifications | Per-device opt-in; encrypted Web Push while closed/locked where supported; sender/server/channel/excerpt details; spoiler-safe text; conversation links; DND/access/read/block gates; automatic activation confirmation; mobile live-worker fallback |
+| Notifications | Always enabled in Nexus; browser/OS permission required per device; encrypted Web Push while closed/locked where supported; sender/server/channel/excerpt details; spoiler-safe text; conversation links; DND/access/read/block gates; automatic activation confirmation; mobile live-worker fallback |
 | Files | Up to 5 GiB; resumable chunks; previews; clipboard images; spoilers; galleries and in-app viewing; wheel image zoom and drag panning; contained video; automatic private H.264/AAC copies through host FFmpeg; durable backlog, bounded workers/cache; unchanged originals |
-| Servers | Join/leave/discovery; official community ID; artwork; rules; invites; deletion and ownership handling |
-| Channels | Text, announcement, forum, media, voice and stage; categories, ordering, icons and permissions |
-| Roles | Ordered roles; grants/denials; member grouping; separate role presentation in profiles |
-| Call navigation | Green sidebar card on desktop; reserved footer below the composer on phones; muted live screen/camera preview while still connected; shuffled screen-preview rotation and manual cycling; return and disconnect |
-| Moderation | Kick/ban; timed/permanent restrictions; mute countdown; voice/stage disconnection; blocking |
+| Servers | Optional bounded welcome posts with real member mentions and a shared role-style icon picker with positioned custom uploads, live server artwork and an event at each actual rejoin; responsive rule reader, in-reader mobile outline, continuous short-height scrolling and current-rule acknowledgment for written public/invite rules; compact Members ratio with live online/total updates and verified overview badge; join/leave/discovery; official community ID; larger edge-filled server artwork without pale outlines, dark discovery backing, aligned card footers and matching Welcome picture geometry; rules; invites; deletion and ownership handling |
+| Channels | Multiline safe Markdown topics and full reader; authorized #channel links and suggestions; text, announcement, forum, media, voice and stage; categories, ordering, icons and permissions |
+| Roles | Customizable, unassignable owner identity; 47 enforced capabilities, permission search; searchable/paged member-role administration; ordered roles; grants/denials; member grouping; separate role presentation in profiles |
+| Installation | Browser-native PWA promotion; one navigation Install Nexus entry on every device with prompt/menu guidance; no Account app block; independent shared-worker registration; installed-mode detection; Safari/iOS guidance; HTTPS requirement |
+| Floating call | One off-view green-card entry for native document PiP with borrowed screen/camera preview, Next, mute, deafen, Return and Leave; voice-only state; live theme/palette; browser-authorized automatic entry; native-video fallback; scoped cleanup |
+| Call navigation | Green sidebar card on desktop; reserved footer on phones only away from the active room/DM call view; no card or footer gap inside the call; muted live screen/camera preview away from the main call view; shuffled screen-preview rotation and manual cycling; return and disconnect |
+| Moderation | Searchable paged block/ban/mute lists with scoped current-avatar access and square phone artwork; kick/ban; timed/permanent restrictions; mute countdown; voice/stage disconnection; blocking |
 | Calls | Live room state survives late workspace snapshots; initial join roster precedes peer offers; one stable card per participant with switchable main camera/screen view and inset; independent microphone/camera/screen/presentation-audio tracks; offered-slot negotiation without speculative stop loops; stage restrictions; separate per-person voice/screen levels and mute/deafen gates and icons; speaking overlays above video; one tile-action row; separate mobile media scrolling; incoming calls |
-| Devices | Automatic input permission requests through use; attached input/output/camera selectors; screen quality/audio menu with actual audio status; Voice & video settings; live camera orientation refresh; local account preferences |
-| Quality | 480p–4K; 15/24/30/60 FPS; automatic high-quality budgets and manual ceilings through 40 Mbps |
+| Devices | Local microphone/output meters, selected-output speaker test, automatic device refresh, 100 Mbps upper video targets; automatic input permission requests through use; attached input/output/camera selectors; screen quality/audio menu with actual audio status; Voice & video settings; live camera orientation refresh; local account preferences |
+| Quality | 480p–4K; 15/24/30/60 FPS; automatic high-quality budgets and manual ceilings through 100 Mbps |
 | Listening audio | Per-person 0–200% volume; native reductions; muted raw receive driver for amplification/fixed-volume gain; native 100% fallback on unavailable amplification; immediate local mute/reset and slider synchronization; account/device storage; member/message context actions |
+| Reaction people | Right-click/hold/message options; emoji selection; bounded 30-person pages; live updates; profile actions; history/channel/DM/block checks; read-only access without Add reactions |
 | Context menus | Server/channel/category/DM/member/message/forum/file/artwork actions; keyboard and touch; permissions and confirmations |
 | Mobile keyboard | Fixed dark canvas; bounded first hydration; layout/visual event-order clamps; root-pan repair; Send/attachment/picker focus retention; installed-site metadata |
-| Layout | Equal composer controls and text baselines; resizable panels; one-row local profile; balanced call controls; stable footer-anchored toasts; hidden scrollbar chrome on compact editors/tab rows; scrollable settings; themed menus; gestures |
+| Layout | Equal composer controls and text baselines; resizable panels; one-row local profile; aligned owner/role actions; balanced call controls; stable footer-anchored toasts; hidden scrollbar chrome on compact editors/tab rows; scrollable settings; themed menus; gestures |
 | Link previews | Official Nexus card/logo; public server-rendered metadata; trusted origin/tunnel support |
-| Preferences | GIF stills and interaction playback; offscreen/background pause; sixteen dark palettes; account-synced appearance/sounds/motion; local hardware and layout |
+| Preferences | GIF stills and interaction playback; offscreen/background pause; sixteen dark palettes; four independent original interface themes, including Dusk ordered transcript and Mono desktop rail; synced scrollbar visibility; account-synced appearance/sounds/motion; local hardware and layout |
 | Navigation history | Durable per-account/browser DM, section and server/channel history; current-access validation; no automatic voice/stage join |
 | Updates | Manual ZIP replacement; source checks; startup diagnostics; page version; visible/idle server-build refresh with editor/draft protection; reload confirmation without duplicate update toast |
 | Community recovery | Explicit setup-community.bat and original editable Skypixel Framework bundle |
@@ -32,3 +35,5 @@ This package targets the website and its persistent Node/SQLite service. Browser
 Email recovery needs a configured SMTP sender and a previously verified address. Codes need to be generated and saved before losing access. See [account recovery](ACCOUNT_RECOVERY.md).
 
 A private host recovery tool handles independently verified owners who have lost both recovery methods. A saved but unverified address cannot reset a password. See [context menus](CONTEXT_MENUS.md) and [account recovery](ACCOUNT_RECOVERY.md).
+
+Channel cooldowns persist independently from deleted messages, update the composer hint without rebuilding messages and honor bound creator/role bypass. Account burst/minute/repetition safeguards remain universal. Fixed sound/gesture/notification defaults coexist with synced typing, timestamp, spelling, spoiler, animation and gallery/forum layout preferences.

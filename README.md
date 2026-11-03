@@ -2,6 +2,119 @@
 
 A website for communities, direct messages and WebRTC calls, with one persistent Node.js backend. This archive contains the website and its server; application trials and their build files are excluded.
 
+## Background-call card visibility · 2.54.3
+
+The green call card appears only while an active room/DM call is running outside its main call view. Opening or returning to that exact voice/call view hides the card completely, including the phone footer space. Navigating to text, discovery or another page shows the background call and its Return, floating-window and Disconnect actions. The same DM's text view remains a background-call view. Leaving the call removes the card everywhere.
+
+Apply the complete archive, preserve `.env` and `data/`, restart Nexus and reload clients. This patch restores the intended navigation visibility without changing call media, the floating-window implementation, production sounds, schema 18, dependencies or original community setup assets. See [validation](docs/VALIDATION.md).
+
+## Cleaner settings and visible directory pictures · 2.54.2
+
+Server pictures keep their full rounded-square artwork without a pale outline. Discovery cards retain only the dark backing where a picture crosses the banner; their member counts and arrows share a bottom baseline. Role rows use aligned order/Edit/Delete columns, including the special owner role. The server icon edit control stays inside the picture.
+
+Blocked users and server moderation lists display the current profile picture with its saved crop. A scoped, authenticated directory image permits only that avatar: ordinary blocked profiles, banners and attachments remain hidden. Phone layouts keep directory avatars square instead of stretching them with the text column.
+
+**Install Nexus** lives in the top navigation on every device before installation, using the native prompt or platform guidance. Account has no duplicate Nexus app section. **Open floating call** has one entry in the green call card, including while viewing the connected room. The normal voice control row keeps microphone, speaker, camera, screen and leave actions. The green card skips its extra video preview while the main call view is open.
+
+Apply the complete archive, preserve `.env` and `data/`, restart Nexus and reload clients. Schema 18, dependency pins, supported Node versions, original setup assets and production audio are retained. New acoustic samples are auditioned separately until selected. See [validation](docs/VALIDATION.md).
+
+## Symmetric picture frames and clear presence · 2.54.1
+
+User, server and Welcome pictures share the same rounded-square shape. Presence uses a 2 px dark separator, a 3 px colored ring (4 px on large profile pictures) and a 1 px dark outer edge. Native outer spreads follow the exact picture corners, including when the picture itself matches the status color. Discovery cards regain a visible external frame without shrinking the artwork. Welcome and ordinary message pictures share their desktop/phone footprint and text column.
+
+Status-menu indicators are square, with enough internal clearance to show every edge of the 3 px stroke. Presence colors remain independent of the chosen accent palette. Picture shape, separator and frame thickness are configurable near the top of `public/styles.css`.
+
+Apply the complete archive, preserve `.env` and `data/`, restart Nexus and reload clients. No database, permission, dependency or audio change is required. See [validation](docs/VALIDATION.md).
+
+## Install Nexus and keep calls nearby · 2.54.0
+
+Nexus exposes **Install Nexus** when the browser offers installation and keeps an installation entry in **Settings → Account**. The existing root manifest now explicitly prefers the website app. A shared service worker registers independently of notification permission, with no private offline cache. Installed/standalone windows hide repeated promotion. Safari/iOS and browsers without a prompt receive their normal Add to Dock/Add to Home Screen guidance. Public deployment needs HTTPS; the browser controls its address-bar promotion and final installation.
+
+Connected calls gain **Open floating call** in their normal controls and return-to-call strip. Supporting browsers use a native always-on-top document window with the current screen/camera preview, Next, microphone, deafen, Return and Leave call controls. It follows the account’s palette/theme and supports voice-only calls. Native media-session actions enable automatic opening when leaving the tab where the browser grants it; returning closes an automatically opened view. A manual control remains available.
+
+A browser with video-only picture-in-picture receives a muted live-video preview when a source exists; an unsupported browser retains its ordinary call view. Preview tracks are borrowed, never recaptured or stopped by the pop-out, and call audio keeps its existing output/volume route. Leaving the call, signing out, changing account or closing the source page releases the view. Closing only the pop-out preserves the call.
+
+Apply the complete archive, preserve `.env` and `data/`, restart Nexus and reload clients. Database schema 18, dependency pins, Node engine ranges, original community setup files and production sound source are retained. See [installation and floating calls](docs/INSTALL_AND_FLOATING_CALL.md) and [validation](docs/VALIDATION.md).
+
+## Welcome artwork and presence clarity · 2.53.0
+
+**Server settings → General → Welcome icon** now supports **Upload custom icon** and **Adjust icon** through the existing image-positioning editor. PNG, JPEG, WebP and animated GIF images retain their original bytes; the saved crop follows the icon into new welcome events. The bundled grid, normal Save changes flow and protected drafts remain available. Only managers can assign an image uploaded for that same server.
+
+The Server icon choice uses the server’s current picture, including legacy welcome events whose old image snapshot is missing. Managed image poster failures no longer replace valid server artwork with initials. Every real leave/rejoin creates another welcome when enabled and visible; repeated requests while already a member remain idempotent, and the account join limit still applies.
+
+User presence uses a constant-width outline separated from the complete profile picture by a small gap. Server pictures fill their frame without a presence gap, with larger sidebar, discovery, overview and editor sizes across all four themes. Custom welcome images remain retained while referenced by settings or historical events and are safely cleared when the uploader deletes their account.
+
+Apply the complete archive, preserve `.env` and persistent storage, restart Nexus and reload clients. The additive schema-18 crop column preserves existing records. Dependency pins, Node engine ranges, restored rule-dialog proportions, original community setup assets and production sounds are retained. New sound samples are auditioned separately pending selection. See [validation](docs/VALIDATION.md).
+
+## Consistent welcome icon picker · 2.52.2
+
+**Server settings → General → Welcome icon** now uses the same icon grid, touch-sized controls and selected state as role/channel icon pickers. Nexus and the actual server picture appear alongside the bundled glyphs. Labels are available on hover and to assistive technology; keyboard and touch selection use the existing icon-choice behavior.
+
+The choice stays in the current server-settings draft when switching sections and is saved with **Save changes**. The server-picture tile follows artwork adjustments. Welcome events retain their existing icon snapshots and mention behavior. Apply the complete archive, preserve `.env` and storage, restart Nexus and reload clients. See [validation](docs/VALIDATION.md).
+
+## Familiar rule dialogs · 2.52.1
+
+**Server rules** and **Before you join** return to their earlier, taller proportions: a 1080 px by 780 px maximum dialog and a 260 px sidebar. Every rulebook, including an empty one, uses the same stable reader height within the available viewport. The short, extra-wide preview is removed.
+
+The single X close control, responsive mobile reading, scoped section links, written-rule acknowledgment, real welcome mentions, configurable welcome icons, avatar coverage and gesture fixes are retained. No backend behavior, database schema or sound changes are introduced by this update. Apply the full archive, preserve `.env` and storage, restart Nexus and reload clients. See [validation](docs/VALIDATION.md).
+
+## Responsive rules and welcome polish · 2.52.0
+
+- **Server rules** has a wider reading surface and a single X close control. The section outline and server information scroll together in the desktop sidebar. Short rulebooks and empty communities use a smaller, content-sized dialog.
+- Phones keep community details and the outline in a disclosure inside the reader. Landscape and keyboard-sized viewports use one continuous scroll surface. Section links close the mobile outline and scroll only the rule reader. Written rules still require reaching the end and checking acceptance before joining; an empty rulebook has no artificial consent step.
+- Automatic welcomes create a real unread mention for the joined member, including live/background notification eligibility, while normal self-authored messages remain silent. Existing notification permission, Do not disturb, read, block and access gates remain enforced.
+- **Server settings → General → Welcome icon** chooses Nexus, the server picture or one of eight local glyphs. New welcome posts retain the chosen icon as an event snapshot. Only server managers may change the choice.
+- User/server artwork covers its frame consistently, with an opaque backing for transparent pixels and a presence outline meeting the picture. Failed server artwork restores safe initials.
+- Reply swipes also work over inline mentions and author controls. A new deliberate touch is accepted immediately after a gesture. Success notices no longer cover dialog controls; visible error feedback allows taps through its text.
+
+Apply the complete archive, preserve `.env` and persistent storage, restart the backend and reload clients. The additive schema-17 migration preserves existing records. Dependency pins and current production sounds are retained; replacement audio is being auditioned separately. See [validation](docs/VALIDATION.md).
+
+## Message and reaction polish · 2.51.0
+
+- **Dusk** uses one ordered transcript, aligned message columns, even reaction controls and a quiet segmented section switcher. The separate rounded message cards and floating composer are replaced by consistent shared surfaces. Nexus, Orbit and Mono retain their existing theme geometry.
+- `#channel` links fit the normal text line height, including multiline messages. Author metadata aligns on a common baseline; reaction emoji/count cells have consistent geometry.
+- **Channel topic** is a compact, content-sized reader with a small channel label. Short topics no longer create a large empty window. Long Markdown topics keep their own bounded scroll area.
+- Right-click a reaction emoji, press and hold on touch, or use **View reactions** in message options. The read-only people dialog switches emoji, pages 30 identities at a time and opens a selected profile. Viewing requires message/history access, while changing a reaction retains the separate Add reactions permission. Private conversations and both directions of a block remain protected.
+- Live people updates coalesce while the dialog is open; closing, changing account or selecting another emoji invalidates stale responses. Errors pause automatic requests until an explicit retry. Touch-hold release clicks cannot accidentally activate a person underneath the newly opened dialog.
+
+The existing production sounds remain in this archive while new sound designs are being auditioned separately. Apply the full update, preserve `.env` and storage, restart Nexus and reload clients. Schema 16 and dependency pins are unchanged. See [validation](docs/VALIDATION.md).
+
+## Overview and theme polish · 2.50.0
+
+- **Server overview** has a compact **Members** indicator, retaining its live online/total ratio. The explanation is available on hover and to assistive technology. Verified official server badges appear beside the server name, using the same badge renderer as discovery cards.
+- The editable profile preview, View profile and the DM profile sidebar share one content-sized custom-status speech bubble beside the avatar. Long status text wraps; clearing it hides the bubble. Live presence updates do not overwrite an unsaved profile preview.
+- **Nexus** and **Orbit** retain their original theme geometry. **Dusk** becomes a conversation lounge with message cards, capsule navigation and a rounded composer. **Mono** becomes an angular workbench with a vertical desktop navigation rail, ruled sections and an accent edge. Phones retain horizontal navigation. Theme thumbnails reflect these differences; existing colors remain independent and account-synced.
+- Sidebar dragging now measures the pointer's movement from the starting width, avoiding jumps from panel gaps or the Mono rail. Keyboard resizing and existing saved widths remain available.
+
+Apply the complete update, preserve `.env` and persistent storage, restart the backend and reload clients. No dependency or database schema change is required from 2.49. See [validation](docs/VALIDATION.md).
+
+## Community customization · 2.49.0
+
+- Categories have a visible **+** and permission-aware right-click creation, edit, move and confirmed delete actions. Right-click the empty channel list to create channels or categories.
+- Press a channel name/topic to open its complete safe Markdown document. Topic editors are multiline/resizable and allow 8,000 characters. Authorized `#channel` references work in server messages, topics, descriptions, rules and welcome posts; composing offers channel suggestions.
+- **Server settings → General** can send a customized automatic welcome to an optional public text channel. The member's name opens their profile. Repeated joins and bursts are bounded independently from chat.
+- Joining shows server identity beside a scrollable rulebook. Read to the end, check agreement, then join. Both invitation and public joins validate the accepted current rules on the backend.
+- **Appearance** adds four original interface themes, independently from the sixteen existing colors. **Preferences → Content & motion → Show scrollbars** controls visibility while scrolling remains available. These choices sync with the account.
+- The actual owner can customize their reserved role name, color and icon. The role remains unassignable. The ownership-transfer card is contained and aligned on small screens.
+- Blocked users and bans/mutes have name/`@username` search and bounded pages. Account settings includes an optional **Support Nexus** donation link.
+- Voice & video starts its selected-input meter when opened without a Test microphone button. Preferences removes duplicate Sounds/Test sound and Touch gestures/Always on blocks; fixed sound/gesture behavior and notification connection details remain.
+
+See [community customization](docs/COMMUNITY_CUSTOMIZATION.md) and [validation](docs/VALIDATION.md). This complete update preserves existing configuration and data; restart the backend and reload clients after replacement.
+
+## Communication settings · 2.48.0
+
+- Voice & video detects device changes automatically. Local input/output meters show the selected microphone and Nexus call/speaker-test signal. Opening the device pane requests microphone access when needed; it records and uploads nothing. Test-only capture is stopped when leaving the pane or hiding the page. A stream already owned by a call is never stopped by the settings meter. The output meter measures Nexus audio, not other applications or the operating-system mix.
+- Camera and screen video bitrate targets now include 60, 80 and 100 Mbps, alongside Automatic. These are upper targets per remote viewer; hardware, browser negotiation and available bandwidth still determine actual delivery. Automatic remains the default.
+- Sounds stay enabled at 100% and touch gestures stay enabled. Notifications stay enabled in Nexus; **Allow system notifications** grants the browser/OS permission when required. There are no sound/gesture/notification off switches or volume slider. Do not disturb still pauses alerts. Browser permissions, system Focus and battery restrictions remain authoritative.
+- Preferences provides synced controls for received typing indicators, sharing typing activity, message times, spell checking, default upload spoilers, animation and media/forum layouts. The server also respects a disabled typing-sharing preference.
+- **Your profile → Custom status** edits or clears the same account status as the presence menu. The profile preview updates beside the avatar; changes are saved together with the profile and survive section switches.
+- Server settings includes 47 enforced capabilities and a permission search. **Members** searches display names and permanent usernames with or without `@`; only 20 matches are mounted per page. Pending role assignments survive switching the selected member.
+- **Server overview** shows online / total members, updated in place as members connect or disconnect. Other lists retain their existing labels.
+- Channel cooldown replaces the composer keyboard hint while active, including a compact label on phones. The server supplies the remaining time; the normal hint returns on expiry. The linked creator account and permitted roles bypass only this channel delay. A matching display name grants nothing.
+- Account-wide message burst, per-minute and repeated-text safeguards cover all DMs and servers, including creator accounts. Channel send times persist across restarts and cannot be reset by deleting a message.
+
+Device thresholds are in `public/media-diagnostics.js` and quality targets in `public/media-devices.js`. Account defaults are in `public/preferences.js` and `server/preferences.js`; search page size is in `public/member-settings.js`. Spam thresholds are in `server/message-policy.js` and `server/config.js`. See [permissions](docs/PERMISSIONS.md) for the complete capability registry.
+
 ## Start
 
 Use Node.js 26.x (tested with 26.12.1) or Node.js 24.15+ in the Node 24 release line. Extract the complete ZIP.
@@ -17,13 +130,33 @@ For development, use `npm ci` then `npm run dev` to edit source without release 
 
 Node 26.12.1 is supported. This release also repairs a previous Multer lock-entry mismatch that could prevent a clean `npm ci` installation. If `package-lock.json` was only reformatted or its line endings/key order changed, production startup still accepts the same JSON content. Actual dependency changes, invalid/missing lock files and mixed executable source remain rejected. Repair those by copying the affected application files from the same complete ZIP; include `release.json` when replacing the application. Keep `.env` and persistent storage. Do not remove `release.json` or regenerate its fingerprints. Runtime errors identify the detected version/path, while release errors identify the affected files.
 
+## Editing dialogs and message input
+
+Editing dialogs stay open after outside clicks or sheet gestures. Explicit closing asks you to save, keep editing or discard an unsaved draft. Active saves/uploads cannot be dismissed accidentally, and incoming calls wait for an editing dialog to close. Read-only profile, image, rulebook and search views can still close with an outside click.
+
+On phones and tablets, Enter adds a new line and the Send button sends the message. Desktop keeps Enter to send and Shift + Enter for a new line; IME composition never sends a message. A hidden measurement field sizes the composer without temporarily shrinking the visible editor. The typing indicator stays on the left under the attachment control, while desktop keyboard hints remain visible on the right under the send controls. They appear together. Narrow desktop windows use two fixed footer rows to avoid overlap; phones keep Enter for a new line. The reserved footer height keeps the chat stable when typing starts or ends.
+
+## Previous DM contacts
+
+The empty **New message** search lists only unblocked people with whom you have exchanged a DM message, most recent first. Empty DMs, shared servers and username searches do not add contacts. Text, attachments and GIF messages all count. Lists load in pages; **Show more conversations** keeps older contacts available without listing the whole community. Search at least two characters of a username, with or without `@`, to find other users.
+
+Contact identities and the last interaction time are retained separately when a DM is deleted. The messages and files are still removed for both participants; this feature does not recover them. Account deletion removes its contact records, and either direction of a block hides the person. Existing retained DM messages are imported once during the additive migration. Conversations completely deleted before this version cannot be inferred or restored from shared server membership.
+
+The page size is configurable through `dmContactsPageSize` in `server/config.js`.
+
+## Custom status
+
+Use **Settings → Your profile → Custom status**, or click your avatar/name beside the bottom-left controls and choose **Set a custom status**. Write up to 128 characters and select **Save**. The message appears in server member lists, DMs and beside your profile picture. It is stored with your account and updates on your other devices and for connected members. In View profile and the DM profile sidebar, a compact speech bubble sits beside the avatar with both vertically centred. Short text uses only the space it needs; longer text wraps within the profile on phones, tablets and desktop. Presence (Online, Away, Do not disturb or Invisible) remains separate. Save an empty message or select **Reset** to remove the custom status.
+
+Existing accounts receive an empty custom status through an additive database migration; accounts, messages and uploads are retained. Custom status is plain text, supports emoji, and uses the existing authenticated profile endpoint, request protection and block rules. Changes are limited to ten per minute per account. Server limits are in `server/config.js`; browser fallbacks are in `public/config.js`.
+
 ## Update an existing installation
 
 1. Stop the existing Nexus terminal or VPS service. Back up your `.env`, database, uploads and any personal `setup/` edits.
 2. Extract the ZIP and copy the **contents of its Nexus folder** over your existing installation, replacing the application files. Copy `package.json`, `package-lock.json` and `release.json` together with the complete `public/`, `server/` and `scripts/` folders.
 3. Keep your existing `.env`, `data/` and any externally configured storage. The ZIP does not contain or reset these private files. Retain your personal `setup/` files if you have customized them.
 4. Start that same installation with `start.bat` or `bash start.sh`, or restart its service. The launcher installs missing/mismatched dependencies when needed.
-5. Reload the website once. Settings → Account should show **Nexus 2.43.0**.
+5. Reload the website once. Settings → Account should show **Nexus 2.48.0**.
 
 No separate update command or installer is required. An overlay copy can leave retired files from earlier packages on disk. If present from an older release, you can remove `update.bat`, `update.sh`, `scripts/update.js` and `test/update.test.js` once; the current website does not load or require them. Use the current ZIP as the application-file inventory and preserve your private configuration/storage when removing older application files.
 
@@ -81,8 +214,8 @@ Existing accounts do not gain a verified email or recovery codes automatically. 
 - Independent microphone/camera/screen/presentation-audio senders, speaking indicators, mute/deafen and incoming calls.
 - Per-person listening volume from 0–200%, local mute/reset, plus right-click/long-press menus for members, DMs, servers, channels, categories, messages, forum posts, attachments and editable artwork. Keyboard users can open menus with Shift+F10 and navigate their actions with arrows.
 - Attached microphone/speaker/camera selectors and a screen quality/audio menu, plus Settings → Voice & video, local hardware choices and a speaker test.
-- Camera/screen targets through 4K, 15–60 FPS and encoding ceilings through 40 Mbps; actual capture/network quality can be lower.
-- Responsive layouts, resizable panels, a one-row local profile, stable settings tabs, gestures, themed dropdowns and sixteen dark palettes.
+- Camera/screen targets through 4K, 15–60 FPS and encoding ceilings through 100 Mbps; actual capture/network quality can be lower.
+- Responsive layouts, resizable panels, a one-row local profile, sidebar navigation for account/server/channel settings, gestures, themed dropdowns and sixteen dark palettes.
 
 Microphone/camera permission is requested through normal call and device-selection actions, without separate Allow buttons. Opening Settings alone does not start capture. Temporary device-name discovery releases its tracks; browser/OS consent still controls access and cannot be forced by a website. Per-person volume and local mute are saved for your account on this device and apply to every connection from that user. The selected speaker, deafen, blocks and server restrictions remain authoritative for playback.
 
@@ -102,7 +235,7 @@ Presentation sound uses its own track and remains audible when the presenter mut
 
 ## Voice state synchronization
 
-Live room updates are retained if an older workspace request completes later. The join acknowledgement supplies the current authorized participant list before initial peer offers, and completed workspace refreshes reconcile existing audio immediately. Empty rooms, mute/deafen, blocks and stage restrictions remain authoritative; account-specific volume/input choices are not reset. After updating the server, every participant should leave the call, reload Nexus to 2.43.0 and join again so old running clients do not retain the previous synchronization code. See [voice deployment and verification](docs/VOICE_DEPLOYMENT.md).
+Live room updates are retained if an older workspace request completes later. The join acknowledgement supplies the current authorized participant list before initial peer offers, and completed workspace refreshes reconcile existing audio immediately. Empty rooms, mute/deafen, blocks and stage restrictions remain authoritative; account-specific volume/input choices are not reset. After updating the server, every participant should leave the call, reload Nexus to 2.48.0 and join again so old running clients do not retain the previous synchronization code. See [voice deployment and verification](docs/VOICE_DEPLOYMENT.md).
 
 ## Skypixel Framework recovery
 
@@ -125,8 +258,16 @@ See [community setup](docs/COMMUNITY_SETUP.md) and [creator identity](docs/CREAT
 | `release.json` | Fingerprints for a consistent release |
 | `licenses/`, `LICENSE.txt` | Required license material |
 
-Private `.env`, `data/`, backups, installed dependencies, native app projects and historical databases are excluded from the ZIP. The database upgrades additively to schema 13; existing account IDs, password hashes, servers and messages are retained.
+Private `.env`, `data/`, backups, installed dependencies, native app projects and historical databases are excluded from the ZIP. The database upgrades additively to schema 15; existing account IDs, password hashes, servers and messages are retained.
 
 Use `npm run check` and `npm test`. See [changes](docs/CHANGES.md), [coverage](docs/FEATURE_STATUS.md), [validation](docs/VALIDATION.md), [permissions](docs/PERMISSIONS.md), [context menus](docs/CONTEXT_MENUS.md), [GIF search](docs/GIF_SEARCH.md), [security](docs/SECURITY.md) and [VPS deployment](deploy/README.md).
 
 The original proprietary `LICENSE.txt` and required library/icon/font notices remain intact. Browser-delivered source and viewable images cannot be made uncopyable through DevTools restrictions; secrets and database access stay on the backend.
+
+## Settings navigation
+
+Account and server settings use a persistent left sidebar. On phone-sized screens, the section button opens the same navigation as a drawer; selecting a section returns to the full-width form. Escape closes the drawer first. Up/Down, Home and End move through sections; Enter or Space opens the focused section.
+
+Channel settings group General, Permissions and Messages (or Voice & video) in the same layout. All channel fields stay in one form across these sections. Required-field validation reveals the relevant section before focusing a missing value. Existing save/discard confirmations and account/server drafts remain in place.
+
+The sidebar and content scroll independently. Dialog margins respect browser-provided safe areas around screen cutouts and home indicators. Geometry is configured with the settings variables at the top of `public/styles.css`; its phone breakpoint matches `CONFIG.mobileBreakpoint` in `public/config.js`.

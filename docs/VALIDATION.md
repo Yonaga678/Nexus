@@ -1,3 +1,261 @@
+# Nexus 2.54.3 — background-call card visibility
+
+## Verified for this update
+
+- `npm run check`: **86 server/test scripts and 63 browser modules** verified.
+- `npm test`: **547 passed, 0 failed** on Node 24.22.1. The existing call-navigation regression again checks suppression in the exact active server/DM voice view, visibility in home/text views and cleanup without a call/account. All existing media, installation/window, permissions, directory-artwork, account/recovery and migration regressions pass.
+- **1,891 live Chromium checks** cover all four saved themes at 1440x1000, 1280x900, 1024x768, 768x1024, 390x844, 360x640, 320x568, 844x390, 568x320 and 390x360. Real solo server-room and DM voice sessions use local virtual microphones. The card has no displayed box or reserved phone footer in the active call view; it appears in text/discovery, has one floating action and keeps the correct DM/server label. Return hides the card again without leaving the call. The same DM's text view correctly shows the background call; ending either call removes the card. Viewport fit, saved appearance and document overflow pass. Each viewport uses fresh disposable accounts while retaining the production six-invites-per-minute limit. Desktop/phone active-versus-away screenshots were inspected. No page errors were observed.
+
+## Packaging and retained behavior
+
+Only the call-card visibility guard, its existing regression expectations, version metadata and release documentation change. All backend, CSS, image, installation, floating-window and production-audio bytes are identical to 2.54.2. This patch makes no sound selection or media-routing change. Schema 18, pinned dependencies, supported Node 24.15+/26.x ranges and all eight original setup assets are retained.
+
+Complete ZIP bytes/CRC, release fingerprints, browser imports and documentation links are verified. Fresh extracted production startup and a manual 2.54.2 → 2.54.3 overlay preserve `.env`, account/password hash/login, custom status, preferences, positioned welcome artwork, server settings, messages, reactions and original uploads. Foreign keys remain clean.
+
+These are Chromium viewport/touch simulations and local solo-call checks, not certification on physical devices, Safari or Internet/TURN transport. Apply the complete archive, preserve `.env` and `data/`, restart Nexus and reload clients. The archive contains no user data/environment, installed dependencies, QA files, audition assets or native-app trials.
+
+---
+
+# Nexus 2.54.2 — visible directory avatars and balanced controls
+
+## Verified for this update
+
+- `npm run check`: **86 server/test scripts and 63 browser modules** verified.
+- `npm test`: **547 passed, 0 failed** on Node 24.22.1. Seven new real-API security regressions cover current-avatar/crop delivery to the block owner and authorized moderation readers; denial of banners, unassigned images, attachments, metadata/download/compat actions, anonymous/other accounts and stale images; exact-server restrictions; expiry/unban; and immediate role/membership revocation. Existing ordinary blocked-image, people-search, message/media, permissions, account/recovery, PWA/call, welcome and migration tests remain included. Existing call-navigation expectations reflect the persistent green card.
+- **1,355 live Chromium checks** exercise all four saved themes at 1440x1000, 1280x900, 1024x768, 768x1024, 390x844, 360x640, 320x568, 844x390, 568x320 and 390x360. Actual blocked and restricted-member images load with their crop; every directory avatar remains a 40 px square. Account omits the app block; one install entry remains in navigation and native refusal opens usable guidance. Owner/ordinary role actions align, including a long unbroken name. Discovery footers align below unequal content, server artwork has no pale outline, and the icon edit control stays inside its image. Connected real microphone calls retain exactly one floating entry in the green card and none in the voice row; the card fits the active voice view, returns from discovery and disappears on hangup. The native voice-only document window opens/closes without disconnecting the call. Dialog bounds and page overflow pass. Desktop/phone screenshots were inspected; no application page errors were observed.
+- **9 additional actual camera/dock/native-window checks** verify that the active room suppresses the duplicate small camera preview, a native floating view borrows the current camera track without audio or another capture, the small preview resumes when navigating away, returning preserves the track without recapture, and hangup removes the card. These are real local virtual-device streams, not Internet/TURN throughput certification.
+- **100 focused voice-control containment checks** cover all four themes and ten viewports, including short landscape sizes. Every voice action remains inside the viewport and main panel; the persistent phone call card does not cover the voice controls.
+- Separate acoustic auditions contain six **48 kHz / 16-bit mono WAV** previews derived from CC0 VCSL recordings: Piano, Marimba and Kalimba message/incoming-call pairs. Finite phrases, zero endpoints, conservative peak/RMS levels and embedded assets stay under the inline size limit. **210 browser playback/layout checks** verify all six clips decoding/playing, live volume, Stop, no overlapping selections, natural completion and 736/390/320 px layouts in light/dark appearances. The samples are not installed in production pending the user's selection; technical playback checks do not establish a listener's taste.
+
+## Packaging and retained data
+
+Complete ZIP bytes/CRC, release fingerprints, browser imports and documentation links are verified. Fresh extracted production startup and a manual 2.54.1 → 2.54.2 overlay preserve `.env`, account/password hash/login, custom status, preferences, positioned welcome artwork, server settings, messages, reactions and original uploads. Schema 18 and foreign keys remain clean. Dependency pins, supported Node 24.15+/26.x ranges, all eight original community setup assets and production sound source remain intact.
+
+Verification uses Chromium viewport/touch simulation and local virtual devices, not physical-device or Safari certification. Browser installation and picture-in-picture permissions remain authoritative. Apply the complete archive, preserve `.env` and `data/`, restart Nexus and reload clients. The archive excludes user environment/data, installed dependencies, QA material, audition assets and native-app trials.
+
+---
+
+# Nexus 2.54.1 — symmetric picture frames and clear presence
+
+## Verified for this update
+
+- `npm run check`: **85 server/test scripts and 63 browser modules** verified.
+- Existing interface, render-stability and community-interface suites: **94 passed, 0 failed**. The full existing suite also passes: **540 passed, 0 failed** on Node 24.22.1. No implementation-mirroring tests were added for this presentation patch.
+- **611 live Chromium checks** exercise actual member rows, the presence menu, large profiles, discovery cards and normal/Welcome messages against a disposable backend. All four saved themes are verified at 1440x1000, 1280x900, 1024x768, 768x1024, 390x844, 360x640, 320x568, 844x390, 568x320 and 390x360. Normal and Welcome artwork share their size/corner shape and text column; the profile ring shares its picture geometry; the menu indicators are square and their complete stroke fits inside the SVG. Discovery keeps its full 64 px image inside an external frame. Profile bounds and page overflow pass. No application page errors were observed.
+- The actual exported avatar/server/symbol components and production CSS are painted in **all 64 theme/palette combinations**, plus all four themes at **DPR 2 and 3** using the Forest palette. **3,960 painted-pixel checks across 72 captures** verify equal left/right/top/bottom bands: 2 px opaque separator, 3 px status (4 px for a large profile), 1 px outer keyline; complete 3 px menu strokes with inner viewport clearance; and full server image coverage with an external 4 px backing plus 1 px edge. Synthetic solid-color picture fixtures deliberately match their status color. Rounded-square silhouette comparisons allow only native edge antialiasing variation. Desktop member/profile/discovery and narrow-phone menu screenshots were inspected.
+
+## Packaging and retained data
+
+Release fingerprints, ZIP bytes/CRC, browser imports and documentation links are verified. Fresh extracted production startup and a manual 2.54.0 → 2.54.1 overlay preserve `.env`, account/password hash/login, custom status, preferences, positioned welcome artwork, server settings, messages, reactions and original uploads. Schema 18 and foreign-key checks remain clean. Backend files, installation/floating-call modules, production audio, dependency pins, Node 24.15+/26.x ranges and all eight original community setup assets are retained.
+
+Only the stylesheet, presence-menu SVG, version metadata and release documentation change. Verification uses Chromium viewport/touch simulation and DPR 1/2/3 raster checks; it is not physical-device or Safari certification. Apply the complete archive, preserve `.env` and `data/`, restart Nexus and reload clients. The archive contains no user environment/data, installed dependencies, QA files, native-app trials or sound auditions.
+
+---
+
+# Nexus 2.54.0 — installable website and native floating calls
+
+## Verified for this update
+
+- `npm run check`: **85 server/test scripts and 63 browser modules** verified.
+- `npm test`: **540 passed, 0 failed** on Node 24.22.1. New regressions cover independent worker registration, one-use native prompts, dismissal/error recovery, newer opportunities during a pending prompt, installed/standalone detection, insecure-origin and platform guidance, listener disposal, secure/top-level PiP capabilities, live media-session controls, room/block/track gates, duplicate pending opens, account/call changes during an open, late automatic responses, native refusals and teardown. Existing voice, permissions, accounts/recovery, uploads, welcome artwork, migrations, notifications and message tests remain included.
+- **710 live Chromium installation/window checks** cover all four themes at 1440x1000, 1280x900, 1024x768, 768x1024, 390x844, 360x640, 320x568, 844x390, 568x320 and 390x360. Focused passes complete the matrix, including the final compact navigation correction. The actual browser reports zero installability errors and parses the standalone app identity plus 192/512 px icons. Browser prompt/installed-event fixtures exercise explicit installation and promotion cleanup. The root worker becomes active without depending on notification enrollment.
+- Actual **Document Picture-in-Picture windows** show live camera/generated-screen MediaStreams, prefer the current screen, switch sources, retain muted video-only previews, share the current palette/theme and keep 44 px controls inside the separate 420x360 viewport. Real application mute/deafen states, preserved receive-audio routes, no extra microphone capture, Return, native close and actual call hangup are checked. The shared loaded stylesheet, own viewport and cached binary Inter font avoid an unstyled/serif first window or a separate font-loading stall. Desktop and narrow/landscape screenshots are inspected. No application page errors were observed.
+- **16 extra live checks** use actual local microphone/camera capture with virtual devices in real server rooms. They verify voice-only content, borrowed camera-track identity without audio, resizing to 280x220/360x260/420x360, live appearance changes, native video PiP with document PiP disabled, video ending without disconnecting voice, media-session hangup and ordinary calls when neither window capability is available.
+
+## Browser and network boundary
+
+The runtime's WebRTC peers could negotiate offers/answers but could not gather ICE candidates. Remote preview fixtures therefore supply real local camera and generated display tracks to the existing call model; this matrix is not an end-to-end Internet/TURN throughput test. Separate real solo calls verify capture and the native window/video APIs. The headless browser keeps tested pages visible, so real tab-switch automatic entry was not observed. Browser-action registration, automatic-open lifetime/race logic and manual native entry are verified; automatic behavior still requires a qualifying browser/capture session and the user's browser permission. No Safari or physical-device certification is claimed.
+
+## Packaging and retained data
+
+Release fingerprints, complete ZIP bytes/CRC, browser imports and documentation links are verified. Fresh extracted production startup and a manual 2.53.0 → 2.54.0 overlay preserve `.env`, schema-18 records, account/password hash/login, custom status, preferences, positioned custom welcome artwork, messages, reactions and original uploads. Foreign keys remain clean. Dependency pins, Node 24.15+/26.x engine ranges, all eight original community setup assets and production sound source remain included.
+
+Apply the complete archive, preserve `.env` and persistent storage, restart Nexus and reload clients. Public installation and device capture need HTTPS. The archive contains no user environment/data, dependencies, QA files, native-app trials or sound-audition page.
+
+---
+
+# Nexus 2.53.0 — custom welcome artwork and separate presence frames
+
+## Verified for this update
+
+- `npm run check`: **84 server/test scripts and 61 browser modules** verified.
+- `npm test`: **526 passed, 0 failed** on Node 24.22.1. New regressions cover manager-only local image/crop assignment, foreign-server/purpose/external/markup rejection, authenticated file visibility, custom event snapshots, settings/event retention during orphan cleanup, malformed legacy event metadata, every actual rejoin beyond the old 20-event bucket, the retained 30-join account limit, safe account-deletion cleanup, additive schema-17 → 18 migration/reopen, current server artwork in legacy events and managed-poster error fallbacks. Existing account/recovery, permissions, notifications, voice, uploads, messages and interface regressions remain included.
+- **1,110 live Chromium checks** exercise all four themes at 1440x1000, 1280x900, 1024x768, 768x1024, 390x844, 360x640, 320x568, 844x390, 568x320 and 390x360 against disposable real backends. Actual file chooser uploads include PNG and animated GIF. The shared crop editor, Adjust icon, draft retention across sections, protected backdrop dismissal, normal form save, cancel recovery and reload are verified. New custom welcomes show the saved image/crop, while Server icon uses current artwork for both legacy and real rejoin events. Duplicate join requests add no welcome. Sidebar/server-card/overview PFP dimensions and full cover sizing remain consistent across the themes; user-bar outlines stay outside full artwork with a constant gap.
+- **80 additional live browser checks** cover 104/90 px profile artwork and constant-width separated presence outlines, dialog bounds, controlled upload failures and restored controls at desktop, phone, narrow-phone and short-landscape sizes across all four themes. Desktop/phone/profile/settings screenshots are inspected. No application page errors were observed in the full matrix.
+- Separate in-conversation sound auditions use real Kenney Interface Sounds CC0 clips. **38 audio/layout checks** verify all 30 distinct embedded MP3 buffers decoding and playing through a running AudioContext, finite incoming-call previews, Stop/action-change behavior and 736/390/320 px layouts in light/dark appearances. These samples are not installed in the production archive pending selection.
+
+## Packaging and limits
+
+The complete release manifest, ZIP CRC/bytes, browser imports and documentation links are verified. Fresh production startup and a manual 2.52.2 → 2.53.0 overlay preserve `.env`, account/password hash/login, custom status, preferences, server settings, messages, reactions and original uploads. Schema 18 adds only the welcome-icon crop column; foreign-key checks remain clean. Dependency pins, supported Node 24.15+/26.x engine ranges, all eight original community setup assets, restored rule-dialog proportions and production sound source are retained.
+
+Verification uses backend tests and Chromium viewport/touch simulation, not certification on every physical device or Safari. Browser/OS permissions remain authoritative. The archive contains no user database/environment, installed dependencies, QA files, application trial or audition page. Apply the complete archive, preserve `.env` and persistent storage, restart Nexus and reload clients.
+
+---
+
+# Nexus 2.52.2 — consistent welcome icon picker
+
+## Verified for this update
+
+- `npm run check`: **83 server/test scripts and 61 browser modules** verified.
+- Existing community-interface, community-feature/backend and composer/dialog regressions: **40 passed, 0 failed**. Managed welcome-icon choices include Music/Crown; unsupported values, unauthorized changes and event-snapshot preservation remain covered. The existing client/server choice-parity check includes all 24 values.
+- **740 live Chromium icon-picker checks** cover all four themes at 1440x1000, 1280x900, 1024x768, 768x1024, 390x844, 360x640, 320x568, 844x390, 568x320 and 390x360. The dropdown is absent; one icon is selected; every choice retains a 44 px target; the grid wraps inside the settings page. Keyboard Space, actual touch selection, focus preservation, section navigation with an unsaved choice, protected backdrop dismissal, normal Save changes and persistence after reload are verified against a real disposable backend. The server tile loads actual server artwork through the existing image/motion lifecycle. No application page errors were observed.
+- **4 additional live artwork checks** change the server picture's crop from the normal image-positioning dialog on desktop and phone. The welcome tile updates in place, and its crop plus Server icon selection save together.
+- Desktop and narrow-phone grid screenshots are inspected. The same icon-picker/icon-choice styles and choose-icon handler as role/channel settings are reused. Production sounds, database schema 17, dependencies, Node engine ranges and original community setup files are retained. The backend allowlist is extended only to bundled glyphs.
+
+## Packaging
+
+The complete release manifest, ZIP CRC/bytes, browser imports and documentation links are verified. No user data/environment, installed dependencies, QA files or application trials are packaged. Apply the complete archive, preserve `.env` and persistent storage, restart the backend and reload clients. Verification uses Chromium viewport/touch simulation rather than certification on every physical device.
+
+---
+
+# Nexus 2.52.1 — restore familiar dialog proportions
+
+## Verified for this update
+
+- `npm run check`: 83 server/test scripts and 61 browser modules verified.
+- The existing community-interface and composer/dialog regression suites pass: **23 passed, 0 failed**. The underlying full 518-test suite was verified for 2.52.0; this patch changes rule-dialog presentation and version/documentation metadata only.
+- The real-backend Chromium matrix exercises all four themes at 1440x1000, 1280x900, 1024x768, 768x1024, 390x844, 360x640, 320x568, 844x390, 568x320 and 390x360. Long/empty rulebooks, full text and section navigation, written-rule end/checkbox gating, actual joining/profile links, icon saves, avatar coverage and native reply/drawer gestures are checked. Empty joins now retain the same restored 780 px maximum height as full rulebooks, bounded by the actual viewport. Desktop and phone screenshots are inspected.
+- Backend files, production sounds, database migration logic and original community setup assets are byte-identical to 2.52.0. Dependency pins and supported Node engine ranges are retained. The archive and release fingerprints are regenerated and verified; no user data, environment, installed dependencies, QA material or application trials are packaged.
+
+Apply the complete archive, retain `.env` and persistent storage, restart Nexus and reload clients. This is automated backend/Chromium viewport and touch verification, not physical-device certification. No new sound profile has been applied.
+
+---
+
+# Nexus 2.52.0 — roomy rulebooks, welcome mentions and artwork
+
+## Verified for this update
+
+- `npm run check`: **83 server/test scripts and 61 browser modules** verified.
+- `npm test`: **518 passed, 0 failed** on Node 24.22.1. Added regressions exercise real automatic-welcome unread/push mentions versus ordinary self-authored messages, DND suppression, managed icon validation/persistence and event snapshots, schema-16 preservation through the additive schema-17 upgrade/reopen, safe server-image fallbacks, empty/long rulebook controls, short-height acceptance, scoped section scrolling, and reply swipes over inline mentions/author controls.
+- **964 live Chromium reader/artwork/gesture checks** across Nexus, Orbit, Dusk and Mono at 1440x1000, 1280x900, 1024x768, 768x1024, 390x844, 360x640, 320x568, 844x390, 568x320 and 390x360. Complete long rules, section navigation, join end/checkbox gating, compact empty previews, actual joining/profile links, live welcome-icon saves, full artwork geometry and native touch reply/drawer gestures were exercised against disposable real backends.
+- A separate **680 live dialog checks** cover account Profile, Voice & video, Preferences, Appearance, Blocked users and Account; server General, Permissions, Channels, Categories, Roles, Members, Moderation and Activity; channel settings, custom status, message search, server creation/join and new-message dialogs across the same ten sizes. Dialog bounds, readable panel dimensions and horizontal overflow were checked. Screenshots were inspected, including narrow join actions and desktop text alignment. Phone/desktop readers were checked again after final spacing adjustments.
+- The native gesture regression accepts a new intentional pointerdown immediately after a completed swipe/hold instead of ignoring another tap inside the same message. Inline mention/author controls retain tap/hold behavior and also participate in deliberate reply swipes. Success feedback cannot cover dialog controls; error text allows underlying taps while its explicit actions remain usable.
+- Written rulebooks retain scroll-to-end and explicit acknowledgment. Empty rulebooks have no artificial checkbox. The backend still rejects stale accepted fingerprints, banned joins and unauthorized updates. All existing account/recovery, access, reaction, message, upload, voice, notification and moderation tests remain in the suite.
+
+## Packaging and scope
+
+The complete archive retains dependency pins, the supported Node 24.15+/26.x ranges, original community setup assets and byte-identical production sound source. Schema 17 adds only the welcome-icon column; the schema-16 fixture preserves exact existing server settings and artwork positioning through repeated opens. Release hashes, ZIP CRC, packaged bytes, browser imports and documentation links are checked. Fresh production startup and a manual 2.51 → 2.52 overlay verify readiness/version, preserved `.env`, account/password hash, custom status, preferences, message, reaction, original upload and foreign keys.
+
+These are automated backend and Chromium viewport/native-touch simulations, not certification on every physical device. WebKit was downloaded but could not launch because its required shared libraries are unavailable in this environment; Safari was not counted as verified. Browser/OS capture, audio output and notification permissions remain authoritative. Replacement audio is auditioned separately pending user choice and is not silently applied to production. The archive contains no user database/environment, installed dependencies, QA files, application trial or audition page. Apply the full archive, preserve `.env` and persistent storage, restart Nexus and reload clients.
+
+---
+
+# Nexus 2.51.0 — message rhythm, compact topics and reaction people
+
+## Verified for this update
+
+- `npm run check`: **83 server/test scripts and 61 browser modules** verified.
+- `npm test`: **508 passed, 0 failed** on Node 24.22.1. New regressions cover authenticated/current message and private-channel access, DM isolation, bounded deterministic reaction pages, both block directions, independent read/write permission, retained toggle behavior, malformed inputs, deleted messages, stale account/emoji/dialog replies, page correction after removals, refresh coalescing/error pause and the retargeted touch-release click. Existing voice, account/recovery, notification, upload, migration, settings, composer and community tests remain included.
+- **717 live Chromium checks** against disposable real backends at 1440x900, 1280x900, 1024x768, 768x1024, 390x844, 320x568 and 844x390. Every size exercised Nexus, Orbit, Dusk and Mono. Short topics stay below 230 px in the fixture; their title is 18 px. Long Markdown topics retain complete text and scroll internally, without an outer dialog scrollbar.
+- The 2.50 fixture measured two normal text lines at 52.78 px and two channel-reference lines at 56.78 px. The updated renderer keeps the line heights within one pixel across the matrix. Reaction buttons have equal height and align with the message text; long drafts preserve the same composer and latest-message position.
+- Each viewport's backend had 35 reacted-person fixtures. Right-click did not change the reaction. The reader mounted 30 identities, paged to the final five, switched emoji, opened the actual profile, updated while open and remained available to a member denied Add reactions. Previous/Next disabled states and dialog bounds were verified.
+- Native touch events reproduced the release-click retargeting bug: opening the reader under a held finger could immediately open a profile. The regression now consumes that compatibility click and allows the next deliberate tap. Touch holds pass in the matrix. Failed identity requests pause automatic refresh until explicit retry, avoiding repeated calls after a rate/network error.
+- Desktop/phone Dusk transcript, topic and people-dialog screenshots were inspected. No application page errors were observed. Original production sound source is byte-identical to 2.50; new sound designs are being auditioned separately.
+
+## Packaging and scope
+
+The complete ZIP retains dependency pins, the supported Node 24.15+/26.x ranges and original community setup files. Release fingerprints, ZIP CRC, packaged bytes, browser imports and documentation links are checked. Fresh production startup and a manual 2.50 → 2.51 overlay verify readiness/current version, preserved `.env`, account/password hash, custom status, preferences, message, reaction and original upload. Schema 16 is unchanged.
+
+These are backend and Chromium viewport/touch simulations, not certification on every physical device. Browser/OS capture, audio output and notification permissions remain authoritative. The archive contains no QA files, user database/environment, installed dependencies, application trial or audition page. Apply the complete 2.51.0 archive, preserve `.env` and persistent storage, restart the backend and reload clients.
+
+---
+
+# Nexus 2.50.0 — overview clarity, shared status bubbles and distinct themes
+
+## Verified for this update
+
+- `npm run check`: **80 server/test scripts and 60 browser modules** verified.
+- `npm test`: **494 passed, 0 failed** on Node 24.22.1. The overview regression covers authoritative ratio counts, the compact Members label, verified badge presence/absence and invisible-user fallback. Profile tests cover shared escaped status rendering and protection of an unsaved preview during live presence changes. Existing authentication, permissions, migrations, voice/audio, mobile composer, uploads, notifications and community regressions remain included.
+- **1,218 live Chromium checks** against a disposable real backend at 1440x900, 1280x900, 1024x768, 768x1024, 390x844, 320x568 and 844x390, exercising all four themes. The matrix verifies no panel/dialog horizontal overflow, distinct Mono rail geometry, palette/theme independence, unchanged composer nodes, real left-sidebar drag widths, overview badge/ratio updates, centered content-sized preview/profile bubbles, long/reset status behavior, unsaved draft preservation, saved preferences, topic/rule readers, current-rule joining and welcome profile links, searches/pagination and owner-role editing.
+- **366 additional focused Chromium checks** at 320x568 and 1440x900 cover the final implementation. A long multiline draft preserves the composer and latest-message position in every theme. Real fake-device voice joins/leaves show contained Dusk/Mono controls. Mono's four-column member view and right-sidebar drag are verified. Automatic microphone meters and temporary join-failure recovery remain working. A second authenticated browser changes the overview count without replacing its node and updates the accessible explanation.
+- Desktop, phone and short-landscape screenshots of chat, overview, appearance, profile settings, rules and voice were inspected. Nexus and Orbit retain their original theme geometry; Dusk's cards and Mono's rail use the same conversation/media elements. No application page errors were observed. All users, audio and files are disposable test fixtures.
+
+## Packaging and limits
+
+The complete ZIP retains the original community setup assets, dependency pins and Node 24.15+/26.x engine ranges. Release fingerprints, ZIP CRC, packaged bytes, reachable browser imports and documentation links are checked. Fresh production startup and a manual 2.49 → 2.50 overlay verify readiness/current version while retaining the fixture `.env`, account/password hash, custom status, portable preferences, message and original upload. Schema 16 is unchanged.
+
+These are backend and Chromium viewport/touch/user-agent simulations, not physical-device certification. Browser/OS capture and notification permissions remain authoritative. The interface still uses local styles and existing assets; no remote theme code, new backdrop filter or runtime dependency is added.
+
+Apply the complete 2.50.0 archive, preserve `.env` and persistent storage, restart the backend and reload clients. The previous community features remain included.
+
+---
+
+# Nexus 2.49.0 — community customization and interface themes
+
+## Verified for this update
+
+- `npm run check`: syntax verified for **80 server/test scripts and 60 browser modules**.
+- `npm test`: **493 passed, 0 failed** on Node 24.22.1. New cases cover authenticated/private join previews, current-rule acceptance for public/invite joins, stale-rule rejection, bans, transactional and bounded welcome posts, rejoin suppression, system-message forgery/edit/delete protection, target-channel validation, long topics, reserved owner-role authority, persisted appearance choices, paged moderation search, safe/authorized Markdown channel links, large blocked lists and reader consent state. Existing voice, authentication, recovery, uploads, composer, notification and permission regressions remain included.
+- A schema-15 fixture retains exact account/password/status, server/rules, message and preference records through schema 16 and reopen. New servers default to welcome automation disabled. Existing schema 1/5/6/7/10/11/13/14 migration cases continue to pass with the current schema checkpoint.
+- **674 live Chromium checks** against a disposable real backend: 1280x900, 1024x768, 768x1024, 390x844, 320x568 and 844x390. Each viewport exercised all four themes, color/theme independence, topic/rules readers, channel-reference navigation, category/empty-list menus, category plus preselection, blocked/moderation search and pagination, owner display save, contained ownership transfer, hidden scrollbars and real invitation joining with a clickable welcome profile. A fresh phone session restored the saved theme, color and scrollbar visibility.
+- **116 additional focused checks** at 320x568, with an Android/mobile user agent and touch. These also verify a selected-input meter produces a real fake-device audio signal without a Test microphone button, and a simulated 503 join failure preserves consent, creates no membership and re-enables the action for successful retry. The narrow Join server action remains on one line inside the dialog.
+- Desktop, phone and short-landscape topic/rules/join/member screenshots were inspected. Long documents scroll inside their own reader, without an outer dialog scrollbar. No application page errors were observed in the matrix. Test users, messages, restrictions and audio are disposable local fixtures.
+
+## Packaging and scope
+
+The complete ZIP retains original setup-community files, dependency pins and the Node 24.15+/26.x engine ranges. Release fingerprints, ZIP CRC, packaged source, browser imports and relative documentation links are checked. A fresh production launch and a manual overlay from 2.48.0 verify readiness/current build and preserve the fixture environment, stored account/password, message and upload bytes. Native application trials, user configuration/storage, installed dependencies and QA files are excluded from the archive.
+
+These are automated backend and Chromium viewport/touch/user-agent checks, not certification on every physical device or independent security certification. Browser/OS notification and capture permissions remain authoritative. Reading acknowledgment records an account's consent to the current rulebook, not proof of comprehension. No remote stylesheet is imported; the interface themes are original local Nexus styles.
+
+Apply the complete 2.49.0 archive, preserve `.env` and persistent storage, restart the backend and reload clients. See [community customization](COMMUNITY_CUSTOMIZATION.md) for settings and boundaries. The full previous communication/device functionality remains included.
+
+---
+
+# Nexus 2.48.0 — communication and community settings
+
+## Verified for this update
+
+- `npm run check`: syntax verified for 77 server/test scripts and 55 browser modules.
+- `npm test`: **464 passed, 0 failed**. New tests cover real API permission denial/grants, role-assignment escalation protection, creator-ID binding for channel-delay bypass, channel cooldown persistence after message deletion/restart, account burst/minute/repeat limits across conversations, fixed preference normalization, status save/reset, bounded member search, video bitrate targets, clock-skew-safe client countdowns and microphone capture cleanup/races. Existing voice, navigation, upload, mobile composer, notification, authentication and data-preservation regressions remain covered.
+- **177 live Chromium checks** against an isolated real backend, at 1280x900, 1024x768, 768x1024, 390x844, 320x568 and 844x390. Account/server navigation, no horizontal overflow, actual selected-input signal, speaker-test signal, automatic device refresh without a Refresh action, release of test tracks, profile-status draft persistence/save and real member-role assignment were exercised.
+- The live server included **1,005 member fixtures plus its owner**. The member directory mounted only 20 search results per page; `@username` filtering found the expected member. Unsaved role edits survived selecting another member and returning.
+- A touch/mobile-user-agent session verified Enter inserts a new line, a visible compact cooldown disables sending, the same composer node remains mounted and the normal hint returns on expiry. A second authenticated browser session changed the online count from one to two and back without replacing the overview counter.
+- Screenshots of account, preferences, device and member settings plus the mobile cooldown were inspected. All media uses disposable fake microphone/camera devices and a local synthesized test signal; no user audio, real account or production server was used.
+
+## Scope and deployment
+
+These are browser viewport/touch/user-agent simulations and backend checks, not certification on physical iPhones, Android phones or every browser/driver. Manual notification permission and actual output-device selection remain controlled by the browser/OS. Video bitrate values are upper targets, not guaranteed throughput. Test-only capture never records or uploads sound. The meter never stops tracks borrowed from a live call or reroutes remote playback.
+
+The additive `message_cooldowns` table preserves existing accounts, servers, messages and uploads. Apply the complete 2.48.0 archive, preserve `.env` and persistent storage, restart the backend and reload existing clients. The packaged release manifest is regenerated for all delivered files and verified before delivery. No dependency upgrade or native-app build is included.
+
+---
+
+# Nexus 2.47.0 — settings sidebar navigation
+
+Account, server and channel settings share a vertical navigation component. The account/server sidebar remains mounted while sections update. At widths up to 760 px it becomes a drawer, leaving the full dialog width for the form. Channel sections retain one form and preserve every existing field and permission value.
+
+## Verified for this update
+
+- 443 automated Node checks, including four new checks for account/sidebar accessibility, permission-filtered server navigation, channel field preservation and escaped voice/channel names.
+- 296 live Chromium checks against an isolated real Nexus backend at 1280x800, 1024x768, 768x1024, 390x844, 320x568 and 844x390. All account and owner-server sections were opened; outer dialog identity, no horizontal overflow, draft retention and save/discard confirmations were verified. Profile and channel edits saved successfully to the disposable database.
+- 24 additional live checks at a short 390x400 viewport, with simulated portrait/landscape safe-area insets: keyboard activation, drawer focus trapping, orientation changes, per-section scroll restoration, server draft saving and validation of required channel fields in inactive sections. General, permission and message settings saved together.
+- Upload progress is inserted in the settings content pane and does not move the header/sidebar. Success notices sit below open menus, preventing them from intercepting navigation controls; error notices retain their existing priority.
+- Final screenshots were inspected for desktop, tablet, phone and landscape layouts. These are browser viewport/touch simulations, not physical-device certification.
+
+Existing server-card banner alignment, latest-message-only DM previews, backend permissions, file limits, account recovery, voice and notification logic are retained. No database migration or dependency upgrade is required.
+
+---
+
+# Nexus 2.46.3 — DM conversation previews
+
+The conversation list shows the display name and latest-message preview without an extra custom-status line. Custom statuses remain available in profiles, member lists and the existing presence controls.
+
+Verified with the actual browser renderer at 390 and 1280 px: text, photos, PDF documents, spoiler attachments, GIFs and conversations without messages. Applying the real live-presence update handler changes the profile status while leaving every conversation preview untouched and adding no status nodes to the DM list. The existing custom-status rendering test now checks this distinction explicitly.
+
+The 2.46.2 server-banner alignment correction is preserved. No database or dependency changes are included.
+
+---
+
+# Nexus 2.46.2 — server-card banner alignment
+
+The shared server-card layout now anchors its content to the top of stretched grid rows. Both uploaded banners and the default gradient retain the same 110 px height. Badges, descriptions and missing icons no longer vertically center a shorter card and push its banner downward.
+
+Verified in Chromium with the actual serverCard renderer and stylesheet at viewport widths 360, 390, 768, 782 and 1280 px. Four variants cover an uploaded banner, default banner, missing icon, badges and long descriptions. Before the correction, shorter cards in multi-column rows placed their banners 21 px below the card edge. Afterward, every banner starts immediately inside the 1 px border; avatar offsets and banner heights match across cards. Phone and desktop screenshots were inspected.
+
+The existing startup/release-integrity and public-asset cache checks are run for this package. This update changes the web card layout and release metadata; it does not alter authentication, messaging, calls, dependencies or database structures.
+
+---
+
 # Nexus 2.43 validation
 
 ## Automated checks

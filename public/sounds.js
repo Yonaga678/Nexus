@@ -1,6 +1,6 @@
 // Original Nexus sound cues, synthesized locally. No downloaded recordings.
 export const SOUND_CONFIG = Object.freeze({
-  defaultVolume: 45,
+  defaultVolume: 100,
   maxVolume: 100,
   peakGain: 0.085,
   attackSeconds: 0.035,

@@ -3,7 +3,7 @@ export const MEDIA_CONFIG = Object.freeze({
   storagePrefix: 'nexus.media.', deviceIdMaxLength: 512, audioBitrate: 128000, screenAudioBitrate: 192000,
   resolutions: Object.freeze({ '480': [854, 480], '720': [1280, 720], '1080': [1920, 1080], '1440': [2560, 1440], '2160': [3840, 2160] }),
   frameRates: Object.freeze([15, 24, 30, 60]),
-  bitrates: Object.freeze([0, 4, 8, 12, 20, 40]),
+  bitrates: Object.freeze([0, 2, 4, 8, 12, 20, 40, 60, 80, 100]),
 });
 export const MEDIA_DEFAULTS = Object.freeze({
   microphoneId: '', speakerId: '', cameraId: '',

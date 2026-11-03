@@ -105,7 +105,7 @@ test('a delayed real attachment upload cannot steal focus or reopen the keyboard
   assert.ok(start>=0&&end>start);let finish,focusCalls=0,progress;const uploaded=new Promise(resolve=>{finish=resolve;});
   const editor={disabled:false,focus(){focusCalls++;doc.activeElement=editor;}},elsewhere={},doc={activeElement:editor};
   const state={activeConv:'dm_upload',pending:[],config:{maxAttachments:4,maxUploadBytes:1024}},input={name:'owned-fixture.txt',type:'text/plain',size:3};
-  const run=vm.runInNewContext('('+source.slice(start,end)+')',{state,UI:{currentServer:()=>null,activeConversation:()=>({type:'dm'}),canWrite:()=>true},isCollection:()=>false,$:()=>editor,document:doc,URL:{createObjectURL:()=> 'blob:owned-fixture',revokeObjectURL(){}},AbortController,renderPending(){},uploadFile:(file,options)=>{progress=options.onProgress;return uploaded;},request:async()=>{},toast(){}});
+  const run=vm.runInNewContext('('+source.slice(start,end)+')',{state,preferences:{spoilerUploads:false},UI:{currentServer:()=>null,activeConversation:()=>({type:'dm'}),canWrite:()=>true},isCollection:()=>false,$:()=>editor,document:doc,URL:{createObjectURL:()=> 'blob:owned-fixture',revokeObjectURL(){}},AbortController,renderPending(){},uploadFile:(file,options)=>{progress=options.onProgress;return uploaded;},request:async()=>{},toast(){}});
   const sending=run([input]);assert.equal(state.pending.length,1);doc.activeElement=elsewhere;progress({progress:50});finish({id:'f_uploaded',name:input.name,size:3});await sending;
   assert.equal(state.pending[0].uploading,false);assert.equal(state.pending[0].id,'f_uploaded');assert.equal(doc.activeElement,elsewhere);assert.equal(focusCalls,0);
 });
@@ -133,4 +133,21 @@ test('a slow or failed avatar decode cannot leave startup permanently covered', 
   assert.equal(image.loading, 'eager'); assert.equal(visible, false); [...timers.values()].find(timer => timer.ms === STARTUP_CONFIG.imageWaitMs).fn();
   await tick(); frames.shift()(); await tick(); frames.shift()(); await done; assert.equal(visible, true);
   [...timers.values()].find(timer => timer.ms === STARTUP_CONFIG.fadeMs).fn(); assert.equal(removed, true);
+});
+
+test('a long hold consumes the retargeted release click but permits the next deliberate tap',async t=>{
+ const {installGestures}=await load('gestures.js'),f=environment();t.after(installGestures(f.options));f.row.context={kind:'reaction',id:'m_reaction',node:f.row};
+ f.fire('pointerdown',f.row);for(const callback of [...f.timers.values()])callback();assert.ok(f.calls.includes('context:m_reaction'));f.fire('pointerup',f.row);
+ const dialogPerson=element(['button']);assert.equal(f.fire('click',dialogPerson,{detail:1}).defaultPrevented,true);
+ f.fire('pointerdown',dialogPerson);f.fire('pointerup',dialogPerson);assert.equal(f.fire('click',dialogPerson,{detail:1}).defaultPrevented,false);
+});
+
+test('message swipes stay available over inline channel mentions and author profile controls without consuming deliberate taps',async t=>{
+ const {installGestures}=await load('gestures.js'),f=environment();t.after(installGestures(f.options));
+ for(const selector of ['[data-action=channel-link]','[data-action=profile]']){
+   const control=element(['button',selector],f.message);control.dataset.id='u_author';control.context={kind:'message',id:'m_touch',node:f.message};
+   f.fire('pointerdown',control);f.fire('pointerup',control);assert.equal(f.fire('click',control).defaultPrevented,false);
+   f.fire('pointerdown',control);assert.equal(f.fire('pointermove',control,{clientX:240}).defaultPrevented,true);f.fire('pointerup',control,{clientX:240});assert.equal(f.fire('click',control).defaultPrevented,true);
+ }
+ assert.deepEqual(f.calls,['reply:m_touch','reply:m_touch']);
 });
