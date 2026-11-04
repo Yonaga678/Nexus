@@ -20,5 +20,11 @@ for (const filename of browserFiles) {
   const result = spawnSync(process.execPath, ['--input-type=module', '--check'], { input: readFileSync(join(ROOT, 'public', filename), 'utf8'), encoding: 'utf8' });
   if (result.status) { console.error(filename, result.stderr); failures++; }
 }
+// Every shipped version needs matching member-facing release notes.
+try {
+  const version=JSON.parse(readFileSync(join(ROOT,'package.json'),'utf8')).version;
+  const notes=JSON.parse(readFileSync(join(ROOT,'public/release-notes.json'),'utf8'));
+  if(notes.version!==version||typeof notes.summary!=='string'||!Array.isArray(notes.items)||!notes.items.length)throw new Error('Update public/release-notes.json for this version.');
+} catch(error) { console.error(error.message);failures++; }
 if (failures) process.exitCode = 1;
 else console.log(`Syntax verified: ${serverFiles.length} server/test scripts and ${browserFiles.length} browser modules.`);

@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 export const NOTIFICATION_CONFIG = Object.freeze({ worker: '/service-worker.js', deviceKey: 'nexus.push.device.v1', publicKeyKey: 'nexus.push.public-key.v1', readyTimeoutMs: 8000, workerTimeoutMs: 3000, protocol: 1, titleLength:96, bodyLength:240 });
 const idPattern = /^[a-zA-Z0-9_.:-]{1,128}$/;
 // Focus on another channel, a call, history or a dialog is not reading this message.
@@ -67,17 +68,17 @@ export class BrowserNotifications {
     const support = notificationSupport(this.win, this.nav);
     if (!support.secure || !support.notification) throw new Error(this.snapshot().hint);
     const epoch=this.epoch,userId=this.userId;
-    if(!userId)throw new Error('Sign in before enabling notifications.');
+    if(!userId)throw new Error(t('Sign in before enabling notifications.'));
     // This call starts directly in the user's click handler, before any await.
     const permission = this.win.Notification.requestPermission();
     const enabling=(async()=>{
       const allowed=await permission;if(epoch!==this.epoch||userId!==this.userId)return;
-      if (allowed !== 'granted') throw new Error('Allow notifications in the browser or device prompt to enable them.');
+      if (allowed !== 'granted') throw new Error(t('Allow notifications in the browser or device prompt to enable them.'));
       this.onEnabled(true); await this.reconcile();
       if(epoch!==this.epoch||userId!==this.userId||!this.getPreferences().notifications||this.isQuiet())return;
       // Confirm only explicit activation, never ordinary tab restoration/reconnect.
       try { await this.test(); }
-      catch { if(epoch===this.epoch){this.error='Notifications are enabled, but the confirmation could not be requested. Check this device’s notification settings and reconnect.';this.changed();} }
+      catch { if(epoch===this.epoch){this.error=t('Notifications are enabled, but the confirmation could not be requested. Check this device’s notification settings and reconnect.');this.changed();} }
     })();
     this.enabling=enabling;this.changed();
     try { await enabling; } finally { if(this.enabling===enabling){this.enabling=null;this.changed();} }
@@ -91,17 +92,17 @@ export class BrowserNotifications {
     if (this.registration?.active) return this.registration;
     let timer;
     try {
-      this.registration = await Promise.race([(async () => { await this.nav.serviceWorker.register(NOTIFICATION_CONFIG.worker, { scope: '/', updateViaCache: 'none' }); return this.nav.serviceWorker.ready; })(), new Promise((_, reject) => { timer = this.win.setTimeout(() => reject(new Error('The notification worker could not connect. Reconnect notifications after the connection returns.')), NOTIFICATION_CONFIG.readyTimeoutMs); })]);
+      this.registration = await Promise.race([(async () => { await this.nav.serviceWorker.register(NOTIFICATION_CONFIG.worker, { scope: '/', updateViaCache: 'none' }); return this.nav.serviceWorker.ready; })(), new Promise((_, reject) => { timer = this.win.setTimeout(() => reject(new Error(t('The notification worker could not connect. Reconnect notifications after the connection returns.'))), NOTIFICATION_CONFIG.readyTimeoutMs); })]);
       return this.registration;
     } finally { this.win.clearTimeout(timer); }
   }
   worker(value, registration = this.registration) {
     return new Promise((resolve, reject) => {
-      if (!registration?.active) return reject(new Error('The notification worker is not active yet.'));
+      if (!registration?.active) return reject(new Error(t('The notification worker is not active yet.')));
       const channel = new this.win.MessageChannel(); let timer;
       const finish = error => { this.win.clearTimeout(timer); channel.port1.close(); error ? reject(error) : resolve(); };
-      channel.port1.onmessage = event => finish(event.data?.ok ? null : new Error('Notification storage could not be updated.'));
-      timer = this.win.setTimeout(() => finish(new Error('The notification worker did not respond.')), NOTIFICATION_CONFIG.workerTimeoutMs);
+      channel.port1.onmessage = event => finish(event.data?.ok ? null : new Error(t('Notification storage could not be updated.')));
+      timer = this.win.setTimeout(() => finish(new Error(t('The notification worker did not respond.'))), NOTIFICATION_CONFIG.workerTimeoutMs);
       registration.active.postMessage({ ...value, version: NOTIFICATION_CONFIG.protocol }, [channel.port2]);
     });
   }
@@ -116,7 +117,7 @@ export class BrowserNotifications {
       this.server = await this.request('/api/push/status?deviceId='+this.deviceId); if (epoch !== this.epoch) return;
       let result;
       if (this.server.configured && support.push) {
-        if (this.server.publicOrigin !== this.win.location.origin) throw new Error('Open Nexus at its configured public HTTPS address to connect background notifications.');
+        if (this.server.publicOrigin !== this.win.location.origin) throw new Error(t('Open Nexus at its configured public HTTPS address to connect background notifications.'));
         let subscription = await registration.pushManager.getSubscription(), previousKey = '';
         try { previousKey = this.storage?.getItem(NOTIFICATION_CONFIG.publicKeyKey) || ''; } catch { /* Optional key-rotation hint. */ }
         const desiredKey = applicationServerKey(this.server.applicationServerKey, this.win.atob.bind(this.win)), actualKey = subscription?.options?.applicationServerKey && new Uint8Array(subscription.options.applicationServerKey);
@@ -126,7 +127,7 @@ export class BrowserNotifications {
         if (epoch !== this.epoch) return;
         result = await this.request('/api/push/subscription', { method: 'POST', body: { deviceId: this.deviceId, subscription: subscription.toJSON() } });
         if (epoch !== this.epoch) return;
-        if (result.userId !== userId) throw new Error('The signed-in account changed. Reopen Nexus to connect notifications.');
+        if (result.userId !== userId) throw new Error(t('The signed-in account changed. Reopen Nexus to connect notifications.'));
         try { this.storage?.setItem(NOTIFICATION_CONFIG.publicKeyKey, this.server.applicationServerKey); } catch { /* Browser key options still protect the subscription. */ }
       } else {
         if(this.binding?.userId===userId)result=this.binding;
@@ -140,7 +141,7 @@ export class BrowserNotifications {
     })().catch(async error => {
       if (epoch !== this.epoch) return;
       this.active = false;
-      this.error = error.message === 'Open Nexus at its configured public HTTPS address to connect background notifications.' ? error.message : 'Background connection is pending. Reconnect notifications when the server is available.';
+      this.error = error.message === 'Open Nexus at its configured public HTTPS address to connect background notifications.' ? error.message : t('Background connection is pending. Reconnect notifications when the server is available.');
       // A background enrollment failure must not disable worker-based live alerts
       // on phones, where the Notification constructor cannot display them.
       if (!this.binding && this.registration?.active) {
@@ -169,16 +170,16 @@ export class BrowserNotifications {
   async show(message,{test=false}={}) {
     const epoch=this.epoch,id=test?'':message.conversationId;
     const bounded=(value,max)=>typeof value==='string'?Array.from(value.replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/\s+/g,' ').trim()).slice(0,max).join(''):'';
-    const title=test?'Nexus':bounded(message.notification?.title,NOTIFICATION_CONFIG.titleLength)||'Nexus';
-    const options = { body: test ? 'Notifications are enabled on this device.' : bounded(message.notification?.body,NOTIFICATION_CONFIG.bodyLength)||'You have a new message.', icon: '/assets/nexus-icon-192.png', tag: `nexus:${this.binding?.bindingId||this.deviceId}:${id||'test'}`, silent: !this.getPreferences().sounds || !this.getPreferences().soundVolume, data:{version:NOTIFICATION_CONFIG.protocol,bindingId:this.binding?.bindingId||'',conversationId:id} };
+    const title=test?t('Nexus'):bounded(message.notification?.title,NOTIFICATION_CONFIG.titleLength)||t('Nexus');
+    const options = { body: test ? t('Notifications are enabled on this device.') : bounded(message.notification?.body,NOTIFICATION_CONFIG.bodyLength)||t('You have a new message.'), icon: '/assets/nexus-icon-192.png', tag: `nexus:${this.binding?.bindingId||this.deviceId}:${id||'test'}`, silent: !this.getPreferences().sounds || !this.getPreferences().soundVolume, data:{version:NOTIFICATION_CONFIG.protocol,bindingId:this.binding?.bindingId||'',conversationId:id} };
     try {
       if (this.registration?.active && this.binding) { await this.registration.showNotification(title,options); return true; }
       const notification = new this.win.Notification(title, options); notification.onclick = () => { if(epoch===this.epoch&&this.userId){this.win.focus();if(id)this.onOpen(id);} notification.close(); };return true;
-    } catch { throw new Error('This device could not display the notification. Check browser and device notification settings.'); }
+    } catch { throw new Error(t('This device could not display the notification. Check browser and device notification settings.')); }
   }
   async test() {
-    if (this.isQuiet()) throw new Error('Turn off Do not disturb before testing notifications.');
-    if (!this.userId || !this.getPreferences().notifications || this.win.Notification?.permission!=='granted')throw new Error('Enable notifications on this device first.');
+    if (this.isQuiet()) throw new Error(t('Turn off Do not disturb before testing notifications.'));
+    if (!this.userId || !this.getPreferences().notifications || this.win.Notification?.permission!=='granted')throw new Error(t('Enable notifications on this device first.'));
     if (!this.active) return this.show({},{test:true});
     try { await this.request('/api/push/test', { method: 'POST', body: { deviceId: this.deviceId } }); }
     catch(error){if(error.status!==409)throw error;await this.reconcile();if(!this.active)throw error;await this.request('/api/push/test',{method:'POST',body:{deviceId:this.deviceId}});}

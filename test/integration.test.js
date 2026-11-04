@@ -1029,7 +1029,7 @@ test('voice arrival advertises preselected mute and deafen from the first partic
 
 test('new interface palettes persist and synchronize between authenticated sessions',async()=>{
  const user=await register('palettes213'),second=(await api('/api/auth/login',{method:'POST',body:{username:user.username,password:PASSWORD}})).cookie,observer=await connect(second);
- for(const palette of ['ruby','ember','citrus','mint','arctic','indigo','plum','sand']){
+ for(const palette of ['coral','blue','violet','green','slate']){
   const event=observer.wait('preferences:updated',snapshot=>snapshot.preferences.palette===palette);
   assert.equal((await api('/api/preferences',{cookie:user.cookie,method:'PATCH',body:{preferences:{palette}}})).status,200);await event;
   assert.equal((await api('/api/preferences',{cookie:second})).data.preferences.palette,palette);

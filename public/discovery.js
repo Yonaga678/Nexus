@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 // Public discovery has its own result set; quick search keeps its existing scope.
 export class DiscoverySearch {
   constructor({ request, onChange }) {
@@ -22,7 +23,7 @@ export class DiscoverySearch {
       this.hasMore = Boolean(result.hasMore); this.nextOffset = result.nextOffset;
     } catch (error) {
       if (revision !== this.revision) return;
-      this.error = error.message || 'Public servers could not be loaded.';
+      this.error = error.message || t('Public servers could not be loaded.');
     } finally {
       if (revision === this.revision) { this.loading = false; this.onChange(); }
     }

@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 import { CONFIG } from './config.js';
 
 // Mirror only properties that affect text wrapping and the measured box.

@@ -1,10 +1,13 @@
+import { normalizePalette } from './appearance.js';
+import { normalizeTheme } from './themes.js';
 import { CONFIG } from './config.js';
+import { normalizeLanguage, normalizeTimeFormat } from './i18n.js';
 
-export const SYNC_DEFAULTS=Object.freeze({palette:'coral',theme:'nexus',showScrollbars:true,sounds:true,soundVolume:100,motion:true,gestures:true,mediaLayout:'grid',forumLayout:'grid',showTypingIndicators:true,sendTypingIndicators:true,showMessageTimestamps:true,spellcheck:true,spoilerUploads:false});
+export const SYNC_DEFAULTS=Object.freeze({palette:'coral',theme:'nexus',showScrollbars:true,sounds:true,soundVolume:100,motion:true,gestures:true,mediaLayout:'grid',forumLayout:'grid',showTypingIndicators:true,sendTypingIndicators:true,showMessageTimestamps:true,spellcheck:true,spoilerUploads:false,language:'en',timeFormat:'24h',updateAnnouncements:true,seenReleaseVersion:''});
 export const FIXED_PREFERENCES=Object.freeze({sounds:true,soundVolume:100,gestures:true});
-export const enforcePreferences=values=>({...values,...FIXED_PREFERENCES});
+export const enforcePreferences=values=>({...values,...FIXED_PREFERENCES,...(Object.hasOwn(values,'palette')?{palette:normalizePalette(values.palette)}:{}),...(Object.hasOwn(values,'theme')?{theme:normalizeTheme(values.theme)}:{}),...(Object.hasOwn(values,'language')?{language:normalizeLanguage(values.language)}:{}),...(Object.hasOwn(values,'timeFormat')?{timeFormat:normalizeTimeFormat(values.timeFormat)}:{})});
 const select=values=>Object.fromEntries(Object.keys(SYNC_DEFAULTS).filter(key=>Object.hasOwn(values,key)).map(key=>[key,values[key]]));
-const mutable=values=>Object.fromEntries(Object.entries(select(values)).filter(([key])=>!Object.hasOwn(FIXED_PREFERENCES,key)));
+const mutable=values=>Object.fromEntries(Object.entries(select(enforcePreferences(values))).filter(([key])=>!Object.hasOwn(FIXED_PREFERENCES,key)));
 const read=key=>{try{return JSON.parse(localStorage.getItem(key));}catch{return null;}};
 // Partial patches merge on the server; pending edits survive offline reloads.
 export class PreferenceSync {

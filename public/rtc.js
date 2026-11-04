@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 import { MEDIA_CONFIG, normalizeMediaPreferences, microphoneConstraints, videoConstraints, videoEncoding, screenCaptureConstraints } from './media-devices.js';
 
 // Easy-to-tune recovery limits. Per-device capture and quality live in media-devices.js.
@@ -54,7 +55,7 @@ export class NexusCall {
   }
   async emit(event, payload = {}) {
     const socket = this.getSocket();
-    if (!socket?.connected) throw new Error('Connect to Nexus before joining a call.');
+    if (!socket?.connected) throw new Error(t('Connect to Nexus before joining a call.'));
     return new Promise((resolve, reject) => socket.timeout(RTC_CONFIG.ackTimeoutMs).emit(event, payload, (error, response) => {
       if (error) reject(new Error('The server did not respond. Please try again.'));
       else if (!response?.ok) { const failure=new Error(response?.error || 'The call could not connect.');failure.moderation=response?.moderation;reject(failure); }
@@ -63,9 +64,9 @@ export class NexusCall {
   }
   async join(conversationId, { video = false, invite = false } = {}) {
     if (this.joining || this.active?.conversationId === conversationId) return;
-    if (video && !this.getMediaAllowed(conversationId)) throw new Error('Camera and screen sharing are disabled in this channel.');
+    if (video && !this.getMediaAllowed(conversationId)) throw new Error(t('Camera and screen sharing are disabled in this channel.'));
     const canSpeak = this.getCanSpeak(conversationId);
-    if ((canSpeak || video) && !this.mediaDevices?.getUserMedia) throw new Error('Calls need HTTPS or localhost, microphone access and a supported browser.');
+    if ((canSpeak || video) && !this.mediaDevices?.getUserMedia) throw new Error(t('Calls need HTTPS or localhost, microphone access and a supported browser.'));
     if (this.active) this.leave();
     const generation = ++this.generation;
     this.joining = true; this.onChange();
@@ -90,9 +91,9 @@ export class NexusCall {
     } catch (error) {
       if (generation !== this.generation) return;
       this.leave();
-      if (error.name === 'NotAllowedError') throw new Error('Microphone or camera access was denied. Allow it in your browser and try again.');
-      if (error.name === 'NotFoundError') throw new Error('No microphone or camera was found. Connect a device and try again.');
-      if (error.name === 'NotReadableError') throw new Error('Another app is using this device. Close it and try again.');
+      if (error.name === 'NotAllowedError') throw new Error(t('Microphone or camera access was denied. Allow it in your browser and try again.'));
+      if (error.name === 'NotFoundError') throw new Error(t('No microphone or camera was found. Connect a device and try again.'));
+      if (error.name === 'NotReadableError') throw new Error(t('Another app is using this device. Close it and try again.'));
       throw error;
     } finally { if (generation === this.generation) { this.joining = false; this.onChange();if(this.orientationPending)this.orientationChanged(); } }
   }
@@ -108,7 +109,7 @@ export class NexusCall {
   }
   watchInputTracks() {
     for (const track of [...(this.localStream?.getAudioTracks() || []), ...(this.currentCameraTrack() ? [this.currentCameraTrack()] : [])]) {
-      track.onended = () => { if (this.active) { this.onError(`${track.kind === 'audio' ? 'Microphone' : 'Camera'} disconnected. Choose a connected device from the call controls.`); this.onChange(); } };
+      track.onended = () => { if (this.active) { this.onError(`${track.kind === 'audio' ? t('Microphone') : t('Camera')} disconnected. Choose a connected device from the call controls.`); this.onChange(); } };
     }
   }
   currentCameraTrack() { return this.cameraStream?.getVideoTracks().find(track => track.readyState === 'live') || this.localStream?.getVideoTracks().find(track => track.readyState === 'live') || null; }
@@ -163,8 +164,8 @@ export class NexusCall {
     };
     peer.timer = setTimeout(() => {
       if (pc.connectionState !== 'connected') this.report(peer, config.hasTurn
-        ? 'The media connection could not be established. Rejoin and check the relay connection.'
-        : 'No direct media connection was found. This deployment needs a working TURN relay for this network.');
+        ? t('The media connection could not be established. Rejoin and check the relay connection.')
+        : t('No direct media connection was found. This deployment needs a working TURN relay for this network.'));
     }, config.rtcConnectionTimeoutMs || RTC_CONFIG.connectionTimeoutMs);
     await peer.ready;
     if (offer) await this.enqueue(peer, () => this.makeOffer(peer));
@@ -251,7 +252,7 @@ export class NexusCall {
     const audio = resolve('audio', audioSlots[0]);
     const screenAudio = resolve('screenAudio', audioSlots.find(item => item !== audio));
     const camera = resolve('camera', video[0]), screen = resolve('screen', video[1]);
-    if (!audio || !camera || !screen || camera === screen) throw new Error('The remote call did not offer separate audio, camera and screen slots. Rejoin with an updated client.');
+    if (!audio || !camera || !screen || camera === screen) throw new Error(t('The remote call did not offer separate audio, camera and screen slots. Rejoin with an updated client.'));
     const selected = new Set([audio, camera, screen, screenAudio]);
     for (const transceiver of peer.pc.getTransceivers()) {
       if (selected.has(transceiver) || transceiver.stopped) continue;
@@ -266,7 +267,7 @@ export class NexusCall {
   async restartPeer(peer) {
     if (!this.active || peer.pc.connectionState === 'closed' || peer.pc.connectionState === 'connected') return;
     const max = this.getConfig().rtcMaxRestarts ?? RTC_CONFIG.maxRestarts;
-    if (peer.restarts >= max) { this.report(peer, 'The media connection was lost. Rejoin the call and check the TURN relay.'); return; }
+    if (peer.restarts >= max) { this.report(peer, t('The media connection was lost. Rejoin the call and check the TURN relay.')); return; }
     peer.restarts++; await this.enqueue(peer, () => this.makeOffer(peer, true));
   }
   async retryConnections() { await Promise.all([...this.peers.values()].map(peer => this.restartPeer(peer))); }
@@ -283,14 +284,14 @@ export class NexusCall {
     this.update().catch(error => this.onError(error.message));
   }
   toggleMute() {
-    if (this.stageListener) { this.onError('You are listening to this stage. Only hosts can speak.'); return; }
+    if (this.stageListener) { this.onError(t('You are listening to this stage. Only hosts can speak.')); return; }
     this.setAudioState({ muted: this.deafened ? false : !this.preferredMuted, deafened: false });
   }
   toggleDeafen() { this.setAudioState({ muted: this.preferredMuted, deafened: !this.deafened }); }
   syncAudio() { this.localStream?.getAudioTracks().forEach(track => { track.enabled = !this.muted && !this.deafened; }); }
   async applyMediaPreferences(value, previousValue = this.getMediaSettings()) {
     const next = normalizeMediaPreferences(value), previous = normalizeMediaPreferences(previousValue);
-    if (this.joining || this.cameraPending || this.screenPending || this.devicePending) throw new Error('Wait for the current capture request to finish.');
+    if (this.joining || this.cameraPending || this.screenPending || this.devicePending) throw new Error(t('Wait for the current capture request to finish.'));
     if (!this.active) return;
     const generation = this.generation, oldMicrophone = this.localStream?.getAudioTracks()[0], oldCamera = this.currentCameraTrack(), screen = this.currentScreenTrack();
     const microphoneChanged = oldMicrophone?.readyState === 'ended' || ['microphoneId', 'echoCancellation', 'noiseSuppression', 'autoGainControl'].some(key => next[key] !== previous[key]);
@@ -304,14 +305,14 @@ export class NexusCall {
         microphoneStream = await this.mediaDevices.getUserMedia({ audio: microphoneConstraints(next), video: false });
         if (!stillActive()) return;
         const track = microphoneStream.getAudioTracks()[0];
-        if (!track) throw new Error('The selected microphone did not provide an audio track.');
+        if (!track) throw new Error(t('The selected microphone did not provide an audio track.'));
         track.enabled = !this.muted && !this.deafened;
       }
       if (cameraChanged && this.video && this.getMediaAllowed(this.active.conversationId, 'camera')) {
         cameraStream = await this.mediaDevices.getUserMedia({ video: videoConstraints('camera', next), audio: false });
         if (!stillActive()) return;
         const track = cameraStream.getVideoTracks()[0];
-        if (!track) throw new Error('The selected camera did not provide a video track.');
+        if (!track) throw new Error(t('The selected camera did not provide a video track.'));
       }
       for (const [kind, track] of [['camera', cameraChanged ? null : oldCamera], ['screen', screen]]) {
         if (track && qualityChanged(kind)) {
@@ -367,7 +368,7 @@ export class NexusCall {
   }
   async toggleVideo() {
     if (!this.active || this.cameraPending || this.devicePending) return;
-    if (!this.getMediaAllowed(this.active.conversationId,'camera')) throw new Error('Camera and screen sharing are disabled in this channel.');
+    if (!this.getMediaAllowed(this.active.conversationId,'camera')) throw new Error(t('Camera and screen sharing are disabled in this channel.'));
     const generation = this.generation;
     this.cameraPending = true; this.onChange();
     try {
@@ -390,17 +391,17 @@ export class NexusCall {
   }
   async toggleScreen() {
     if (!this.active || this.screenPending || this.devicePending) return;
-    if (!this.getMediaAllowed(this.active.conversationId,'screen')) throw new Error('Camera and screen sharing are disabled in this channel.');
+    if (!this.getMediaAllowed(this.active.conversationId,'screen')) throw new Error(t('Camera and screen sharing are disabled in this channel.'));
     this.screenPending = true; this.onChange();
     const generation = this.generation;
     try {
       if (this.sharing) { await this.stopScreen(); return; }
-      if (!this.mediaDevices?.getDisplayMedia) throw new Error('This browser cannot share its screen. You can still watch other people’s shared screens.');
+      if (!this.mediaDevices?.getDisplayMedia) throw new Error(t('This browser cannot share its screen. You can still watch other people’s shared screens.'));
       const stream = await this.mediaDevices.getDisplayMedia(screenCaptureConstraints(this.getMediaSettings()));
       if (generation !== this.generation) { stopStream(stream); return; }
       this.screenStream = stream; this.sharing = true;
       const track = stream.getVideoTracks()[0];
-      if (!track) throw new Error('The selected source did not provide a screen video track.');
+      if (!track) throw new Error(t('The selected source did not provide a screen video track.'));
       track.contentHint = normalizeMediaPreferences(this.getMediaSettings()).screenFps > 30 ? 'motion' : 'detail'; track.onended = () => this.stopScreen().catch(error => this.onError(error.message));
       for (const audio of stream.getAudioTracks()) audio.onended = () => this.onChange();
       await this.replaceVideo();

@@ -1,3 +1,5 @@
+import { html as uiHTML, t } from './i18n.js';
+import { settingsSearchMarkup } from './settings-search.js';
 import { icon } from './icons.js';
 import { CONFIG } from './config.js';
 
@@ -19,16 +21,16 @@ const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': 
 export function settingsShellMarkup({ title, tabs, active, action, pageId, content, panels = false, support=false }) {
   const selected = tabs.some(([key]) => key === active) ? active : tabs[0]?.[0];
   const label = tabs.find(([key]) => key === selected)?.[1] || title;
-  return `<div class="settings-shell" data-settings-shell data-settings-mode="${panels ? 'panels' : 'pages'}" data-settings-active="${escape(selected)}">
-    <aside class="settings-sidebar" id="${pageId}-navigation" aria-label="${escape(title)}">
-      <div class="settings-sidebar-heading"><strong>${escape(title)}</strong><button type="button" class="icon-button settings-sidebar-close" data-action="close-settings-navigation" aria-label="Back to settings">${icon('arrow',20)}</button></div>
-      <nav class="settings-navigation" role="tablist" aria-orientation="vertical" aria-label="${escape(title)} sections">
-        ${tabs.map(([key, text]) => `<button type="button" id="${pageId}-tab-${key}" class="settings-nav-item ${key === selected ? 'active' : ''}" role="tab" aria-selected="${key === selected}" aria-controls="${panels ? pageId + '-panel-' + key : pageId}" tabindex="${key === selected ? 0 : -1}" data-action="${action}" data-tab="${key}" data-settings-key="${key}">${icon(NAV_ICONS[key] || 'settings',20)}<span>${escape(text)}</span></button>`).join('')}
-      </nav>${support?`<a class="settings-support-link" href="${CONFIG.donationUrl}" target="_blank" rel="noopener noreferrer" aria-label="Support Nexus with an optional donation via Revolut">${icon('heart',20)}<span>Support Nexus</span>${icon('arrow',16)}</a>`:''}
+  return uiHTML`<div class="settings-shell" data-settings-shell data-settings-scope="${action==='settings-tab'?'settings':action==='server-tab'?'server-settings':'channel-settings'}" data-settings-mode="${panels ? 'panels' : 'pages'}" data-settings-active="${escape(selected)}">
+    <aside class="settings-sidebar" id="${pageId}-navigation" aria-label="${escape(t(title))}">
+      <div class="settings-sidebar-heading"><strong>${escape(t(title))}</strong><button type="button" class="icon-button settings-sidebar-close" data-action="close-settings-navigation" aria-label="Back to settings">${icon('arrow',20)}</button></div>
+      ${settingsSearchMarkup()}<nav class="settings-navigation" role="tablist" aria-orientation="vertical" aria-label="${escape(t(title))} sections">
+        ${tabs.map(([key, text]) => uiHTML`<button type="button" id="${pageId}-tab-${key}" class="settings-nav-item ${key === selected ? 'active' : ''}" role="tab" aria-selected="${key === selected}" aria-controls="${panels ? pageId + '-panel-' + key : pageId}" tabindex="${key === selected ? 0 : -1}" data-action="${action}" data-tab="${key}" data-settings-key="${key}" data-settings-label="${escape(text)}">${icon(NAV_ICONS[key] || 'settings',20)}<span>${escape(t(text))}</span></button>`).join('')}
+      </nav>${support?uiHTML`<a class="settings-support-link" href="${CONFIG.donationUrl}" target="_blank" rel="noopener noreferrer" aria-label="Support Nexus with an optional donation via Revolut">${icon('heart',20)}<span>Support Nexus</span>${icon('arrow',16)}</a>`:''}
     </aside>
     <button type="button" class="settings-navigation-scrim" data-action="close-settings-navigation" aria-label="Close settings sections" tabindex="-1" hidden></button>
     <div class="settings-main">
-      <header class="settings-header"><button type="button" class="icon-button settings-menu-toggle" data-action="toggle-settings-navigation" aria-controls="${pageId}-navigation" aria-expanded="false" aria-label="Show settings sections" title="Show settings sections">${icon('menu',20)}</button><h2 id="modal-title" data-settings-current>${escape(label)}</h2></header>
+      <header class="settings-header"><button type="button" class="icon-button settings-menu-toggle" data-action="toggle-settings-navigation" aria-controls="${pageId}-navigation" aria-expanded="false" aria-label="Show settings sections" title="Show settings sections">${icon('menu',20)}</button><h2 id="modal-title" data-settings-current>${escape(t(label))}</h2></header>
       <section id="${pageId}" class="settings-page" data-settings-page ${panels ? '' : `role="tabpanel" tabindex="0" aria-labelledby="${pageId}-tab-${selected}"`}>${content}</section>
     </div>
   </div>`;
@@ -139,7 +141,7 @@ export function createSettingsNavigation(root, { beforeOpen = () => {} } = {}) {
       event.preventDefault(); event.stopPropagation(); close({ restoreFocus: true }); return;
     }
     if (open && event.key === 'Tab') {
-      const nodes = [...shell.querySelector('.settings-sidebar').querySelectorAll('button:not([disabled])')].filter(node => node.tabIndex >= 0 && node.getClientRects().length);
+      const nodes = [...shell.querySelector('.settings-sidebar').querySelectorAll('input:not([disabled]),button:not([disabled]),a[href]')].filter(node => node.tabIndex >= 0 && node.getClientRects().length);
       const first = nodes[0], last = nodes.at(-1);
       event.stopPropagation();
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }

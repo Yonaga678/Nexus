@@ -279,7 +279,7 @@ test('a tall notice stack does not overlap dialog actions through an insufficien
  const root={children:[{}],style:{},getBoundingClientRect:()=>({height:140})},notices=Object.create(Notices.prototype);notices.root=root;notices.resize();assert.ok(parseFloat(root.style.top)+140<320);
 });
 test('all interface palettes are accepted by account sync and retain readable dark surfaces',async()=>{
- const {PALETTES,paletteTokens}=await browserModule('appearance.js'),ui=await browserModule('ui.js'),{normalizePreferences}=require('../server/preferences');assert.equal(Object.keys(PALETTES).length,16);
+ const {PALETTES,paletteTokens}=await browserModule('appearance.js'),ui=await browserModule('ui.js'),{normalizePreferences}=require('../server/preferences');assert.equal(Object.keys(PALETTES).length,5);
  const luminance=hex=>{const rgb=hex.match(/[\da-f]{2}/gi).map(part=>parseInt(part,16)/255).map(value=>value<=.04045?value/12.92:((value+.055)/1.055)**2.4);return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722;};
  for(const [key,palette] of Object.entries(PALETTES)){assert.equal(normalizePreferences({palette:key}).palette,key);const tokens=paletteTokens(key);assert.match(tokens['--bg'],/13% 7%/);assert.ok((luminance(palette.accent)+.05)/(luminance(tokens['--accent-ink'])+.05)>7);assert.ok(ui.appearanceMarkup({palette:key}).includes(`data-palette="${key}" aria-pressed="true"`));}
 });
@@ -360,19 +360,19 @@ test('removed channels, lost server access and channel IDs from another server a
  const servers=[{id:'s_one',channels:[{id:'c_general',name:'general',type:'text'}]},
   {id:'s_two',channels:[{id:'c_two',name:'Allowed',type:'text'}]}];
  const history=validChannelHistory(servers,{s_one:'c_removed',s_two:'c_general',s_left:'c_hidden'});
- assert.deepEqual(history,{});assert.equal(lastServerChannel(servers[0],history).id,'c_general');
+ assert.deepEqual(history,{});assert.equal(lastServerChannel(servers[0],history),null);
  assert.deepEqual(validChannelHistory(servers,{s_one:'c_general',s_two:'c_two',s_left:'c_hidden'}),{s_one:'c_general',s_two:'c_two'});
  servers[0].channels=[];assert.equal(lastServerChannel(servers[0],{s_one:'c_general'}),null);
 });
 
-test('first visits and old or malformed navigation records retain the existing default channel',async()=>{
+test('first visits and malformed navigation open the reserved overview destination',async()=>{
  const {lastServerChannel,validChannelHistory}=await browserModule('navigation.js');
  const server={id:'s_one',channels:[{id:'c_first',name:'First',type:'announcement'},{id:'c_general',name:'general',type:'text'}]};
  for(const history of [undefined,null,0,'invalid',[],{s_one:[]},{s_one:{id:'c_first'}}]){
-  const clean=validChannelHistory([server],history);assert.deepEqual(clean,{});assert.equal(lastServerChannel(server,clean).id,'c_general');
+  const clean=validChannelHistory([server],history);assert.deepEqual(clean,{});assert.equal(lastServerChannel(server,clean),null);
  }
  assert.deepEqual(validChannelHistory([server],Object.create({s_one:'c_first'})),{});
- server.channels.pop();assert.equal(lastServerChannel(server,{}).id,'c_first');server.channels=[];assert.equal(lastServerChannel(server,{}),null);
+ server.channels.pop();assert.equal(lastServerChannel(server,{}),null);server.channels=[];assert.equal(lastServerChannel(server,{}),null);
 });
 
 test('people query normalization accepts one optional @ and keeps short-input handling predictable',async()=>{
@@ -562,7 +562,7 @@ test('New message uses real server contacts rather than cached server members or
  const app=readFileSync(path.join(MODULE_ROOT,'app.js'),'utf8'),code=app.slice(app.indexOf('async function searchDMContacts('),app.indexOf('\nasync function openDM(',app.indexOf('async function searchDMContacts(')));
  const self={id:'u_owner',username:'owner',displayName:'Owner'},roxy={id:'u_roxy',username:'roxy',displayName:'Roxy'},bob={id:'u_bob',username:'bob',displayName:'Bob'},blocked={id:'u_blocked',username:'blocked',displayName:'Blocked'};
  const input={value:''},results={scrollTop:0,markup:''},calls=[],responses=[{users:[bob,blocked],nextCursor:null},{users:[roxy],nextCursor:null},{users:[],nextCursor:null}];
- const context=vm.createContext({searchRevision:0,modalType:'search:new-dm',state:{user:self,users:[self,roxy],blockedIds:[blocked.id]},CONFIG:{usernameSearchMinLength:2},dmContactsPage:{users:[],cursor:null},normalizeUsernameQuery,UI:ui,e:ui.escape,icon:()=>'', $:selector=>selector==='#workspace-search'?input:results,syncMarkup:(node,html)=>{node.markup=html;},request:async route=>{calls.push(route);return responses.shift();},toast(){}});
+ const context=vm.createContext({t:value=>value,uiHTML:(parts,...values)=>String.raw({raw:parts},...values),searchRevision:0,modalType:'search:new-dm',state:{user:self,users:[self,roxy],blockedIds:[blocked.id]},CONFIG:{usernameSearchMinLength:2},dmContactsPage:{users:[],cursor:null},normalizeUsernameQuery,UI:ui,e:ui.escape,icon:()=>'', $:selector=>selector==='#workspace-search'?input:results,syncMarkup:(node,html)=>{node.markup=html;},request:async route=>{calls.push(route);return responses.shift();},toast(){}});
  const run=vm.runInContext('('+code+')',context);await run('');assert.equal(calls[0],'/api/dms/contacts');assert.ok(results.markup.includes('Bob'));assert.ok(!results.markup.includes('Roxy'));assert.ok(!results.markup.includes('Blocked'));
  input.value='@roxy';await run('@roxy');assert.equal(calls[1],'/api/users?q=%40roxy');assert.ok(results.markup.includes('Roxy'));
  input.value='';await run('');assert.equal(calls[2],'/api/dms/contacts');assert.ok(!results.markup.includes('Roxy'));assert.ok(results.markup.includes('No previous conversations yet'));
@@ -572,7 +572,7 @@ test('late recent-contact responses cannot overwrite a typed username search or 
  const vm=require('node:vm'),ui=await browserModule('ui.js'),{normalizeUsernameQuery}=await browserModule('chat-tools.js');
  const app=readFileSync(path.join(MODULE_ROOT,'app.js'),'utf8'),code=app.slice(app.indexOf('async function searchDMContacts('),app.indexOf('\nasync function openDM(',app.indexOf('async function searchDMContacts(')));
  const input={value:''},results={scrollTop:0,markup:''};let release;
- const context=vm.createContext({searchRevision:0,modalType:'search:new-dm',state:{user:{id:'u_owner'},users:[],blockedIds:[]},CONFIG:{usernameSearchMinLength:2},dmContactsPage:{users:[],cursor:null},normalizeUsernameQuery,UI:ui,e:ui.escape,icon:()=>'', $:selector=>selector==='#workspace-search'?input:results,syncMarkup:(node,html)=>{node.markup=html;},request:route=>route==='/api/dms/contacts'?new Promise(resolve=>{release=resolve;}):Promise.resolve({users:[{id:'u_found',username:'found',displayName:'Found person'}]}),toast(){}});
+ const context=vm.createContext({t:value=>value,uiHTML:(parts,...values)=>String.raw({raw:parts},...values),searchRevision:0,modalType:'search:new-dm',state:{user:{id:'u_owner'},users:[],blockedIds:[]},CONFIG:{usernameSearchMinLength:2},dmContactsPage:{users:[],cursor:null},normalizeUsernameQuery,UI:ui,e:ui.escape,icon:()=>'', $:selector=>selector==='#workspace-search'?input:results,syncMarkup:(node,html)=>{node.markup=html;},request:route=>route==='/api/dms/contacts'?new Promise(resolve=>{release=resolve;}):Promise.resolve({users:[{id:'u_found',username:'found',displayName:'Found person'}]}),toast(){}});
  const run=vm.runInContext('('+code+')',context),pending=run('');input.value='found';context.searchRevision++;await run('found');release({users:[{id:'u_old',username:'old',displayName:'Stale recent contact'}],nextCursor:null});await pending;
  assert.ok(results.markup.includes('Found person'));assert.ok(!results.markup.includes('Stale recent contact'));assert.equal(context.state.users.some(user=>user.id==='u_old'),false);
 });
@@ -580,7 +580,7 @@ test('recent-contact pages append without duplicates, retain scrolling and keep 
  const vm=require('node:vm'),ui=await browserModule('ui.js'),{normalizeUsernameQuery}=await browserModule('chat-tools.js');
  const app=readFileSync(path.join(MODULE_ROOT,'app.js'),'utf8'),code=app.slice(app.indexOf('async function searchDMContacts('),app.indexOf('\nasync function openDM(',app.indexOf('async function searchDMContacts(')));
  const a={id:'u_a',username:'alpha',displayName:'Alpha'},b={id:'u_b',username:'beta',displayName:'Beta'},input={value:''},results={scrollTop:77,markup:''},calls=[];let fail=false;
- const context=vm.createContext({searchRevision:0,modalType:'search:new-dm',state:{user:{id:'u_owner'},users:[a],blockedIds:[]},CONFIG:{usernameSearchMinLength:2},dmContactsPage:{users:[a],cursor:'next_page'},normalizeUsernameQuery,UI:ui,e:ui.escape,icon:()=>'', $:selector=>selector==='#workspace-search'?input:results,syncMarkup:(node,html)=>{node.markup=html;},request:async route=>{calls.push(route);if(fail)throw Error('Disconnected');return {users:[a,b],nextCursor:'another_page'};},toast(){}});
+ const context=vm.createContext({t:value=>value,uiHTML:(parts,...values)=>String.raw({raw:parts},...values),searchRevision:0,modalType:'search:new-dm',state:{user:{id:'u_owner'},users:[a],blockedIds:[]},CONFIG:{usernameSearchMinLength:2},dmContactsPage:{users:[a],cursor:'next_page'},normalizeUsernameQuery,UI:ui,e:ui.escape,icon:()=>'', $:selector=>selector==='#workspace-search'?input:results,syncMarkup:(node,html)=>{node.markup=html;},request:async route=>{calls.push(route);if(fail)throw Error('Disconnected');return {users:[a,b],nextCursor:'another_page'};},toast(){}});
  const run=vm.runInContext('('+code+')',context);await run('',{append:true});assert.equal(calls[0],'/api/dms/contacts?cursor=next_page');assert.equal((results.markup.match(/data-action="open-dm" data-id="u_a"/g)||[]).length,1);assert.equal(results.scrollTop,77);assert.ok(results.markup.includes('Show more conversations'));
  fail=true;const before=results.markup;await run('',{append:true});assert.equal(results.markup,before);assert.equal(results.scrollTop,77);
  await run('');assert.ok(results.markup.includes('Try again'));assert.ok(!results.markup.includes('Alpha'));

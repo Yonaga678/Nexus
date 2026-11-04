@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 // Listener-owned settings: account + remote user, stored only on this device.
 export const PARTICIPANT_AUDIO_CONFIG = Object.freeze({
   storagePrefix: 'nexus.participant-audio.', minimum: 0, maximum: 200, defaultVolume: 100,
@@ -93,7 +94,7 @@ export class ParticipantAudio {
   report(key, boost = false) {
     if (this.reported.has(key)) return;
     this.reported.add(key);
-    this.onError(boost ? 'Amplification is unavailable. Normal 100% playback is used instead.' : 'Individual volume could not be applied. Enable call audio or reset this person to 100%.');
+    this.onError(boost ? t('Amplification is unavailable. Normal 100% playback is used instead.') : t('Individual volume could not be applied. Enable call audio or reset this person to 100%.'));
   }
   reportInputFailure(entry) {
     const setting = this.get(entry.userId, entry.audioSource);
@@ -146,9 +147,9 @@ export class ParticipantAudio {
       let source, gain, destination, input;
       try {
         const context = this.ensureContext();
-        if (!context) throw new Error('Audio processing is unavailable.');
+        if (!context) throw new Error(t('Audio processing is unavailable.'));
         input = this.createElement();
-        if (!input?.play) throw new Error('Audio input playback is unavailable.');
+        if (!input?.play) throw new Error(t('Audio input playback is unavailable.'));
         // Keep a native raw-stream player alive for WebRTC's receive/playout pump.
         // This private, detached input is always silent and never a speaker output.
         input.muted = true; input.defaultMuted = true; input.autoplay = true; input.playsInline = true;

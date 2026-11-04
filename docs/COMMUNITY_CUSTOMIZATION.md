@@ -36,7 +36,7 @@ In **Server settings → Roles**, the actual owner can edit the reserved owner's
 
 ## Appearance and preferences
 
-**Appearance → Interface color** retains the existing sixteen palettes. **Interface theme** independently chooses Nexus, Orbit, Dusk or Mono. Nexus retains the continuous workspace; Orbit uses floating panels; Dusk uses an ordered transcript, aligned rows and even control spacing; Mono uses an angular workbench with a vertical desktop rail and ruled sections. Mono returns to horizontal navigation on small screens. These are original Nexus styles bundled locally; no Discord stylesheet, remote theme code or external CSS is imported. The selected color applies to every theme. Theme, color and **Preferences → Content & motion → Show scrollbars** synchronize with the account across signed-in devices. Hiding scrollbars keeps wheel, touch and keyboard scrolling available throughout the interface.
+**Appearance → Interface color** offers Original, Ocean, Violet, Forest and Graphite, in that order. Original retains the project's coral accent. **Interface theme** chooses Nexus (the continuous workspace) or Orbit (floating panels). Theme and color remain independent, local and account-synced. Saved Dusk/Mono choices map to Nexus; removed colors map to a supported nearby palette. Other preferences are retained, including offline changes. **Preferences → Content & motion → Show scrollbars** continues to synchronize; hiding scrollbars preserves wheel, touch and keyboard scrolling.
 
 Voice & video opens the selected-input meter automatically and releases settings-only capture when leaving. Browser microphone permission is still required. The redundant Test microphone control is removed; Test speakers and the output meter remain. Preferences omits the duplicate Sounds/Test sound and Touch gestures/Always on blocks; sound stays at 100% and gestures remain enabled. Notification delivery and its connection/permission details remain available.
 
@@ -47,6 +47,10 @@ The account-settings sidebar contains **Support Nexus**, an optional external do
 Apply the complete archive, preserve `.env` and persistent storage, restart the backend and reload clients. Schema 18 adds welcome-icon crop metadata after schema 17’s icon column, retaining the existing community tables without clearing existing accounts, servers, messages or files. Existing servers default to no automated welcome; existing accounts keep the original Nexus theme and visible scrollbars until changed. `setup-community.bat` and the editable community bundle remain included.
 
 ## Overview and profile consistency
+
+**Server overview** and **Server rules** are the fixed first two channel-style destinations above all categories. They scroll normally with the list; fixed means their order cannot change. Both are absent from the server dropdown/context menu and have only an Open context action. They never enter editable channel/category data, so channel edit/delete/layout endpoints cannot move, categorize or delete them. Server rules opens the existing reader and preserves the current conversation. Actual joins open Overview; later visits restore a valid local last channel, otherwise Overview. The reserved browser-history key remains `NAVIGATION_CONFIG.overviewId` in `public/navigation.js`. Calls remain connected when navigating there.
+
+Shared sidebar geometry is configured near the top of `public/styles.css`: settings allow 1440 × 920 px and a 248–320 px sidebar; rules/join readers allow 1320 × 900 px and a 280–380 px sidebar. Matching column insets align identity/description/section links and heading/document. The reader heading and banner use a shared 112 px header size where text fits, and grow naturally if translation wraps. All sizes remain viewport-bounded. Phone drawers, mobile outline, safe areas and continuous short-height scrolling remain available.
 
 Server overview shows a compact **Members** indicator. The first number remains online members and the second the total; hover or an assistive reader gives that explanation. Presence events update the existing number and its accessible label in place. A verified official badge appears beside the server name when supplied by the backend, using the same renderer as discovery cards.
 
@@ -73,3 +77,13 @@ Server pictures have no user-presence gap. Discovery cards use only a 4 px dark 
 Role actions retain the same order/Edit/Delete columns for the owner and ordinary roles. The owner row has no delete action; the layout reserves its final column without adding a hidden button. Long names wrap, and narrow layouts put the summary and actions below the badge. Discovery cards align their member counts and arrows at the bottom.
 
 Blocked users and server moderation display each current avatar with its saved crop. The image URL is scoped to the owning block list or an authorized reader of an active restriction in that exact server. Normal blocked profile/media access stays hidden. Directory avatars remain 40 px squares on phones; the identity text owns wrapping/minimum width.
+
+## Touch publishing, profile actions and reader identity
+
+Forum Create post, media Publish and chat Send buttons all count as explicit submits. The device's Enter setting controls the keyboard shortcut rather than whether a real submit button works. Post/attachment permissions, slowmode and account safeguards still apply; mobile Enter remains multiline.
+
+The official mark in rule/join readers is a compact, accessible shield in the name row on both layouts. It no longer creates a detached badge below the description. Other discovery badges keep their full labels. A server menu with only Leave server has no empty top separator.
+
+Profile banners and identity rows expose the same member actions by hold/right-click as other member surfaces. Downward gestures on read-only profile/reader/topic/viewer headers dismiss their dialog. Editable forms and unsaved drafts remain protected; readable content keeps native scrolling/pinch/selection. Interactive summaries avoid native tap highlighting/double-tap activation. Pointer cancellation and cleanup release capture; sheet/player changes wait until the native release frame.
+
+See [update announcements](UPDATE_ANNOUNCEMENTS.md) for the optional current-version notes dialog.

@@ -1,3 +1,4 @@
+import { html as uiHTML, t } from './i18n.js';
 import * as UI from './ui.js';
 import {icon} from './icons.js';
 
@@ -6,13 +7,13 @@ export const REACTION_UI_CONFIG=Object.freeze({refreshDelayMs:1000,fallbackPageS
 export function reactionOptionsMarkup(message,selected) {
   const counts=new Map();for(const entry of message?.reactions||[])counts.set(entry.emoji,(counts.get(entry.emoji)||0)+1);
   if(selected&&!counts.has(selected))counts.set(selected,0);
-  return [...counts].map(([emoji,count])=>`<option value="${UI.escape(emoji)}" ${emoji===selected?'selected':''}>${UI.escape(emoji)} · ${count}</option>`).join('');
+  return [...counts].map(([emoji,count])=>uiHTML`<option value="${UI.escape(emoji)}" ${emoji===selected?'selected':''}>${UI.escape(emoji)} · ${count}</option>`).join('');
 }
 export function reactionDialogMarkup(message,emoji) {
-  return `<header class="reaction-dialog-heading"><h2 id="modal-title">Reactions</h2><p>See who reacted. Select a person to open their profile.</p></header><div class="reaction-filter"><label for="reaction-emoji-filter">Reaction</label><select id="reaction-emoji-filter">${reactionOptionsMarkup(message,emoji)}</select></div><div id="reaction-people" class="reaction-people" aria-live="polite" aria-busy="true"><p class="field-hint">Loading people…</p></div>`;
+  return uiHTML`<header class="reaction-dialog-heading"><h2 id="modal-title">Reactions</h2><p>See who reacted. Select a person to open their profile.</p></header><div class="reaction-filter"><label for="reaction-emoji-filter">Reaction</label><select id="reaction-emoji-filter">${reactionOptionsMarkup(message,emoji)}</select></div><div id="reaction-people" class="reaction-people" aria-live="polite" aria-busy="true"><p class="field-hint">Loading people…</p></div>`;
 }
 export function reactionPeopleMarkup({users=[],total=0,offset=0,pageSize=REACTION_UI_CONFIG.fallbackPageSize,hasMore=false}={}) {
-  return `<p class="field-hint reaction-total">${total} ${total===1?'person':'people'}</p><div class="reaction-person-list">${users.map(user=>`<button type="button" class="reaction-person" data-action="profile" data-id="${UI.escape(user.id)}">${UI.avatar(user,{status:true})}<span><strong>${UI.escape(user.displayName)}</strong><small>@${UI.escape(user.username)}</small></span>${icon('arrow',18)}</button>`).join('')||'<p class="field-hint">No people to show for this reaction.</p>'}</div>${offset||hasMore?`<div class="reaction-pagination"><button type="button" class="button-secondary" data-action="reaction-page" data-offset="${Math.max(0,offset-pageSize)}" ${offset?'':'disabled'}>${icon('back',16)}Previous</button><span>${total?offset+1:0}–${Math.min(offset+users.length,total)} / ${total}</span><button type="button" class="button-secondary" data-action="reaction-page" data-offset="${offset+pageSize}" ${hasMore?'':'disabled'}>Next${icon('arrow',16)}</button></div>`:''}`;
+  return uiHTML`<p class="field-hint reaction-total">${total} ${total===1?'person':'people'}</p><div class="reaction-person-list">${users.map(user=>uiHTML`<button type="button" class="reaction-person" data-action="profile" data-id="${UI.escape(user.id)}">${UI.avatar(user,{status:true})}<span><strong>${UI.escape(user.displayName)}</strong><small>@${UI.escape(user.username)}</small></span>${icon('arrow',18)}</button>`).join('')||uiHTML`<p class="field-hint">No people to show for this reaction.</p>`}</div>${offset||hasMore?uiHTML`<div class="reaction-pagination"><button type="button" class="button-secondary" data-action="reaction-page" data-offset="${Math.max(0,offset-pageSize)}" ${offset?'':'disabled'}>${icon('back',16)}Previous</button><span>${total?offset+1:0}–${Math.min(offset+users.length,total)} / ${total}</span><button type="button" class="button-secondary" data-action="reaction-page" data-offset="${offset+pageSize}" ${hasMore?'':'disabled'}>Next${icon('arrow',16)}</button></div>`:''}`;
 }
 export class ReactionDirectory {
   constructor({request,getAccountId,isOpen,onResult,onLoading=()=>{},onError=()=>{}}) {Object.assign(this,{request,getAccountId,isOpen,onResult,onLoading,onError});this.revision=0;this.timer=null;this.view=null;}

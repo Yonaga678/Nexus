@@ -17,7 +17,7 @@ const { installReactions } = require('./reactions');
 const { VERSION } = require('./release');
 const { COOKIE_NAME, hashPassword, checkPassword, normalizeLoginUsername, validPasswordHash, findSession, createSession } = require('./auth');
 const { installUploads } = require('./uploads');
-const { createVideoPlayback } = require('./video-playback');
+const { originalPlaybackStatus } = require('./video-playback');
 const { installLifecycle } = require('./lifecycle');
 const { createMailer } = require('./mailer');
 const { installAccountSecurity } = require('./account-security');
@@ -64,14 +64,13 @@ function imageType(buffer) {
   return null;
 }
 
-function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoStart = true, videoRunner, videoAutoStart = true } = {}) {
+function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoStart = true } = {}) {
   const app = express();
   const db = openDatabase(config.databasePath);
   const requestSecurity = createRequestSecurity(config);
   const mailer = createMailer(config,mailTransport);
   const badges = createBadges(db, config);
   fs.mkdirSync(config.uploadPath, { recursive: true });
-  const videoPlayback=createVideoPlayback({db,config,run:videoRunner,autoStart:videoAutoStart});
   // Badges use immutable account IDs; display names never grant privileges.
   let creatorId = db.prepare("SELECT value FROM app_settings WHERE key='creatorUserId'").get()?.value || '';
   if (!creatorId) {
@@ -336,7 +335,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     emitUsers([ownerId],'blocks:updated',{}); updateWorkspace([ownerId,targetId]);
     for (const conversationId of new Set([...first,...second].map(peer=>peer.conversationId))) publishVoice(conversationId);
   }});
-  const community = installCommunity(app, { onFileRemoved:id=>videoPlayback.invalidate(id), db, config, auth, HttpError, id, now, text, member, owner, permission, hasPermission, serverUsers, refreshServerAccess, updateWorkspace, refreshUserBadges, getIO: () => io, voice, leaveVoice });
+  const community = installCommunity(app, { db, config, auth, HttpError, id, now, text, member, owner, permission, hasPermission, serverUsers, refreshServerAccess, updateWorkspace, refreshUserBadges, getIO: () => io, voice, leaveVoice });
   const dmContacts=installDMContacts(app,{db,config,auth,HttpError,publicUser});
   const accountPreferences=installPreferences(app,{db,auth,HttpError,emitUsers});
   const push=installPush(app,{db,config,auth,HttpError,limit,access,social,transport:pushTransport,clock:pushClock,start:pushAutoStart,
@@ -416,7 +415,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
   const accountSecurity = installAccountSecurity(app, { db, config, auth, HttpError, limit, checkPassword, hashPassword, mailer,
     revokeSessions(userId) { for (const socket of io?.sockets.sockets.values() || []) if (socket.userId===userId) { socket.emit('session:expired');socket.disconnect(true); } },
   });
-  installLifecycle(app, { db, config, onFileRemoved:id=>videoPlayback.invalidate(id), auth, HttpError, checkPassword, COOKIE_NAME, limit, owner, serverUsers, relatedUsers, updateWorkspace, refreshUserBadges, getIO: () => io, voice, leaveVoice, onCreatorDeleted: () => { creatorId = ''; }, onAccountDeleted: userId => { social.clearCache();messagePolicy.forget(userId);for(const key of recentMessages.keys())if(key.startsWith(`${userId}:`))recentMessages.delete(key); } });
+  installLifecycle(app, { db, config, auth, HttpError, checkPassword, COOKIE_NAME, limit, owner, serverUsers, relatedUsers, updateWorkspace, refreshUserBadges, getIO: () => io, voice, leaveVoice, onCreatorDeleted: () => { creatorId = ''; }, onAccountDeleted: userId => { social.clearCache();messagePolicy.forget(userId);for(const key of recentMessages.keys())if(key.startsWith(`${userId}:`))recentMessages.delete(key); } });
   app.get('/api/bootstrap', auth, (req, res) => {
     const servers = db.prepare(`SELECT s.*, m.role FROM servers s JOIN members m ON m.serverId = s.id
       WHERE m.userId = ? ORDER BY s.createdAt, s.id`).all(req.userId).map(server => ({
@@ -768,7 +767,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
       db.prepare("UPDATE servers SET welcomeChannelId='' WHERE welcomeChannelId=?").run(channel.id);
       db.prepare('DELETE FROM channels WHERE id = ?').run(channel.id);
     });
-    for (const file of files) {videoPlayback.invalidate(file.id||file.diskName);fs.rmSync(path.join(config.uploadPath,file.diskName),{force:true});}
+    for (const file of files) {fs.rmSync(path.join(config.uploadPath,file.diskName),{force:true});}
     community.audit(channel.serverId,req.userId,'channel.deleted',channel.id,'',{targetName:channel.name});
     io?.to(room(channel.id)).emit('conversation:deleted', { id: channel.id, serverId: channel.serverId });
     io?.in(room(channel.id)).socketsLeave(room(channel.id));
@@ -925,7 +924,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
       db.prepare('DELETE FROM messages WHERE id = ?').run(message.id);
       for (const attachment of deletedAttachments) {
         db.prepare('DELETE FROM files WHERE id = ?').run(attachment.id);
-        videoPlayback.invalidate(attachment.id);fs.rmSync(path.join(config.uploadPath,attachment.id),{force:true});
+        fs.rmSync(path.join(config.uploadPath,attachment.id),{force:true});
       }
     });
     io?.to(room(message.conversationId)).emit('message:deleted', { id: message.id, conversationId: message.conversationId });
@@ -941,7 +940,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     transaction(db,()=>{const revision=message.pinned?message.pinRevision:pins.next(message.conversationId);db.prepare('UPDATE messages SET pinned=?,pinRevision=? WHERE id=?').run(message.pinned?0:1,revision,message.id);});
     broadcastMessage(message.id);pins.notify(message.conversationId);res.json({ok:true,pins:pins.state(message.conversationId,req.userId)});
   });
-  const closeUploads = installUploads(app, { db, config, onFileCommitted:file=>videoPlayback.enqueue(file), onFileRemoved:id=>videoPlayback.invalidate(id), auth, permission, HttpError, id, now, imageType, PROFILE_IMAGE_TYPES, limit, text });
+  const closeUploads = installUploads(app, { db, config, auth, permission, HttpError, id, now, imageType, PROFILE_IMAGE_TYPES, limit, text });
   // Search can display assigned artwork before a DM or shared server exists.
   const assignedProfileImage = db.prepare('SELECT 1 FROM users WHERE id = ? AND (avatar = ? OR banner = ?)');
   const assignedProfileAvatar = db.prepare('SELECT 1 FROM users WHERE id = ? AND avatar = ?');
@@ -986,15 +985,13 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     }
     return file;
   }
-  app.get('/api/files/:id/playback',auth,async(req,res)=>{const file=readableFile(req);if(file.purpose!=='attachment'||!file.mime.startsWith('video/'))throw new HttpError(400,'Choose a video attachment.');res.set('Cache-Control','no-store').json(await videoPlayback.snapshot(file));});
-  app.post('/api/files/:id/playback',auth,async(req,res)=>{const file=readableFile(req);if(file.purpose!=='attachment'||!file.mime.startsWith('video/'))throw new HttpError(400,'Choose a video attachment.');limit(`video-prepare:${req.userId}`,config.playback?.requestsPerMinute||6);res.set('Cache-Control','no-store').json(await videoPlayback.start(file));});
+  app.get('/api/files/:id/playback',auth,async(req,res)=>{const file=readableFile(req);if(file.purpose!=='attachment'||!file.mime.startsWith('video/'))throw new HttpError(400,'Choose a video attachment.');res.set('Cache-Control','no-store').json(originalPlaybackStatus(file));});
+  app.post('/api/files/:id/playback',auth,async(req,res)=>{const file=readableFile(req);if(file.purpose!=='attachment'||!file.mime.startsWith('video/'))throw new HttpError(400,'Choose a video attachment.');res.set('Cache-Control','no-store').json(originalPlaybackStatus(file));});
   app.get('/files/:id',async(req,res)=>{
     const file=readableFile(req),download=req.query.download==='1';
     if(req.query.info==='1')return res.json({url:`/files/${file.id}?download=1`,name:file.name,size:file.size});
-    const compatible=req.query.variant==='compat';
-    const filename=compatible?await videoPlayback.readyPath(file):path.join(config.uploadPath,file.diskName);
-    if(!filename)throw new HttpError(409,'The video is still being prepared.');
-    res.set({ 'Cache-Control': 'private, no-store', 'Content-Type': compatible?'video/mp4':file.mime,
+    const filename=path.join(config.uploadPath,file.diskName);
+    res.set({ 'Cache-Control': 'private, no-store', 'Content-Type': file.mime,
       'Content-Disposition': `${!download && (PROFILE_IMAGE_TYPES.has(file.mime) || /^video\/|^audio\//.test(file.mime)) ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file.name)}` });
     res.sendFile(filename);
   });
@@ -1134,7 +1131,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     });
     return io;
   }
-  return { app, db, mailer, accountSecurity, push, buildId: publicAssets.buildId, attachRealtime, close() { clearInterval(cleanup); closeUploads(); videoPlayback.close(); mailer.close(); push.close(); db.close(); } };
+  return { app, db, mailer, accountSecurity, push, buildId: publicAssets.buildId, attachRealtime, close() { clearInterval(cleanup); closeUploads(); mailer.close(); push.close(); db.close(); } };
 }
 
 module.exports = { createApp };

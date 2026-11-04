@@ -60,7 +60,7 @@ test('source switching keeps its inset button available while replacement video 
  const tile={dataset:{mediaKey:'peer:participant'},classList:{add:name=>classes.add(name),remove:(...names)=>names.forEach(n=>classes.delete(n)),toggle:(name,on)=>on?classes.add(name):classes.delete(name)},querySelector:selector=>selector==='.tile-camera'?inset:video,append(node){inset=node;}};
  const view=Object.create(NexusMediaView.prototype),stream=()=>({getVideoTracks:()=>[{readyState:'live',stop(){stops++;}}]});
  const first=stream(),second=stream();view.bindVideo(tile,first,'camera','camera');const button=inset,player=video;
- assert.equal(button.tag,'button');assert.equal(button.dataset.action,'switch-media-source');assert.equal(button.dataset.key,'peer:participant');assert.equal(classes.has('has-camera-inset'),true);assert.equal(video.readyState,0);
+ assert.equal(button.tag,'button');assert.equal(button.dataset.action,'switch-media-source');assert.equal(button.dataset.key,'peer:participant');assert.equal(classes.has('has-camera-inset'),true);assert.equal(video.readyState,0);assert.equal(video.disablePictureInPicture,true);
  view.bindVideo(tile,second,'camera','screen');assert.equal(inset,button);assert.equal(video,player);assert.equal(video.srcObject,second);assert.equal(classes.has('has-camera-inset'),true);assert.equal(inset['aria-label'],'Show screen share in main view');assert.equal(stops,0);
  view.bindVideo(tile,null,'camera');assert.equal(classes.has('has-camera-inset'),false);assert.equal(stops,0);
 });

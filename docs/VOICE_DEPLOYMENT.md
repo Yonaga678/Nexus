@@ -65,7 +65,7 @@ Speaking bars, the green outline, names and separate mute/deafen icons occupy ex
 
 ## Uploaded video files
 
-Uploaded files use a separate workflow from WebRTC calls. Every completed video upload is queued automatically, and older videos are discovered in bounded background batches. Install FFmpeg with libx264/AAC on the Node host. One encoder works at a time and excess work stays in SQLite, including across host restarts. The viewer silently observes readiness and uses a private H.264/AAC MP4 when available, with no optimization button or preparation notice. Originals and their download permissions remain unchanged. Status and byte ranges enforce the original file's access checks. See [video setup, limits and cache behavior](VIDEO_PLAYBACK.md).
+Uploaded files use a separate workflow from WebRTC calls. Nexus stores their original bytes on disk and serves authorized originals with HTTP range support. There is no FFmpeg dependency or background conversion queue. The native browser player must support the uploaded codec; otherwise the viewer explains the limitation and retains original download where allowed. SQLite stores file metadata and access references, not media content. See [original file playback](VIDEO_PLAYBACK.md).
 
 The viewer contains the picture and retains playback controls in short landscape layouts. Live phone cameras use primary-orientation constraints with an envelope that accepts either rotation. Orientation events refresh the existing track; decoded resize events update the displayed aspect without recapturing the camera or microphone. This does not force unsupported browser/OS capture behavior. Verify physical rotation in both directions on the intended devices.
 

@@ -38,7 +38,7 @@ test('an explicit close guards an unsaved custom status and the active save cann
  const {canDismissModal}=await load('modal-policy.js');
  const requestSource=app.slice(app.indexOf('function requestModalClose('),app.indexOf('\nfunction closeModal(',app.indexOf('function requestModalClose(')));
  const form={dataset:{}},closed=[],notices=[];
- const context={modalType:'custom-status',modalDirty:true,profileDirty:false,serverGeneralDirty:false,serverPoliciesDirty:false,roleDirty:false,memberRoleDrafts:{},state:{pending:[],sending:false},imageUploads:0,$:selector=>selector==='#modal-root form'?form:form.dataset.submitting==='true'||form.dataset.saving==='true'?form:null,canDismissModal,closeModal:(...args)=>closed.push(args),toast:message=>notices.push(message)};
+ const context={t:value=>value,modalType:'custom-status',modalDirty:true,profileDirty:false,serverGeneralDirty:false,serverPoliciesDirty:false,roleDirty:false,memberRoleDrafts:{},state:{pending:[],sending:false},imageUploads:0,$:selector=>selector==='#modal-root form'?form:form.dataset.submitting==='true'||form.dataset.saving==='true'?form:null,canDismissModal,closeModal:(...args)=>closed.push(args),toast:message=>notices.push(message)};
  const request=vm.runInNewContext('('+requestSource+')',context);
  for(const reason of ['backdrop','gesture'])request(reason);assert.equal(closed.length,0);
  request('explicit');assert.deepEqual(closed[0],[false,false,true]);
@@ -49,4 +49,12 @@ test('an incoming call preserves an active editing dialog instead of replacing i
  const code=app.slice(app.indexOf('function showIncomingCall('),app.indexOf('\nfunction showAuth(',app.indexOf('function showIncomingCall(')));
  const context={state:{blockedIds:[],users:[]},call:{active:null},incomingCall:null,sounds:{startRing(){}},modalType:'custom-status',modalDirty:true,imageUploads:0,$:()=>({}),canDismissModal,toast(){},showModal(){assert.fail('An incoming call replaced the editor.');}};
  const payload={user:{id:'u_caller',displayName:'Caller'}};vm.runInNewContext('('+code+')',context)(payload);assert.equal(context.incomingCall,payload);
+});
+
+test('explicit forum and media submit buttons publish on touch while mobile Enter stays a newline',async()=>{
+ const start=app.indexOf("  if (event.target.id === 'composer')",app.indexOf("document.addEventListener('submit'")),end=app.indexOf('\n  const form =',start);assert.ok(start>=0&&end>start);
+ for(const desktopEnter of [false,true]){let sent=0,prevented=0;const handler=vm.runInNewContext('(async event=>{'+app.slice(start,end)+'})',{desktopEnter,sendMessage:async()=>sent++});
+  for(const name of ['button[type=submit]','input[type=submit]']){await handler({target:{id:'composer'},submitter:{matches:selectors=>selectors.split(',').includes(name)},preventDefault:()=>prevented++});}
+  assert.equal(sent,2);await handler({target:{id:'composer'},submitter:null,preventDefault:()=>prevented++});assert.equal(sent,desktopEnter?3:2);assert.equal(prevented,3);
+ }
 });

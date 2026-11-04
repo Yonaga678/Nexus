@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 import { CONFIG } from './config.js';
 
 // Preview borrows existing call tracks. Rotation never captures, joins or owns them.
@@ -14,7 +15,7 @@ export function callPreviewSources(state, call, socketId = state.socketId) {
       const stream=local ? kind==='screen'?call.screenStream:call.cameraStream||call.localStream : kind==='screen'?peer?.screenStream:peer?.cameraStream;
       const track=stream?.getVideoTracks().find(track=>track.readyState==='live');if(!track)continue;
       const user=state.users.find(user=>user.id===person.userId);
-      sources.push({key:`${person.socketId}:${kind}`,kind,stream,track,userId:person.userId,name:user?.displayName||'Nexus user',local});
+      sources.push({key:`${person.socketId}:${kind}`,kind,stream,track,userId:person.userId,name:user?.displayName||t('Nexus user'),local});
     }
   }
   return sources;
@@ -94,9 +95,9 @@ export class CallPreview {
     if(!this.video || this.open.parentElement!==root)this.mount(root);
     this.visible=true;this.watch(sources);root.hidden=false;root.classList.toggle('is-paused',Boolean(source.track.muted));
     this.currentKey=source.key;this.currentStream=source.stream;
-    const label=`${source.name} · ${source.kind==='screen'?'Screen sharing':'Camera'}`;
+    const label=`${source.name} · ${source.kind==='screen'?t('Screen sharing'):t('Camera')}`;
     if(this.caption.textContent!==label)this.caption.textContent=label;
-    this.open.setAttribute('aria-label',`Return to call · ${label}`);this.open.title=`Return to call · ${label}`;
+    this.open.setAttribute('aria-label',t('Return to call · {0}',[label]));this.open.title=t('Return to call · {0}',[label]);
     if(this.video.srcObject!==source.stream){this.video.srcObject=source.stream;this.video.play().catch(()=>{});}
     else if(this.video.paused)this.video.play().catch(()=>{});
     this.ready();this.scheduleRotation(sources);return true;

@@ -1,0 +1,22 @@
+{
+  "version": "2.57.0",
+  "summary": "Better touch controls, easier posting and clearer server details.",
+  "items": [
+    {
+      "title": "Touch controls that respond",
+      "body": "Swipe supported dialog headers to close them, and hold profile details for member actions."
+    },
+    {
+      "title": "Post from your phone",
+      "body": "Create forum posts and publish media or files using the same buttons on every device."
+    },
+    {
+      "title": "Cleaner server details",
+      "body": "Official badges stay beside server names, and server menus only show useful separators."
+    },
+    {
+      "title": "A quick look at each update",
+      "body": "See new features once per version. You can turn update announcements off in Preferences."
+    }
+  ]
+}

@@ -2,6 +2,46 @@
 
 A website for communities, direct messages and WebRTC calls, with one persistent Node.js backend. This archive contains the website and its server; application trials and their build files are excluded.
 
+## Touch publishing and update announcements · 2.57.0
+
+Explicit **Create post**, **Publish** and Send buttons now work independently of the device's Enter-key behavior. Phones/tablets keep multiline Enter input while forum posts, replies and media/file posts use the same authorized submission path as desktop. Existing posting, attachment, slowmode and account safeguards remain active.
+
+View profile supports member actions by hold/right-click on its banner/identity. Read-only dialog headers support downward dismissal, including profiles, rules, topics, media viewers and update notes. Native scrolling, pinch, text selection and protected editing dialogs keep their existing behavior. Interactive summaries use touch-safe activation without the browser's default tap flash. Pointer capture is released before cleanup and sheet/player changes wait for the native release frame.
+
+Rule/join readers place a compact official shield beside the server name in both desktop and phone identity rows. The server dropdown omits its separator when Leave server is the only visible action.
+
+**Settings → Preferences → Updates → Update announcements** is on by default and searchable. An eligible current-version **What's new** dialog appears once; acknowledgment follows the account across devices and queued offline sync. It waits for active calls, uploads, drafts, open dialogs and focused editors. A stale tab cannot overwrite a newer acknowledgment. The new dialog and preference support all five existing interface languages. See [update announcements](docs/UPDATE_ANNOUNCEMENTS.md) and [validation](docs/VALIDATION.md).
+
+Apply the complete archive, retain `.env`, `data/` and external paths, restart Nexus and reload clients. Schema 18, dependency pins, original-only media, Nexus/Orbit, five colors, production sounds and the original community setup bundle are retained.
+
+## Normal-flow system channels and balanced sidebars · 2.56.1
+
+**Server overview** and **Server rules** are the first two channel-style entries, outside all categories. Both scroll with the normal list and share its row geometry. Their order is fixed; they cannot be moved, categorized, edited or deleted. Neither appears in the server dropdown/context menu. Server rules opens the existing reader without replacing the active conversation or its history. Actual joins and missing last-channel history still open Overview; valid last channels remain restored.
+
+Settings sidebars expand to 248–320 px and rules/join sidebars to 280–380 px when the viewport permits. Rules identity, description and section links share an inset; the document and heading align. The banner and heading share a 112 px minimum header rhythm. Phone drawers/outline and continuous short-screen scrolling remain available. Roomier dialog maxima are retained.
+
+Visible call, screen-share, camera-inset and attachment-viewer videos request suppression of the browser's built-in Picture in picture UI. Nexus's own floating-call action and native-video fallback retain their existing behavior. Browsers/OS may override native-UI hints; no browser preferences are changed. See [installation and floating calls](docs/INSTALL_AND_FLOATING_CALL.md) and [validation](docs/VALIDATION.md).
+
+Apply the full archive, preserve `.env`, `data/` and external data paths, restart Nexus and reload clients. Original-only file storage, schema 18, dependency pins, five colors, Nexus/Orbit, production sounds and the community setup bundle are unchanged.
+
+## Fixed server overview, roomier settings and original uploads · 2.56.0
+
+**Server overview** is the fixed first entry in each server's channel list, above every category, and remains visible when scrolling. It cannot be moved, categorized, edited or deleted. New joins open it. Returning to a server restores a valid last channel; missing or inaccessible history opens Overview. It is removed from the server dropdown.
+
+Account, server and channel settings, Server rules and Before you join use wider, taller sidebar layouts when space permits. Phones and short windows retain contained drawers and scrolling. Appearance now offers **Original, Ocean, Violet, Forest and Graphite**, with Original first, and only **Nexus** and **Orbit**. Removed theme/color choices map to supported choices without clearing other preferences.
+
+Uploads stay exactly as sent. The server stores original files on disk and only metadata/access records in SQLite. There is no FFmpeg dependency, conversion worker, historical scan, derivative generation or viewer readiness polling. Native browser decoding handles playback; an unsupported original has an explanation and an original-download action where permitted. Disk space, upload/download bandwidth and ordinary metadata writes still apply. See [original media behavior](docs/VIDEO_PLAYBACK.md).
+
+Apply the complete archive, preserve `.env`, `data/` and any external data paths, restart Nexus and reload clients. Schema 18, dependency pins, supported Node versions, production sounds and all original community setup assets are retained. Legacy conversion rows/caches are left untouched and inactive. See [validation](docs/VALIDATION.md).
+
+## Language, time format and settings search · 2.55.0
+
+**Settings → Preferences → Language & time** appears directly after **Notifications · Always on**. Choose English (default), Română, Magyar, Polski or 简体中文, with locally bundled flags. Message and administrative timestamps support 24-hour (default), 12-hour or the device's clock format. Both preferences follow the signed-in account, apply immediately and sync after an offline edit. Usernames, messages, server/channel names, rules and unsaved text retain their original content.
+
+Account, server and channel settings share a search field in their navigation. Search English or the selected interface language, select a result to open its section and highlight the option. Server permission names are searchable individually. Phone settings expose the same search in the sections drawer. Search never changes a control, submits a form or discards unsaved edits.
+
+Apply the full archive, keep `.env` and `data/`, restart Nexus and reload clients. Schema 18, dependency pins, supported Node versions and original setup assets remain compatible. See [language and search](docs/LANGUAGE_AND_SETTINGS.md) and [validation](docs/VALIDATION.md).
+
 ## Background-call card visibility · 2.54.3
 
 The green call card appears only while an active room/DM call is running outside its main call view. Opening or returning to that exact voice/call view hides the card completely, including the phone footer space. Navigating to text, discovery or another page shows the background call and its Return, floating-window and Disconnect actions. The same DM's text view remains a background-call view. Leaving the call removes the card everywhere.
@@ -188,7 +228,7 @@ Settings → Preferences → Animations now controls animated images as well as 
 
 ## Video playback and navigation
 
-For automatic compatible video copies, install FFmpeg with H.264/AAC encoders on the VPS/Node host. Set `FFMPEG_PATH` only when its executable is not on the service PATH, then restart Nexus. Every completed video upload enters a persistent background queue automatically. Existing videos are discovered in small batches. One encoder works at a time; the viewer has no optimization button or preparation notice and uses the private fast-start MP4 when ready. Original files remain unchanged. See [video setup and budgets](docs/VIDEO_PLAYBACK.md).
+Videos, images, audio and documents are stored and served as uploaded, without conversion or recompression. Playback uses the original file and the browser's supported codecs; downloads retain the original bytes and the existing permission checks. SQLite stores metadata, not video/image contents. No extra host media tools are required. See [original file playback](docs/VIDEO_PLAYBACK.md).
 
 In the image viewer, use the mouse wheel to zoom around the cursor and drag an enlarged image with the primary mouse button. Fit restores the centered view; native touch scrolling/pinch and media navigation remain available. The video viewer retains native playback controls in short landscape screens. Live camera dimensions update when capture rotates, without reopening devices. Last server channels, DM and section are retained separately for each account in the browser, including a new tab or installed-site launch on the same origin. Restoring a voice/stage page never automatically joins its call. This history is local to each browser/device and does not transfer to a different origin or account.
 
@@ -215,7 +255,7 @@ Existing accounts do not gain a verified email or recovery codes automatically. 
 - Per-person listening volume from 0–200%, local mute/reset, plus right-click/long-press menus for members, DMs, servers, channels, categories, messages, forum posts, attachments and editable artwork. Keyboard users can open menus with Shift+F10 and navigate their actions with arrows.
 - Attached microphone/speaker/camera selectors and a screen quality/audio menu, plus Settings → Voice & video, local hardware choices and a speaker test.
 - Camera/screen targets through 4K, 15–60 FPS and encoding ceilings through 100 Mbps; actual capture/network quality can be lower.
-- Responsive layouts, resizable panels, a one-row local profile, sidebar navigation for account/server/channel settings, gestures, themed dropdowns and sixteen dark palettes.
+- Responsive layouts, resizable panels, a one-row local profile, sidebar navigation for account/server/channel settings, gestures, themed dropdowns, five dark color palettes and the Nexus/Orbit interface themes.
 
 Microphone/camera permission is requested through normal call and device-selection actions, without separate Allow buttons. Opening Settings alone does not start capture. Temporary device-name discovery releases its tracks; browser/OS consent still controls access and cannot be forced by a website. Per-person volume and local mute are saved for your account on this device and apply to every connection from that user. The selected speaker, deafen, blocks and server restrictions remain authoritative for playback.
 

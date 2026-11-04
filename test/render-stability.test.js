@@ -16,7 +16,7 @@ test('conversation changes reconcile the existing canvas and invalidate identica
 });
 test('automatic client updates wait while hidden or when a member has an unsent draft',()=>{
  const doc={hidden:false},input={value:''},state={user:{id:'u_qa'},sending:false,pending:[]},call={active:null,joining:false};
- const context=vm.createContext({document:doc,state,call,modalType:'',imageUploads:0,$:()=>input});vm.runInContext(refreshSource,context);
+ const context=vm.createContext({t:value=>value,uiHTML:(parts,...values)=>String.raw({raw:parts},...values),document:doc,state,call,modalType:'',imageUploads:0,$:()=>input});vm.runInContext(refreshSource,context);
  assert.equal(context.canRefreshClient(),true);
  for(const value of ['A draft',' ','\n']){input.value=value;assert.equal(context.canRefreshClient(),false);}
  input.value='';doc.activeElement={id:'message-input'};assert.equal(context.canRefreshClient(),false);doc.activeElement=null;doc.hidden=true;assert.equal(context.canRefreshClient(),false);doc.hidden=false;
@@ -53,11 +53,11 @@ test('parent reconciliation cannot leave an old message/typing cache that skips 
 test('retired compact settings are ignored without losing existing account preferences',()=>{
  const {normalizePreferences,installPreferences,PREFERENCE_DEFAULTS}=require('../server/preferences');
  assert.equal(Object.hasOwn(PREFERENCE_DEFAULTS,'compact'),false);
- assert.deepEqual(normalizePreferences({compact:true,palette:'gold',motion:false}),{palette:'gold',motion:false});
+ assert.deepEqual(normalizePreferences({compact:true,palette:'gold',motion:false}),{palette:'coral',motion:false});
  assert.throws(()=>normalizePreferences({compact:'yes'}),/valid account/);
  const row={preferences:JSON.stringify({compact:true,palette:'mint',soundVolume:31,motion:false}),revision:8,updatedAt:'2026-10-29'};
  const {snapshot}=installPreferences({get(){},patch(){}},{db:{prepare:()=>({get:()=>row})},auth(){},HttpError:Error,emitUsers(){}});
- const result=snapshot('u_qa');assert.equal(result.preferences.palette,'mint');assert.equal(result.preferences.soundVolume,100);assert.equal(result.preferences.motion,false);assert.equal(result.revision,8);assert.equal(Object.hasOwn(result.preferences,'compact'),false);
+ const result=snapshot('u_qa');assert.equal(result.preferences.palette,'green');assert.equal(result.preferences.soundVolume,100);assert.equal(result.preferences.motion,false);assert.equal(result.revision,8);assert.equal(Object.hasOwn(result.preferences,'compact'),false);
 });
 
 test('custom-status updates patch existing labels and bubbles without replacing avatars or chat nodes',()=>{
@@ -75,7 +75,7 @@ test('custom-status Save and Reset persist only custom text, preserve presence a
  for(const message of ['A custom message','']){
   const user={id:'u_self',displayName:'Self',preferredStatus:'dnd'},controls=[{disabled:false},{disabled:false}],form={dataset:{},isConnected:true,querySelectorAll:()=>controls},calls=[];
   const state={user:{...user},users:[{...user}]};
-  const run=vm.runInNewContext('('+source+')',{state,modalType:'custom-status',modalDirty:true,async request(route,options){calls.push(options.body);assert.equal(route,'/api/profile');assert.equal(controls[0].disabled,true);return {user:{id:user.id,customStatus:message}};},closeModal(){calls.push('close');},renderChrome(){calls.push('chrome');},patchUserPresence(){calls.push('patch');},toast(){},renderAll(){assert.fail('Custom status rebuilt the chat.');}});
+  const run=vm.runInNewContext('('+source+')',{t:value=>value,state,modalType:'custom-status',modalDirty:true,async request(route,options){calls.push(options.body);assert.equal(route,'/api/profile');assert.equal(controls[0].disabled,true);return {user:{id:user.id,customStatus:message}};},closeModal(){calls.push('close');},renderChrome(){calls.push('chrome');},patchUserPresence(){calls.push('patch');},toast(){},renderAll(){assert.fail('Custom status rebuilt the chat.');}});
   await run(message,form);assert.equal(Object.keys(calls[0]).join(','),'customStatus');assert.equal(calls[0].customStatus,message);assert.equal(state.user.preferredStatus,'dnd');assert.equal(state.user.customStatus,message);assert.equal(state.users[0].customStatus,message);assert.deepEqual(calls.slice(1),['close','chrome','patch']);assert.ok(controls.every(control=>!control.disabled));assert.equal(form.dataset.saving,undefined);
  }
 });

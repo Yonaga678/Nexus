@@ -1,3 +1,4 @@
+import { html as uiHTML, t } from './i18n.js';
 import { icon } from './icons.js';
 
 // These actions do not require leaving an active message editor.
@@ -17,7 +18,7 @@ export const ATTACHMENT_CHOICES = Object.freeze({
 });
 
 export function attachmentMenuMarkup({ camera = false } = {}) {
-  return `<section class="attachment-menu" aria-label="Add an attachment"><div class="picker-heading"><strong>Add an attachment</strong><button type="button" class="icon-button" data-action="close-picker" aria-label="Close attachment menu">${icon('close')}</button></div>${Object.entries(ATTACHMENT_CHOICES).filter(([key]) => camera || !['photo','video'].includes(key)).map(([key, value]) => `<button type="button" class="attachment-choice" data-action="attachment-source" data-source="${key}">${icon(value.icon, 22)}<span><strong>${value.label}</strong><small>${value.description}</small></span>${icon('chevron', 16)}</button>`).join('')}</section>`;
+  return uiHTML`<section class="attachment-menu" aria-label="Add an attachment"><div class="picker-heading"><strong>Add an attachment</strong><button type="button" class="icon-button" data-action="close-picker" aria-label="Close attachment menu">${icon('close')}</button></div>${Object.entries(ATTACHMENT_CHOICES).filter(([key]) => camera || !['photo','video'].includes(key)).map(([key, value]) => uiHTML`<button type="button" class="attachment-choice" data-action="attachment-source" data-source="${key}">${icon(value.icon, 22)}<span><strong>${value.label}</strong><small>${value.description}</small></span>${icon('chevron', 16)}</button>`).join('')}</section>`;
 }
 
 export function chooseAttachment(input, source) {

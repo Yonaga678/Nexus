@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 // UI thresholds are centralized here; server limits remain authoritative.
 export const CHAT_CONFIG = Object.freeze({ bottomDistance: 96, groupMinutes: 5, maxRenderedMessages: 350, uploadRetries: 12, uploadRetryMs: 1000 });
 export const EMOJI_GROUPS = Object.freeze({
@@ -26,14 +27,14 @@ export function groupMessage(previous, current) {
 const delay = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 export async function uploadFile(file, { request, config, purpose = 'attachment', serverId, onProgress = () => {}, wait = delay, signal }) {
   const max = purpose === 'profile' ? config.maxProfileBytes : ['server','channel','role'].includes(purpose) ? config.maxServerImageBytes : config.maxUploadBytes;
-  if (file.size > max) throw new Error('Files can be up to 5 GB each.');
-  const pause=async milliseconds=>{if(!signal)return wait(milliseconds);if(signal.aborted)throw new DOMException('Upload cancelled.','AbortError');return new Promise((resolve,reject)=>{const abort=()=>reject(new DOMException('Upload cancelled.','AbortError'));signal.addEventListener('abort',abort,{once:true});wait(milliseconds).then(()=>{signal.removeEventListener('abort',abort);resolve();},error=>{signal.removeEventListener('abort',abort);reject(error);});});};
+  if (file.size > max) throw new Error(t('Files can be up to 5 GB each.'));
+  const pause=async milliseconds=>{if(!signal)return wait(milliseconds);if(signal.aborted)throw new DOMException(t('Upload cancelled.'),'AbortError');return new Promise((resolve,reject)=>{const abort=()=>reject(new DOMException(t('Upload cancelled.'),'AbortError'));signal.addEventListener('abort',abort,{once:true});wait(milliseconds).then(()=>{signal.removeEventListener('abort',abort);resolve();},error=>{signal.removeEventListener('abort',abort);reject(error);});});};
   const query = new URLSearchParams({ purpose, ...(serverId ? { serverId } : {}) });
   const upload = await request(`/api/uploads/start?${query}`, { method: 'POST', body: { name: file.name, size: file.size }, signal });
   let offset = 0, failures = 0, needsStatus = false;
   try {
     while (offset < file.size) {
-      if(signal?.aborted)throw new DOMException('Upload cancelled.','AbortError');
+      if(signal?.aborted)throw new DOMException(t('Upload cancelled.'),'AbortError');
       try {
         if(needsStatus){const saved=await request(`/api/uploads/${upload.id}`,{signal});if(saved.files)return saved.files[0];offset=saved.received;needsStatus=false;if(offset>=file.size)break;}
         const data = file.slice(offset, Math.min(file.size, offset + upload.chunkBytes));
@@ -42,7 +43,7 @@ export async function uploadFile(file, { request, config, purpose = 'attachment'
       } catch (error) {
         if(error.name==='AbortError'||signal?.aborted)throw error;
         if (error.status && ![409, 429, 502, 503, 504].includes(error.status)) throw error;
-        if (++failures > CHAT_CONFIG.uploadRetries) throw new Error('Upload paused after repeated connection failures. Select the file again to retry.');
+        if (++failures > CHAT_CONFIG.uploadRetries) throw new Error(t('Upload paused after repeated connection failures. Select the file again to retry.'));
         onProgress({ percent: Math.round(offset / file.size * 100), paused: true });
         await pause(Math.min(30000, CHAT_CONFIG.uploadRetryMs * 2 ** Math.min(failures, 5)));
         needsStatus=true;

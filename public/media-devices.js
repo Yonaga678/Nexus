@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 // Hardware identifiers belong to this browser and account, never to synced preferences.
 export const MEDIA_CONFIG = Object.freeze({
   storagePrefix: 'nexus.media.', deviceIdMaxLength: 512, audioBitrate: 128000, screenAudioBitrate: 192000,
@@ -54,10 +55,10 @@ export function screenCaptureConstraints(value) {
     systemAudio: prefs.screenAudio ? 'include' : 'exclude', windowAudio: prefs.screenAudio ? 'window' : 'exclude' };
 }
 export function mediaError(error) {
-  if (error?.name === 'NotAllowedError' || error?.name === 'SecurityError') return 'Device access was denied. Allow access in your browser, then choose the device again.';
-  if (error?.name === 'NotFoundError' || error?.name === 'OverconstrainedError') return 'The selected device or quality is unavailable. Reconnect it or choose another option.';
-  if (error?.name === 'NotReadableError' || error?.name === 'AbortError') return 'The device could not be opened. Close other apps using it and try again.';
-  return error?.message || 'The media setting could not be applied.';
+  if (error?.name === 'NotAllowedError' || error?.name === 'SecurityError') return t('Device access was denied. Allow access in your browser, then choose the device again.');
+  if (error?.name === 'NotFoundError' || error?.name === 'OverconstrainedError') return t('The selected device or quality is unavailable. Reconnect it or choose another option.');
+  if (error?.name === 'NotReadableError' || error?.name === 'AbortError') return t('The device could not be opened. Close other apps using it and try again.');
+  return error?.message || t('The media setting could not be applied.');
 }
 
 export class MediaPreferences {
@@ -97,7 +98,7 @@ export class MediaPreferences {
   }
   async prepare(kind, preferences = this.preferences) {
     if (!['microphone', 'camera'].includes(kind)) return this.refresh();
-    if (!this.mediaDevices?.getUserMedia) throw new Error('Device access needs HTTPS and a supported browser.');
+    if (!this.mediaDevices?.getUserMedia) throw new Error(t('Device access needs HTTPS and a supported browser.'));
     if (this.devices.some(device => device.kind === DEVICE_KINDS[kind] && device.label)) return this.refresh();
     if (this.preparations.has(kind)) return this.preparations.get(kind);
     const revision = this.revision;
@@ -116,8 +117,8 @@ export class MediaPreferences {
     try { await task; } finally { if (this.preparations.get(kind) === task) this.preparations.delete(kind); }
   }
   async chooseSpeaker(deviceId) {
-    if (this.busy) throw new Error('Wait for the current device change to finish.');
-    if (!this.outputSupported) throw new Error('This browser uses the system audio output. Choose your speakers in your device settings.');
+    if (this.busy) throw new Error(t('Wait for the current device change to finish.'));
+    if (!this.outputSupported) throw new Error(t('This browser uses the system audio output. Choose your speakers in your device settings.'));
     // Call the permission picker before awaiting anything: browsers require a user gesture.
     const revision = this.revision, choice = deviceId && this.mediaDevices?.selectAudioOutput ? this.mediaDevices.selectAudioOutput({ deviceId }) : null;
     const selected = choice ? (await choice).deviceId : deviceId;
@@ -125,14 +126,14 @@ export class MediaPreferences {
     await this.update({ speakerId: selected || '' }, { force: true }); await this.refresh();
   }
   async requestSpeaker() {
-    if (this.busy) throw new Error('Wait for the current device change to finish.');
-    if (!this.outputSupported || !this.mediaDevices?.selectAudioOutput) throw new Error('Choose an available output from the list or use your system sound settings.');
+    if (this.busy) throw new Error(t('Wait for the current device change to finish.'));
+    if (!this.outputSupported || !this.mediaDevices?.selectAudioOutput) throw new Error(t('Choose an available output from the list or use your system sound settings.'));
     const revision = this.revision, choice = this.mediaDevices.selectAudioOutput({ deviceId: this.preferences.speakerId });
     const selected = await choice; if (revision !== this.revision) return;
     await this.update({ speakerId: selected.deviceId }, { force: true }); await this.refresh();
   }
   async update(patch, { force = false } = {}) {
-    if (this.busy) throw new Error('Wait for the current device change to finish.');
+    if (this.busy) throw new Error(t('Wait for the current device change to finish.'));
     const previous = this.preferences, next = normalizeMediaPreferences({ ...previous, ...patch });
     if (!force && JSON.stringify(next) === JSON.stringify(previous)) return;
     const revision = this.revision; this.busy = true; this.error = ''; this.changed();
@@ -154,7 +155,7 @@ export class CallAudioOutput {
   restore(deviceId) { this.deviceId = deviceId; this.busy = false; ++this.revision; this.onReady(); }
   async setDevice(deviceId) {
     const previous = this.deviceId, elements = [...this.getElements()], probe = this.createElement(), startingRevision = this.revision;
-    if (deviceId && !probe.setSinkId) throw new Error('This browser uses the system audio output. Choose your speakers in your device settings.');
+    if (deviceId && !probe.setSinkId) throw new Error(t('This browser uses the system audio output. Choose your speakers in your device settings.'));
     if (!probe.setSinkId) { this.deviceId = ''; return; }
     await probe.setSinkId(deviceId);
     if (this.revision !== startingRevision) return;

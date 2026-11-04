@@ -1,3 +1,6 @@
+import { configureLocale, html as uiHTML, t, normalizeLanguage, normalizeTimeFormat } from './i18n.js';
+import { createSettingsSearch } from './settings-search.js';
+import { formatDateTime } from './date-time.js';
 import {ReactionDirectory,reactionDialogMarkup,reactionPeopleMarkup,reactionOptionsMarkup} from './reactions.js';
 import { blockedResultsMarkup,moderationResultsMarkup } from './people-settings.js';
 import { applyTheme,applyScrollbarVisibility } from './themes.js';
@@ -11,6 +14,7 @@ import { contextMenuModel, contextMenuMarkup, resolveContextTarget, CONTEXT_MENU
 import { auditEntryMarkup } from './audit.js';
 import { authScreenMarkup, accountSecurityMarkup, recoveryEmailFormMarkup, recoveryCodesFormMarkup, recoveryCodesMarkup, readRecoveryFragment, SECURITY_UI_CONFIG } from './security-ui.js';
 import { ClientUpdates, CLIENT_METADATA } from './client-update.js';
+import { ReleaseAnnouncements, releaseNotesMarkup } from './release-announcements.js';
 import { DiscoverySearch } from './discovery.js';
 import { Tooltips } from './tooltips.js';
 import { CHAT_CONFIG, CHANNEL_TYPES, isVoice, isForum, isCollection, mentionMatch, uploadFile, normalizeUsernameQuery } from './chat-tools.js';
@@ -32,7 +36,7 @@ import { ViewportLayout } from './viewport.js';
 import { BrowserNotifications, conversationIsInFocus, messageWantsAlert, messageIsOwn } from './notifications.js';
 import { attachmentMenuMarkup, chooseAttachment, installComposerInteractions } from './composer-interactions.js';
 import { finishStartup } from './startup.js';
-import { validChannelHistory, lastServerChannel, readNavigation, saveNavigation } from './navigation.js';
+import { NAVIGATION_CONFIG, validChannelHistory, lastServerChannel, readNavigation, saveNavigation } from './navigation.js';
 import { VoiceSnapshots } from './voice-state.js';
 import { ImageViewer } from './image-viewer.js';
 import { applyPalette } from './appearance.js';
@@ -58,10 +62,13 @@ const DEFAULT_PREFERENCES = { ...SYNC_DEFAULTS, members: false, notifications: t
 const $ = selector => document.querySelector(selector);
 const e = UI.escape;
 const settingsNavigation = createSettingsNavigation($('#modal-root'), { beforeOpen: () => { closePopover(); tooltips.hide(); } });
+const settingsSearch = createSettingsSearch($('#modal-root'), {navigate:tab=>{const button=[...$('#modal-root').querySelectorAll('[data-settings-key]')].find(item=>item.dataset.settingsKey===tab);button?.click();},onSelect:()=>settingsNavigation.close(),getExtraEntries:(scope,tabs)=>scope==='server-settings'?(state.config.permissionDefinitions||[]).flatMap(item=>/^[a-zA-Z]+$/.test(item.key)?tabs.filter(([tab])=>tab==='roles'||tab==='permissions'&&item.defaultEnabled).map(([tab,title])=>({tab,title,label:item.label,keywords:[item.description,item.group,t(item.description),t(item.group)].join(' '),selector:'[data-'+(tab==='permissions'?'default':'role')+'-permission='+item.key+']'})):[]):[]});
 const readLocal = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
 let preferences = enforcePreferences({ ...DEFAULT_PREFERENCES, ...readLocal(CONFIG.preferencesKey, {}), notifications:true });
 // Retired density choices must not change the shared message layout.
 delete preferences.compact;
+configureLocale(preferences);
+let localeRefreshQueued=false;
 let state = {
   clientVersion: CLIENT_METADATA.version,
   screenCaptureAvailable: typeof navigator.mediaDevices?.getDisplayMedia === 'function', user: null, users: [], blockedIds: [], servers: [], dms: [], voice: [], config: { ...CONFIG },
@@ -165,7 +172,7 @@ const mediaDiagnostics = new MediaDiagnostics({
 });
 window.addEventListener('focus',()=>{if(state.user)mediaPreferences.refresh().catch(()=>{});});
 const callPreview = new CallPreview({ getState:()=>state, getCall:()=>call, getSocketId:()=>socket?.id, getRoot:()=>$('#call-preview'), onChange:()=>renderDock() });
-const callWindow = new CallWindow({getState:()=>state,getCall:()=>call,getSocketId:()=>socket?.id,getAppearance:()=>preferences,getLabel:()=>UI.conversationName(state,call.active?.conversationId),onAction:handleFloatingCallAction,onError:message=>toast(message,true),onChange:value=>{state.callWindow=value;for(const button of document.querySelectorAll('.floating-call-button')){button.classList.toggle('active',value.open);button.setAttribute('aria-pressed',String(value.open));button.setAttribute('aria-label',value.open?'Close floating call':'Open floating call');button.title=value.open?'Close floating call':'Open floating call';}}});
+const callWindow = new CallWindow({getState:()=>state,getCall:()=>call,getSocketId:()=>socket?.id,getAppearance:()=>preferences,getLabel:()=>UI.conversationName(state,call.active?.conversationId),onAction:handleFloatingCallAction,onError:message=>toast(message,true),onChange:value=>{state.callWindow=value;for(const button of document.querySelectorAll('.floating-call-button')){button.classList.toggle('active',value.open);button.setAttribute('aria-pressed',String(value.open));button.setAttribute('aria-label',value.open?t('Close floating call'):t('Open floating call'));button.title=value.open?t('Close floating call'):t('Open floating call');}}});
 const appInstall = new AppInstall({onChange:value=>{state.appInstallation=value;if(state.user)syncMarkup($('#workspace-nav'),UI.renderNavigation(state));}});
 appInstall.start();
 const panels=new SidebarResize({getPreferences:()=>preferences,onSave:()=>savePreferences()});
@@ -174,7 +181,7 @@ let joinPreview=null;
 const reactionDirectory=new ReactionDirectory({request,getAccountId:()=>state.user?.id,isOpen:()=>modalType==='reactions',
   onResult:(result,view)=>{for(const user of result.users){const index=state.users.findIndex(item=>item.id===user.id);if(index<0)state.users.push(user);else state.users[index]={...state.users[index],...user};}const root=$('#reaction-people');if(root){const key=view.emoji+'/'+view.offset,reset=root.dataset.reactionPage!==key;syncMarkup(root,reactionPeopleMarkup(result));if(reset)root.querySelector('.reaction-person-list')?.scrollTo(0,0);root.dataset.reactionPage=key;}const filter=$('#reaction-emoji-filter');if(filter){syncMarkup(filter,reactionOptionsMarkup(messageForUI(view.messageId),view.emoji));filter.value=view.emoji;selectMenus.sync(filter);}},
   onLoading:busy=>{const root=$('#reaction-people');if(root){root.setAttribute('aria-busy',String(busy));for(const button of root.querySelectorAll('[data-action=reaction-page]')){if(busy){button.dataset.wasDisabled=String(button.disabled);button.disabled=true;}else if(button.dataset.wasDisabled!==undefined){button.disabled=button.dataset.wasDisabled==='true';delete button.dataset.wasDisabled;}}}},
-  onError:error=>{const root=$('#reaction-people');if(root)syncMarkup(root,`<p class="field-hint" role="alert">${e(error.message||'Could not load reactions.')}</p><button class="button-secondary" data-action="retry-reactions">Try again</button>`);}
+  onError:error=>{const root=$('#reaction-people');if(root)syncMarkup(root,uiHTML`<p class="field-hint" role="alert">${e(error.message||t('Could not load reactions.'))}</p><button class="button-secondary" data-action="retry-reactions">Try again</button>`);}
 });
 function showReactions(messageId,emoji) {const message=messageForUI(messageId);emoji ||= message?.reactions?.[0]?.emoji;if(!message||!emoji)return false;showModal(reactionDialogMarkup(message,emoji),{type:'reactions'});reactionDirectory.open(messageId,emoji);return true;}
 
@@ -188,7 +195,7 @@ const browserNotifications=new BrowserNotifications({request,getPreferences:()=>
 });
 const clientUpdates = new ClientUpdates({ onUpdate: () => {
   if (canRefreshClient()) location.reload();
-  else notices.show('A new Nexus version is ready.', false, { duration: 0, action: { name: 'reload-client', label: 'Reload' } });
+  else notices.show(t('A new Nexus version is ready.'), false, { duration: 0, action: { name: 'reload-client', label: t('Reload') } });
 } });
 function canRefreshClient() { return !document.hidden && Boolean(state.user) && !call.active && !call.joining && !modalType && !state.sending && !state.pending.length && !imageUploads && document.activeElement?.id !== 'message-input' && !($('#message-input')?.value || ''); }
 const artworkEditor=new ArtworkEditor();
@@ -197,7 +204,17 @@ const tooltips=new Tooltips();
 const animatedMedia=new AnimatedMedia({motion:preferences.motion!==false,providerStill:source=>lookupGiphyStill({key:state.config.giphyApiKey,source})});
 const discoverySearch=new DiscoverySearch({request,onChange:()=>{if(modalType==='search:discovery')syncMarkup($('#search-results'),UI.discoverySearchMarkup(discoverySearch));}});
 const chatScroll=new ChatScroll({getFollow:()=>followChat,setFollow:value=>{followChat=value;if(value)unreadBelow=0;},getHistory:()=>state.historyWindow,motion:()=>preferences.motion!==false&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches,onChange:()=>{updateScrollButton();if(UI.activeConversation(state)?.unread)markRead(state.activeConv);}});
-const preferenceSync=new PreferenceSync({request,onApply:values=>{Object.assign(preferences,values);persistLocalPreferences();applyPreferences();refreshSettingsControls();},onStatus:()=>{}});
+const preferenceSync=new PreferenceSync({request,onApply:values=>{Object.assign(preferences,values);persistLocalPreferences();applyPreferences();refreshSettingsControls();releaseAnnouncements.check();},onStatus:()=>{}});
+
+const releaseAnnouncements=new ReleaseAnnouncements({
+  getSession:()=>({userId:state.user?.id,version:state.clientVersion||state.config.version,preferences}),
+  canShow:()=>Boolean(state.user&&state.connected&&!document.hidden&&!$('#auth-screen')&&!$('#app').inert&&!modalType&&!call.active&&!call.joining&&!state.sending&&!state.pending.length&&!imageUploads&&!document.activeElement?.matches('input,textarea,select,[contenteditable=true]')&&!$('#popover-root').children.length&&!($('#message-input')?.value||'').trim()),
+  load:()=>request('/release-notes.json?build='+encodeURIComponent(CLIENT_METADATA.buildId),{cache:'no-store'}),
+  show:notes=>{showModal(releaseNotesMarkup(notes),{type:'release-notes'});return true;},
+  markSeen:version=>{preferences.seenReleaseVersion=version;savePreferences();preferenceSync.flush();},
+});
+window.addEventListener('focus',()=>releaseAnnouncements.check());
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)releaseAnnouncements.check();});
 
 // Browsers permit audio after a deliberate user gesture. Never queue surprise audio.
 for (const eventName of ['pointerdown', 'keydown']) document.addEventListener(eventName, () => {
@@ -211,7 +228,33 @@ function savePreferences() {
   persistLocalPreferences();applyPreferences();preferenceSync.queue(preferences);
   if (!preferences.sounds || !Number(preferences.soundVolume)) sounds.stopAll();
 }
+function refreshLocaleUI() {
+  localeRefreshQueued=false;
+  if(!state.user)return;
+  const input=$('#message-input'),draft=input?.value,selection=input?[input.selectionStart,input.selectionEnd]:null;
+  const modal=$('#modal-root'),content=modal.querySelector('.modal-content');
+  const controls=[...modal.querySelectorAll('input,textarea,select')].map(node=>({id:node.id,name:node.name,value:node.value,checked:node.checked,selection:node.tagName==='TEXTAREA'?[node.selectionStart,node.selectionEnd]:null}));
+  const page=modal.querySelector('[data-settings-page]'),scroll=page?.scrollTop||0,active=document.activeElement,focusId=active?.id,triggerId=active?.dataset?.selectTrigger;
+  selectMenus.close();tooltips.hide();closePopover();
+  renderAll({preservePosition:true});
+  if(state.view==='voice'){
+    const header=$('#main > .chat-header');if(header){const template=document.createElement('template');template.innerHTML=UI.chatHeader(state,UI.conversationName(state),{dm:Boolean(UI.activeConversation(state)?.peerId),voice:true});syncMarkup(header,template.content.firstElementChild.innerHTML);}
+    const grid=$('#main [data-action=clear-media-focus]');if(grid)grid.textContent=t('Grid view');
+  }
+  callWindow.update();
+  if(draft!==undefined&&$('#message-input')){$('#message-input').value=draft;if(selection)$('#message-input').setSelectionRange(...selection);resizeInput();}
+  if(content&&['settings','server-settings','channel-settings'].includes(modalType)){
+    // Reconcile labels while retaining unsaved values, the selected panel and scroll.
+    const selected=modal.querySelector('[data-settings-shell]')?.dataset.settingsActive;
+    const markup=modalType==='settings'?UI.settingsMarkup(state,settingsTab,preferences,profileDraft):modalType==='server-settings'?CommunityUI.serverAdminMarkup(state,UI.currentServer(state),serverDraft,serverSettingsTab,roleDraft,serverMemberId,memberRoleDrafts,false,memberSearch):(()=>{const server=state.servers.find(item=>item.channels.some(channel=>channel.id===modal.querySelector('[data-form=channel-settings]')?.dataset.id));return server?CommunityUI.channelSettingsMarkup(server,server.channels.find(channel=>channel.id===modal.querySelector('[data-form=channel-settings]')?.dataset.id)):null;})();
+    if(markup){syncMarkup(content,markup);if(selected)syncSettingsNavigation(modal,selected);for(const saved of controls){const node=saved.id?modal.querySelector('#'+CSS.escape(saved.id)):saved.name?[...modal.querySelectorAll('[name]')].find(item=>item.name===saved.name&&item.value===saved.value):null;if(!node)continue;if(node.tagName!=='SELECT'||[...node.options].some(option=>option.value===saved.value))node.value=saved.value;if(['checkbox','radio'].includes(node.type))node.checked=saved.checked;if(saved.selection)node.setSelectionRange(...saved.selection);}selectMenus.enhance();for(const select of modal.querySelectorAll('select'))selectMenus.sync(select);settingsNavigation.refresh();settingsSearch.refresh();if(modal.querySelector('[data-settings-page]'))modal.querySelector('[data-settings-page]').scrollTop=scroll;}
+  }
+  if(modalType==='release-notes'&&content&&releaseAnnouncements.notes){const offset=content.scrollTop;syncMarkup(content,releaseNotesMarkup(releaseAnnouncements.notes));content.scrollTop=offset;}
+  const focused=triggerId?modal.querySelector('[data-select-trigger="'+CSS.escape(triggerId)+'"]'):focusId?document.getElementById(focusId):active?.isConnected?active:null;focused?.focus({preventScroll:true});
+  refreshSettingsControls();
+}
 function applyPreferences() {
+  if(configureLocale(preferences)&&!localeRefreshQueued){localeRefreshQueued=true;queueMicrotask(refreshLocaleUI);}
   applyTheme(preferences.theme);applyScrollbarVisibility(preferences.showScrollbars);
   Object.assign(preferences,enforcePreferences(preferences),{notifications:true});
   document.body.classList.toggle('hide-message-times',preferences.showMessageTimestamps===false);
@@ -237,19 +280,20 @@ function refreshSettingsControls() {
     const node=$(`#modal-root [data-action=${action}]`);if(node){node.classList.toggle('on',Boolean(preferences[key]));node.setAttribute('aria-checked',String(Boolean(preferences[key])));}
   }
   for(const node of document.querySelectorAll('#modal-root [data-action=pref-chat]')){const checked=Boolean(preferences[node.dataset.key]);node.classList.toggle('on',checked);node.setAttribute('aria-checked',String(checked));}
+  for(const node of document.querySelectorAll('[data-preference-locale]')){node.value=preferences[node.dataset.preferenceLocale];selectMenus.sync(node);}
   for(const node of document.querySelectorAll('[data-preference-layout]')){node.value=preferences[node.dataset.preferenceLayout];selectMenus.sync(node);}
   for(const node of document.querySelectorAll('#modal-root [data-action=set-theme]')){const selected=node.dataset.theme===preferences.theme;node.classList.toggle('selected',selected);node.setAttribute('aria-pressed',String(selected));const indicator=node.querySelector('.theme-selection');if(indicator)indicator.textContent=selected?'✓':'';}
   for(const node of document.querySelectorAll('#modal-root [data-action=set-palette]')){const selected=node.dataset.palette===preferences.palette;node.classList.toggle('selected',selected);node.setAttribute('aria-pressed',String(selected));}
   const notifications=$('#notification-preferences');if(notifications)syncMarkup(notifications,UI.notificationPreferencesMarkup(preferences,state.notificationSettings));
 
 }
-function toast(message, error = false) {return notices.show(String(message),error);}
+function toast(message, error = false) {return notices.show(t(String(message)),error);}
 async function request(endpoint, options = {}, refreshSource = true) {
   const opts = { credentials: 'same-origin', ...options, headers: { ...options.headers } };
   if (options.body && !((options.body instanceof FormData || options.body instanceof Blob))) { opts.body = JSON.stringify(options.body); opts.headers['Content-Type'] = 'application/json'; }
   if (!['GET', 'HEAD', 'OPTIONS'].includes((opts.method || 'GET').toUpperCase()) && state.config.csrfToken) opts.headers['X-Nexus-CSRF'] = state.config.csrfToken;
   let response;
-  try { response = await fetch(endpoint, opts); } catch (error) { if(error.name==='AbortError')throw error; throw new Error('Nexus is unreachable. Check your connection and try again.'); }
+  try { response = await fetch(endpoint, opts); } catch (error) { if(error.name==='AbortError')throw error; throw new Error(t('Nexus is unreachable. Check your connection and try again.')); }
   const result = await response.json().catch(() => ({}));
   if (response.status === 403 && result.code === 'SOURCE_VERIFICATION_FAILED' && refreshSource && endpoint !== '/api/config') {
     const configResponse = await fetch('/api/config', { credentials: 'same-origin', cache: 'no-store' });
@@ -260,7 +304,7 @@ async function request(endpoint, options = {}, refreshSource = true) {
   }
   if (!response.ok) {
     if (response.status === 401 && state.user && !endpoint.includes('/auth/')) { socket?.disconnect(); call.leave(false); state.user = null; showAuth(); }
-    const error = new Error(result.error || 'This action could not be completed.'); error.status = response.status;error.code=result.code;error.moderation=result.moderation;error.messagePolicy=result.messagePolicy;error.retryAfterMs=result.retryAfterMs;error.ownedServers=result.ownedServers;throw error;
+    const error = new Error(result.error || t('This action could not be completed.')); error.status = response.status;error.code=result.code;error.moderation=result.moderation;error.messagePolicy=result.messagePolicy;error.retryAfterMs=result.retryAfterMs;error.ownedServers=result.ownedServers;throw error;
   }
   return result;
 }
@@ -288,7 +332,7 @@ async function openNotificationConversation(id) {
   try {
     if(!state.servers.flatMap(server=>server.channels).concat(state.dms).some(item=>item.id===id))await refreshWorkspace();
     if(state.servers.flatMap(server=>server.channels).concat(state.dms).some(item=>item.id===id))await selectConversation(id,{autoJoin:false});
-    else toast('This conversation is no longer available.',true);
+    else toast(t('This conversation is no longer available.'),true);
   }catch(error){toast(error.message,true);}
 }
 window.addEventListener('storage',event=>{
@@ -317,7 +361,7 @@ function renderMain({ bottom = false, preservePosition = false } = {}) {
   if (state.view === 'chat') { restoreComposer();watchComposer();renderTyping(); bindChatScroll(); if (bottom) scrollBottom();else if(oldTop!=null&&$('#message-scroll'))$('#message-scroll').scrollTop=oldTop; }
   if (state.view === 'voice') mediaView.update();
 }
-function renderAll(options) { renderChrome(); renderMain(options); renderDock(); }
+function renderAll(options) { renderChrome(); renderMain(options); renderDock(); releaseAnnouncements.check(); }
 function isBoard(){return isCollection(UI.activeConversation(state))||isForum(UI.activeConversation(state))&&!state.activeThread;}
 function scrollBottom(smooth=false) {if(!isBoard())chatScroll.bottom({smooth});}
 function updateScrollButton() {const button=$('#jump-latest'),node=$('#message-scroll');if(button){button.hidden=isBoard()||!showLatest({following:followChat,history:state.historyWindow,loading:state.loadingMessages,distance:chatScroll.distance(),unread:unreadBelow,scrollable:node&&node.scrollHeight>node.clientHeight+1});button.innerHTML=`${icon('arrowDown',18)}${unreadBelow?`${unreadBelow} new · `:''}Jump to latest`;}}
@@ -342,7 +386,7 @@ function refreshWorkspace() {
       result=await request('/api/bootstrap');
       // The first bootstrap supplies the signed-in account; later refreshes must retain it.
       if(state.user?.id!==accountId||(accountId&&result.user?.id!==accountId)||!voiceSnapshots.current(ticket))return;
-      if(!result.user?.id)throw new Error('Your account could not be loaded. Sign in again.');
+      if(!result.user?.id)throw new Error(t('Your account could not be loaded. Sign in again.'));
       const allowed=new Set(result.servers.flatMap(server=>server.channels).concat(result.dms).map(conversation=>conversation.id));
       result={...result,voice:voiceSnapshots.merge(ticket,result.voice,state.voice,allowed)};
     } finally { voiceSnapshots.finish(ticket); }
@@ -404,7 +448,7 @@ async function loadWorkspace() {
 async function connectRealtime() {
   if (!window.io) await new Promise((resolve, reject) => {
     const script = document.createElement('script'); script.src = '/socket.io/socket.io.js';
-    script.onload = resolve; script.onerror = () => reject(new Error('Live connection could not be loaded. Refresh to try again.')); document.head.append(script);
+    script.onload = resolve; script.onerror = () => reject(new Error(t('Live connection could not be loaded. Refresh to try again.'))); document.head.append(script);
   });
   socket?.disconnect();
   socket = window.io({ withCredentials: true, reconnection: true, reconnectionDelay: 1000, reconnectionDelayMax: 15000, randomizationFactor: 0.4, auth: { csrfToken: state.config.csrfToken } });
@@ -416,7 +460,7 @@ async function connectRealtime() {
       await refreshWorkspace();
       if (state.view === 'chat'&&followChat) await loadMessages(state.activeConv, true);
       renderChrome();syncConnectionBanner();preferenceSync.flush();sendActivity(true);
-      clientUpdates.check();browserNotifications.reconcile();
+      clientUpdates.check();browserNotifications.reconcile();releaseAnnouncements.check();
       if (call.resumeAfterReconnect) await call.reconnect();
     } catch (error) { toast(error.message, true); }
   });
@@ -433,7 +477,7 @@ async function connectRealtime() {
     else if (state.user) { renderChrome(); syncConnectionBanner(); clearTimeout(reconnectTimer); reconnectTimer = setTimeout(() => { if (state.user && navigator.onLine) socket.connect(); }, 5000); console.warn('[Nexus] Reconnecting:', error.message); }
   });
   socket.on('account:deleted',finishAccountDeletion);
-  socket.on('session:expired', () => { sounds.stopAll(); state.user = null; call.leave(false); showAuth(); toast('Your session expired. Sign in again.'); });
+  socket.on('session:expired', () => { sounds.stopAll(); state.user = null; call.leave(false); showAuth(); toast(t('Your session expired. Sign in again.')); });
   socket.on('blocks:updated', () => refreshBlockedView().catch(error=>toast(error.message,true)));
   socket.on('discovery:updated', () => { discoveryUpdatedAt = 0; if (state.homeTab === 'spaces' && state.view === 'home' && !state.activeServer) refreshDiscovery(true); });
   socket.on('conversation:deleted', async ({id}) => { if (state.lastDM === id) state.lastDM = null; if (state.activeConv === id) { state.activeConv = null; state.activeThread = null; state.messages = []; state.pending = []; state.view = 'home'; } await refreshWorkspace(); renderAll(); });
@@ -562,7 +606,12 @@ function selectServer(serverId) {
   if (!server) return;
   const c = lastServerChannel(server, state.lastChannels);
   if (c) return selectConversation(c.id,{autoJoin:false});
-  state.activeServer = serverId; state.activeThread = null; state.homeTab = 'spaces'; selectHome(true);
+  return selectServerOverview(serverId);
+}
+function selectServerOverview(serverId=state.activeServer) {
+  if(!state.servers.some(server=>server.id===serverId))return;
+  state.lastChannels[serverId]=NAVIGATION_CONFIG.overviewId;
+  state.activeServer=serverId;state.activeThread=null;state.homeTab='spaces';selectHome(true);
 }
 function selectHome(keepServer = false) {
   if (!keepServer && state.homeTab === 'inbox' && state.lastDM && state.dms.some(dm => dm.id === state.lastDM)) return selectConversation(state.lastDM);
@@ -579,8 +628,8 @@ function watchComposer() {
 }
 function syncComposerPlaceholder() {
   const input=$('#main .composer-row textarea');if(!input)return;
-  input.dataset.contextPlaceholder ||= input.getAttribute('placeholder') || 'Message';
-  const value=input.clientWidth<CONFIG.composerContextMinWidth?'Message':input.dataset.contextPlaceholder;
+  input.dataset.contextPlaceholder ||= input.getAttribute('placeholder') || t('Message');
+  const value=input.clientWidth<CONFIG.composerContextMinWidth?t('Message'):input.dataset.contextPlaceholder;
   if(input.placeholder!==value)input.placeholder=value;
 }
 function resizeInput() {
@@ -598,7 +647,7 @@ function renderPending() {
   const reply = $('#reply-area'), pending = $('#pending-area');
   if (reply) {
     const message = messageForUI(state.replyTo);
-    reply.innerHTML = message ? `<div class="reply-bar">${icon('reply', 13)}Replying to <strong>${e(userFor(message.authorId).displayName)}</strong><button type="button" class="icon-button" data-action="cancel-reply" aria-label="Cancel reply">${icon('close', 13)}</button></div>` : '';
+    reply.innerHTML = message ? uiHTML`<div class="reply-bar">${icon('reply', 13)}Replying to <strong>${e(userFor(message.authorId).displayName)}</strong><button type="button" class="icon-button" data-action="cancel-reply" aria-label="Cancel reply">${icon('close', 13)}</button></div>` : '';
   }
   if (pending) {
     if(!state.pending.length)pending.replaceChildren();
@@ -607,8 +656,8 @@ function renderPending() {
       const live=new Set();
       state.pending.forEach((file,index)=>{
         let card=attachmentNodes.get(file);
-        if(!card){card=document.createElement('div');card.className='pending-file';card.innerHTML=`${/^image\//.test(file.type)||file.gifId?`<button type="button" class="pending-thumbnail" data-action="position-attachment" aria-label="Position image preview" title="Position image preview"><img src="${e(file.localUrl||file.url)}" ${motionImageAttributes(file)} alt="${e(file.name)}"></button>`:icon('attachment',24)}<div><strong>${e(file.name)}</strong><small></small><progress max="100" aria-label="Upload progress"></progress></div><div class="pending-actions"><button type="button" data-action="toggle-attachment-spoiler" class="icon-button" aria-label="Mark as spoiler">${icon('eyeOff',18)}</button><button type="button" data-action="remove-attachment" class="icon-button" aria-label="Remove ${e(file.name)}">${icon('close',18)}</button></div>`;attachmentNodes.set(file,card);}
-        card.classList.toggle('uploading',Boolean(file.uploading));card.querySelector('small').textContent=file.uploading?`${file.paused?'Reconnecting · ':''}${file.progress||0}%`:(file.gifId||file.provider)?'GIF':UI.bytes(file.size||0);const progress=card.querySelector('progress');progress.hidden=!file.uploading;progress.value=file.progress||0;for(const button of card.querySelectorAll('[data-index], [data-action=remove-attachment], [data-action=toggle-attachment-spoiler], [data-action=position-attachment]'))button.dataset.index=index;const spoiler=card.querySelector('[data-action=toggle-attachment-spoiler]');spoiler.hidden=Boolean(UI.currentServer(state)&&!UI.hasServerPermission(UI.currentServer(state),'useSpoilers')&&!file.spoiler);spoiler.setAttribute('aria-pressed',String(Boolean(file.spoiler)));spoiler.setAttribute('aria-label',file.spoiler?'Remove spoiler':'Mark as spoiler');card.classList.toggle('spoiler-pending',Boolean(file.spoiler));const preview=card.querySelector('.pending-thumbnail img');if(preview)preview.style.cssText=cropStyle(file.previewCrop);
+        if(!card){card=document.createElement('div');card.className='pending-file';card.innerHTML=uiHTML`${/^image\//.test(file.type)||file.gifId?uiHTML`<button type="button" class="pending-thumbnail" data-action="position-attachment" aria-label="Position image preview" title="Position image preview"><img src="${e(file.localUrl||file.url)}" ${motionImageAttributes(file)} alt="${e(file.name)}"></button>`:icon('attachment',24)}<div><strong>${e(file.name)}</strong><small></small><progress max="100" aria-label="Upload progress"></progress></div><div class="pending-actions"><button type="button" data-action="toggle-attachment-spoiler" class="icon-button" aria-label="Mark as spoiler">${icon('eyeOff',18)}</button><button type="button" data-action="remove-attachment" class="icon-button" aria-label="Remove ${e(file.name)}">${icon('close',18)}</button></div>`;attachmentNodes.set(file,card);}
+        card.classList.toggle('uploading',Boolean(file.uploading));card.querySelector('small').textContent=file.uploading?`${file.paused?t('Reconnecting · '):''}${file.progress||0}%`:(file.gifId||file.provider)?'GIF':UI.bytes(file.size||0);const progress=card.querySelector('progress');progress.hidden=!file.uploading;progress.value=file.progress||0;for(const button of card.querySelectorAll('[data-index], [data-action=remove-attachment], [data-action=toggle-attachment-spoiler], [data-action=position-attachment]'))button.dataset.index=index;const spoiler=card.querySelector('[data-action=toggle-attachment-spoiler]');spoiler.hidden=Boolean(UI.currentServer(state)&&!UI.hasServerPermission(UI.currentServer(state),'useSpoilers')&&!file.spoiler);spoiler.setAttribute('aria-pressed',String(Boolean(file.spoiler)));spoiler.setAttribute('aria-label',file.spoiler?t('Remove spoiler'):t('Mark as spoiler'));card.classList.toggle('spoiler-pending',Boolean(file.spoiler));const preview=card.querySelector('.pending-thumbnail img');if(preview)preview.style.cssText=cropStyle(file.previewCrop);
         live.add(card);if(list.children[index]!==card)list.insertBefore(card,list.children[index]||null);
       });
       for(const child of [...list.children])if(!live.has(child))child.remove();
@@ -622,8 +671,8 @@ async function sendMessage() {
   const body = input.value.trim(), conversationId = state.activeConv;
   if (!body && !state.pending.length) return;
   if (body.length > state.config.maxMessageLength) { toast(`Messages can contain up to ${state.config.maxMessageLength.toLocaleString('en-US')} characters.`, true); return; }
-  if (state.pending.some(file => file.uploading || !file.id && !file.gifId && !file.provider)) { toast('Wait for your attachments to finish uploading.', true); return; }
-  if (!state.connected) { toast('Wait for your connection to return before sending.', true); return; }
+  if (state.pending.some(file => file.uploading || !file.id && !file.gifId && !file.provider)) { toast(t('Wait for your attachments to finish uploading.'), true); return; }
+  if (!state.connected) { toast(t('Wait for your connection to return before sending.'), true); return; }
   if(messageCooldowns.remaining(conversationId).milliseconds>0){updateComposerLimit();return;}
   state.sending = true;
   const submit=$('#composer button[type="submit"]');submit.disabled = true;
@@ -650,7 +699,7 @@ function renderTyping() {
   if (hint._typingMarkup !== markup) { hint.innerHTML = markup; hint._typingMarkup = markup; }
 }
 setInterval(renderTyping, 1500);
-function showModal(content, { type = 'generic', wide = false, profile = false } = {}) {
+function showModal(content, { type = 'generic', wide = false, profile = false, profileUserId = '' } = {}) {
   mediaDiagnostics.close();joinRuleReader.detach();
   dismissConfirmation();closePopover();tooltips.hide();
   if(modalType==='image-viewer'&&type!==modalType)imageViewer.close();
@@ -667,11 +716,11 @@ function showModal(content, { type = 'generic', wide = false, profile = false } 
     existing.querySelector('.modal-content').innerHTML = content;
     existing.querySelector('.modal-content').scrollTop = 0;
   } else {
-    $('#modal-root').innerHTML = `<div class="modal-overlay"><section class="modal ${wide ? 'wide' : ''} ${profile ? 'profile-modal' : ''} ${['settings', 'server-settings', 'channel-settings'].includes(type) ? 'settings-dialog' : ''} ${['join-preview','server-rules'].includes(type)?'rules-dialog':''} ${type==='channel-topic'?'topic-dialog':''} ${type==='reactions'?'reactions-dialog':''}" data-modal-type="${e(type)}" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="modal-title">${type==='image-viewer'?'':`<button class="icon-button modal-close" data-action="close-modal" aria-label="Close dialog">${icon('close', 18)}</button>`}<div class="modal-drag-handle" aria-hidden="true"><span></span></div><div class="modal-content">${content}</div></section></div>`;
+    $('#modal-root').innerHTML = uiHTML`<div class="modal-overlay"><section class="modal ${wide ? 'wide' : ''} ${profile ? 'profile-modal' : ''} ${['settings', 'server-settings', 'channel-settings'].includes(type) ? 'settings-dialog' : ''} ${['join-preview','server-rules'].includes(type)?'rules-dialog':''} ${type==='channel-topic'?'topic-dialog':''} ${type==='reactions'?'reactions-dialog':''}" data-modal-type="${e(type)}"${profileUserId?` data-profile-user-id="${e(profileUserId)}"`:''} role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="modal-title">${type==='image-viewer'?'':uiHTML`<button class="icon-button modal-close" data-action="close-modal" aria-label="Close dialog">${icon('close', 18)}</button>`}<div class="modal-drag-handle" aria-hidden="true"><span></span></div><div class="modal-content">${content}</div></section></div>`;
   }
   if(type!=='reactions')reactionDirectory.close();
   modalType = type;
-  settingsNavigation.refresh();joinRuleReader.attach();
+  settingsNavigation.refresh();settingsSearch.refresh();joinRuleReader.attach();
   if(['server-rules','join-preview'].includes(type)&&window.innerWidth<=CONFIG.mobileBreakpoint)$('#modal-root .community-rule-sections')?.removeAttribute('open');
   if (stable && focusTab) { settingsNavigation.focusTab(focusTab); return; }
   if (!stable) $('#modal-root .modal')?.focus({preventScroll:true});
@@ -681,16 +730,16 @@ function requestModalClose(reason = 'explicit') {
   const busy = Boolean(imageUploads || $('#modal-root form[data-submitting=true], #modal-root form[data-saving=true]') || ['collection-upload','forum-post'].includes(modalType) && state.sending);
   const dirty = modalDirty || profileDirty || serverGeneralDirty || serverPoliciesDirty || roleDirty || Object.keys(memberRoleDrafts).length > 0 || ['collection-upload','forum-post'].includes(modalType) && state.pending.length > 0;
   if (!canDismissModal({type:modalType,hasForm:Boolean(form),dirty,busy},reason)) {
-    if (busy && ['explicit','escape'].includes(reason)) toast('Wait for the current save or upload to finish.');
+    if (busy && ['explicit','escape'].includes(reason)) toast(t('Wait for the current save or upload to finish.'));
     return;
   }
   closeModal(false, false, true);
 }
 function closeModal(keepCall = false, force = false, protectDraft = false) {
   if($('#dialog-guard-root')){dismissConfirmation();if(!force)return;}
-  if (imageUploads && !force) {toast('Wait for the image upload to finish before closing settings.');return;}
+  if (imageUploads && !force) {toast(t('Wait for the image upload to finish before closing settings.'));return;}
   if ((modalDirty || modalType==='settings'&&profileDirty || modalType==='server-settings'&&(serverGeneralDirty||serverPoliciesDirty||roleDirty||Object.keys(memberRoleDrafts).length) || protectDraft&&['collection-upload','forum-post'].includes(modalType)&&state.pending.length) && !force && (protectDraft || ['settings', 'server-settings', 'channel-settings', 'create-channel', 'category'].includes(modalType))) {
-    showConfirmation(`<div class="modal-emblem">${icon('edit',24)}</div><h2 id="confirmation-title">Save your changes?</h2><p class="modal-description">Your edits have not been saved. Save them before leaving, or keep editing.</p><div class="confirmation-actions"><button class="button-primary" data-action="save-modal-drafts">Save changes</button><button class="button-secondary" data-action="keep-editing">Keep editing</button><button class="button-danger" data-action="discard-changes">Discard changes</button></div>`, 'unsaved');return;
+    showConfirmation(uiHTML`<div class="modal-emblem">${icon('edit',24)}</div><h2 id="confirmation-title">Save your changes?</h2><p class="modal-description">Your edits have not been saved. Save them before leaving, or keep editing.</p><div class="confirmation-actions"><button class="button-primary" data-action="save-modal-drafts">Save changes</button><button class="button-secondary" data-action="keep-editing">Keep editing</button><button class="button-danger" data-action="discard-changes">Discard changes</button></div>`, 'unsaved');return;
   }
   if(serverChildReturnTab && state.user){const tab=serverChildReturnTab;serverChildReturnTab=null;modalDirty=false;showServerSettings(tab,true);return;}
   if(['collection-upload','forum-post'].includes(modalType))clearPending();
@@ -702,18 +751,19 @@ function closeModal(keepCall = false, force = false, protectDraft = false) {
   if (modalType === 'recovery-codes') displayedRecoveryCodes=[];
   const closedType = modalType;
   if(closedType==='join-preview')joinPreview=null;
-  $('#modal-root').innerHTML = ''; settingsNavigation.refresh(); modalType = ''; ++searchRevision; discoverySearch.cancel();tooltips.hide();
+  $('#modal-root').innerHTML = ''; settingsNavigation.refresh();settingsSearch.refresh(); modalType = ''; ++searchRevision; discoverySearch.cancel();tooltips.hide();
   const authenticating = Boolean($('#auth-screen')); $('#app').inert = authenticating;
   if (authenticating) $('#app').setAttribute('aria-hidden', 'true'); else $('#app').removeAttribute('aria-hidden');
   if (modalPreviousFocus?.isConnected) modalPreviousFocus.focus({preventScroll:true});
   if (state.user && incomingCall && closedType !== 'incoming') { const pending=incomingCall;incomingCall=null;showIncomingCall(pending); }
+  releaseAnnouncements.check();
 }
-function formError(message) { toast(message, true); const node = $('#dialog-guard-root #form-error') || $('#form-error'); if (node) node.innerHTML = `<p class="form-error" role="alert">${e(message)}</p>`; }
+function formError(message) { message=t(message);toast(message, true); const node = $('#dialog-guard-root #form-error') || $('#form-error'); if (node) node.innerHTML = uiHTML`<p class="form-error" role="alert">${e(message)}</p>`; }
 function closePopover(restoreComposer = false) { const restore = $('#popover-root [data-participant-menu], #popover-root [data-context-menu]') && $('#popover-root').contains(document.activeElement) ? popoverAnchor : null; const editor=restoreComposer&&document.activeElement?.matches('#gif-search,#emoji-search')?$('#message-input'):null; if(editor&&!editor.disabled)editor.focus({preventScroll:true}); clearTimeout(gifSearchTimer); gifRequest?.abort(); gifRequest=null; ++gifRevision; popoverResizeObserver?.disconnect(); popoverAnchor=null; contextSelection=null; $('#popover-root').innerHTML = ''; if(restore?.isConnected)restore.focus?.({preventScroll:true}); }
 function popover(content, anchor, width = 205) {
   closePopover();
   popoverAnchor=anchor;popoverWidth=width;
-  $('#popover-root').innerHTML = `<div class="popover" style="width:${Math.min(width,window.innerWidth - 24)}px">${content}</div>`;
+  $('#popover-root').innerHTML = uiHTML`<div class="popover" style="width:${Math.min(width,window.innerWidth - 24)}px">${content}</div>`;
   positionPopover();
   popoverResizeObserver=new ResizeObserver(positionPopover);
   popoverResizeObserver.observe($('#popover-root .popover'));
@@ -733,16 +783,16 @@ function positionPopover() {
   node.style.top=`${Math.max(top+12,Math.min(desired,top+heightAvailable-height-12))}px`;
 }
 function showAbout() {
-  showModal(`<div class="modal-emblem">${nexusLogo()}</div><h2 id="modal-title">Nexus connects your world.</h2><p class="modal-description">Communities, direct conversations and shared voice rooms, connected through your Nexus server.</p><div class="check-list"><div>${icon('check')}Your account and conversations are saved on the server.</div><div>${icon('check')}Invite people to a space or reach someone by username.</div><div>${icon('check')}Make your identity yours with animated profile images.</div><div>${icon('check')}Voice, video and screen sharing use real device connections.</div></div><p class="field-hint">Nexus uses authenticated sessions and conversation permissions. Stored messages are not end-to-end encrypted. <a href="/third-party-notices.txt" target="_blank" rel="noopener noreferrer">Third-party licenses</a>.</p><button class="button-primary full-width" style="margin-top:24px" data-action="close-modal">Back to Nexus ${icon('arrow', 14)}</button>`);
+  showModal(uiHTML`<div class="modal-emblem">${nexusLogo()}</div><h2 id="modal-title">Nexus connects your world.</h2><p class="modal-description">Communities, direct conversations and shared voice rooms, connected through your Nexus server.</p><div class="check-list"><div>${icon('check')}Your account and conversations are saved on the server.</div><div>${icon('check')}Invite people to a space or reach someone by username.</div><div>${icon('check')}Make your identity yours with animated profile images.</div><div>${icon('check')}Voice, video and screen sharing use real device connections.</div></div><p class="field-hint">Nexus uses authenticated sessions and conversation permissions. Stored messages are not end-to-end encrypted. <a href="/third-party-notices.txt" target="_blank" rel="noopener noreferrer">Third-party licenses</a>.</p><button class="button-primary full-width" style="margin-top:24px" data-action="close-modal">Back to Nexus ${icon('arrow', 14)}</button>`);
 }
 function showAddServer() {
-  showModal(`<div class="modal-emblem">${icon('people', 25)}</div><h2 id="modal-title">Add a server</h2><p class="modal-description">Create a server or join one with an invite.</p><button class="option-card" data-action="create-server">${icon('plus', 23)}<span><strong>Create server</strong><small>Add text and voice channels.</small></span>${icon('arrow', 16)}</button><button class="option-card" data-action="join-server">${icon('link', 23)}<span><strong>Join server</strong><small>Use an invitation link or code.</small></span>${icon('arrow', 16)}</button>`);
+  showModal(uiHTML`<div class="modal-emblem">${icon('people', 25)}</div><h2 id="modal-title">Add a server</h2><p class="modal-description">Create a server or join one with an invite.</p><button class="option-card" data-action="create-server">${icon('plus', 23)}<span><strong>Create server</strong><small>Add text and voice channels.</small></span>${icon('arrow', 16)}</button><button class="option-card" data-action="join-server">${icon('link', 23)}<span><strong>Join server</strong><small>Use an invitation link or code.</small></span>${icon('arrow', 16)}</button>`);
 }
 function showCreateServer() {
-  showModal(`<div class="modal-emblem">${icon('sparkle', 25)}</div><h2 id="modal-title">Create server</h2><p class="modal-description">Add a name and an optional description. You can upload an icon and banner in Server settings.</p><form data-form="create-server"><label for="server-name">SERVER NAME</label><input name="name" id="server-name" maxlength="60" minlength="2" placeholder="Server name" required><label for="server-description">Description</label><textarea name="description" id="server-description" maxlength="180" placeholder="What is this server for?"></textarea><div id="form-error"></div><div class="modal-footer"><button type="button" class="button-secondary" data-action="add-server">Back</button><button class="button-primary">Create your server ${icon('arrow', 14)}</button></div></form>`);
+  showModal(uiHTML`<div class="modal-emblem">${icon('sparkle', 25)}</div><h2 id="modal-title">Create server</h2><p class="modal-description">Add a name and an optional description. You can upload an icon and banner in Server settings.</p><form data-form="create-server"><label for="server-name">SERVER NAME</label><input name="name" id="server-name" maxlength="60" minlength="2" placeholder="Server name" required><label for="server-description">Description</label><textarea name="description" id="server-description" maxlength="180" placeholder="What is this server for?"></textarea><div id="form-error"></div><div class="modal-footer"><button type="button" class="button-secondary" data-action="add-server">Back</button><button class="button-primary">Create your server ${icon('arrow', 14)}</button></div></form>`);
 }
 function showJoinServer(value = '') {
-  showModal(`<div class="modal-emblem">${icon('link', 25)}</div><h2 id="modal-title">Join server</h2><p class="modal-description">Paste an invite link or code.</p><form data-form="join-server"><label for="invite-code">INVITE LINK OR CODE</label><input id="invite-code" name="invite" value="${e(value)}" placeholder="Paste your invitation here" required maxlength="300"><div id="form-error"></div><div class="modal-footer"><button class="button-primary full-width">Review server ${icon('arrow', 14)}</button></div></form>`);
+  showModal(uiHTML`<div class="modal-emblem">${icon('link', 25)}</div><h2 id="modal-title">Join server</h2><p class="modal-description">Paste an invite link or code.</p><form data-form="join-server"><label for="invite-code">INVITE LINK OR CODE</label><input id="invite-code" name="invite" value="${e(value)}" placeholder="Paste your invitation here" required maxlength="300"><div id="form-error"></div><div class="modal-footer"><button class="button-primary full-width">Review server ${icon('arrow', 14)}</button></div></form>`);
 }
 function showAddChannel(categoryId='') {
   if(modalType==='server-settings')serverChildReturnTab=serverSettingsTab;
@@ -751,10 +801,10 @@ function showAddChannel(categoryId='') {
 }
 async function showInvite() {
   const server = UI.currentServer(state); if (!server) { showAddServer(); return; }
-  if (!UI.hasServerPermission(server, 'inviteMembers')) { toast('Ask a server manager for an invite link.'); return; }
+  if (!UI.hasServerPermission(server, 'inviteMembers')) { toast(t('Ask a server manager for an invite link.')); return; }
   const { invite } = await request(`/api/servers/${encodeURIComponent(server.id)}/invite`, { method: 'POST', body: {} });
   const link = `${location.origin}/?invite=${invite}`;
-  showModal(`<div class="modal-emblem">${icon('people', 25)}</div><h2 id="modal-title">Invite people</h2><p class="modal-description">Invite someone to ${e(server.name)}. Copy the link below to invite someone.</p><label for="share-invite">YOUR INVITE LINK</label><input id="share-invite" value="${e(link)}" readonly><div class="modal-footer"><button class="button-primary full-width" data-action="copy-invite">${icon('copy', 15)}Copy invitation</button></div><p class="field-hint">Anyone with this link can join your server. Share it with people you want to invite.</p>${UI.hasServerPermission(server,'manageInvites')?'<button class="button-secondary" style="margin-top:15px" data-action="rotate-invite">Replace invite link</button>':''}`);
+  showModal(uiHTML`<div class="modal-emblem">${icon('people', 25)}</div><h2 id="modal-title">Invite people</h2><p class="modal-description">Invite someone to ${e(server.name)}. Copy the link below to invite someone.</p><label for="share-invite">YOUR INVITE LINK</label><input id="share-invite" value="${e(link)}" readonly><div class="modal-footer"><button class="button-primary full-width" data-action="copy-invite">${icon('copy', 15)}Copy invitation</button></div><p class="field-hint">Anyone with this link can join your server. Share it with people you want to invite.</p>${UI.hasServerPermission(server,'manageInvites')?uiHTML`<button class="button-secondary" style="margin-top:15px" data-action="rotate-invite">Replace invite link</button>`:''}`);
 }
 function showServerSettings(tab = 'general', keepDraft = false) {
   const server = UI.currentServer(state);
@@ -764,6 +814,7 @@ function showServerSettings(tab = 'general', keepDraft = false) {
   const page=modalType==='server-settings'&&$('#server-settings-page');
   if(page){serverSettingsScroll.set(serverSettingsTab,page.scrollTop);serverSettingsTab=tab;page.innerHTML=CommunityUI.serverAdminMarkup(state,server,serverDraft,tab,roleDraft,serverMemberId,memberRoleDrafts,true,memberSearch);syncSettingsNavigation($('#modal-root'),tab);page.scrollTop=serverSettingsScroll.get(tab)||0;settingsNavigation.focusTab(tab);}
   else{serverSettingsTab=tab;showModal(CommunityUI.serverAdminMarkup(state,server,serverDraft,tab,roleDraft,serverMemberId,memberRoleDrafts,false,memberSearch),{type:'server-settings',wide:true});$('#server-settings-page').scrollTop=serverSettingsScroll.get(tab)||0;}
+  settingsSearch.refresh();
   if (tab === 'moderation' || tab === 'audit') loadAdministration(tab, server.id).catch(error => toast(error.message,true));
 }
 function showChannelSettings(channelId) {
@@ -788,11 +839,11 @@ async function showPublicServer(serverId,invite='') {
   showModal(rulesDialogMarkup(state,server,{join:true,invite}),{type:'join-preview',wide:true});
 }
 async function confirmServerJoin(button) {
-  if(!joinPreview||joinPreview.server.rules?.trim()&&!joinRuleReader.accepted())throw new Error('Read the rules and check the confirmation before joining.');
+  if(!joinPreview||joinPreview.server.rules?.trim()&&!joinRuleReader.accepted())throw new Error(t('Read the rules and check the confirmation before joining.'));
   const {server,invite}=joinPreview;button.disabled=true;
   const body={rulesAccepted:true,rulesVersion:server.rulesVersion,...(invite?{invite}:{})};
-  try {const result=await request(invite?'/api/servers/join':`/api/servers/${encodeURIComponent(server.id)}/join-public`,{method:'POST',body});await refreshWorkspace();discoveryUpdatedAt=0;closeModal();await selectServer(result.id);}
-  catch(error){if(error.code==='RULES_ACCEPTANCE_REQUIRED'){await showPublicServer(server.id,invite);toast('The rules changed. Read the updated rules before joining.',true);return;}throw error;}
+  try {const result=await request(invite?'/api/servers/join':`/api/servers/${encodeURIComponent(server.id)}/join-public`,{method:'POST',body});await refreshWorkspace();discoveryUpdatedAt=0;closeModal();selectServerOverview(result.id);}
+  catch(error){if(error.code==='RULES_ACCEPTANCE_REQUIRED'){await showPublicServer(server.id,invite);toast(t('The rules changed. Read the updated rules before joining.'),true);return;}throw error;}
   finally {if(button.isConnected)button.disabled=Boolean(server.rules?.trim()&&!joinRuleReader.accepted());}
 }
 function updateServerImages() {
@@ -802,14 +853,14 @@ function updateServerImages() {
   const welcomeIcon=$('.welcome-icon-picker [data-icon=server] .welcome-icon-art');if(welcomeIcon&&serverDraft)syncMarkup(welcomeIcon,UI.welcomeIconMarkup({...serverDraft,joinMessageIcon:'server'}));
 }
 function showCollectionUpload() {
-  if(!UI.canWrite(state)||!UI.hasServerPermission(UI.currentServer(state),'attachFiles')){toast('You cannot publish attachments in this channel.',true);return;}
-  showModal(`<h2 id="modal-title">Add media or files</h2><p class="modal-description">Share images, video, audio or documents. Nothing is published until you select Publish.</p><form id="composer" class="collection-upload-form"><div id="pending-area"></div><button type="button" class="upload-dropzone" data-action="attach">${icon('attachment',28)}<strong>Choose media or files</strong><small>Up to ${UI.bytes(state.config.maxUploadBytes)} per file</small></button><label for="message-input">Caption <span class="field-hint">· optional · Markdown supported</span></label><textarea id="message-input" rows="2" aria-label="Optional caption" placeholder="Add context to your files"></textarea><div id="typing-hint"><span id="character-count"></span></div><div class="modal-footer"><button type="button" class="button-secondary" data-action="close-modal">Cancel</button><button type="button" class="button-secondary" data-action="gif">Choose GIF</button><button type="submit" class="button-primary" disabled>Publish</button></div></form>`,{type:'collection-upload',wide:true});
+  if(!UI.canWrite(state)||!UI.hasServerPermission(UI.currentServer(state),'attachFiles')){toast(t('You cannot publish attachments in this channel.'),true);return;}
+  showModal(uiHTML`<h2 id="modal-title">Add media or files</h2><p class="modal-description">Share images, video, audio or documents. Nothing is published until you select Publish.</p><form id="composer" class="collection-upload-form"><div id="pending-area"></div><button type="button" class="upload-dropzone" data-action="attach">${icon('attachment',28)}<strong>Choose media or files</strong><small>Up to ${UI.bytes(state.config.maxUploadBytes)} per file</small></button><label for="message-input">Caption <span class="field-hint">· optional · Markdown supported</span></label><textarea id="message-input" rows="2" aria-label="Optional caption" placeholder="Add context to your files"></textarea><div id="typing-hint"><span id="character-count"></span></div><div class="modal-footer"><button type="button" class="button-secondary" data-action="close-modal">Cancel</button><button type="button" class="button-secondary" data-action="gif">Choose GIF</button><button type="submit" class="button-primary" disabled>Publish</button></div></form>`,{type:'collection-upload',wide:true});
   renderPending();
 }
 function showForumPost() {
   if(!isForum(UI.activeConversation(state))||state.activeThread||!UI.canWrite(state))return;
   const attachments=UI.hasServerPermission(UI.currentServer(state),'attachFiles')&&UI.activeConversation(state).allowAttachments!==false;
-  showModal(`<h2 id="modal-title">New forum post</h2><p class="modal-description">The first line is your title. Add more text, Markdown and optional attachments below.</p><form id="composer" class="forum-post-form"><label for="message-input">Post</label><textarea id="message-input" rows="6" aria-label="Forum post" placeholder="Give your post a title&#10;Share what you have in mind…"></textarea><div id="pending-area"></div><div id="typing-hint"><span id="character-count"></span></div><div class="modal-footer">${attachments?`<button type="button" class="button-secondary" data-action="attach">${icon('attachment',20)}Add files</button><button type="button" class="button-secondary" data-action="gif">Choose GIF</button>`:''}<button type="button" class="button-secondary" data-action="emoji">${icon('smile',20)}Emoji</button><button type="submit" class="button-primary">Create post</button></div></form>`,{type:'forum-post',wide:true});
+  showModal(uiHTML`<h2 id="modal-title">New forum post</h2><p class="modal-description">The first line is your title. Add more text, Markdown and optional attachments below.</p><form id="composer" class="forum-post-form"><label for="message-input">Post</label><textarea id="message-input" rows="6" aria-label="Forum post" placeholder="Give your post a title&#10;Share what you have in mind…"></textarea><div id="pending-area"></div><div id="typing-hint"><span id="character-count"></span></div><div class="modal-footer">${attachments?uiHTML`<button type="button" class="button-secondary" data-action="attach">${icon('attachment',20)}Add files</button><button type="button" class="button-secondary" data-action="gif">Choose GIF</button>`:''}<button type="button" class="button-secondary" data-action="emoji">${icon('smile',20)}Emoji</button><button type="submit" class="button-primary">Create post</button></div></form>`,{type:'forum-post',wide:true});
   restoreComposer();updateComposerLimit();
 }
 
@@ -817,7 +868,7 @@ function syncChannelType() {
   const select=$('#channel-type')||$('#edit-channel-type');if(!select)return;
   const hint=$('#channel-type-hint'),fields=$('#channel-cover-fields');if(hint)hint.textContent=CommunityUI.CHANNEL_DESCRIPTIONS[select.value];if(fields)fields.hidden=!isForum({type:select.value});
 }
-function showProfile(userId) { if(state.blockedIds.includes(userId))return;showModal(UI.profileMarkup(state, userFor(userId)), { type: 'profile', profile: true }); }
+function showProfile(userId) { if(state.blockedIds.includes(userId))return;showModal(UI.profileMarkup(state, userFor(userId)), { type: 'profile', profile: true, profileUserId:userId }); }
 function showSettings(tab = 'profile', keepDraft = false) {
   if(tab!=='media')mediaDiagnostics.close();
   if (!keepDraft) {profileDraft={...state.user};profileDirty=false;settingsScroll.clear();}
@@ -830,7 +881,7 @@ function showSettings(tab = 'profile', keepDraft = false) {
     $('#settings-page').scrollTop=settingsScroll.get(tab)||0;
     settingsNavigation.focusTab(tab);
   } else {settingsTab=tab;showModal(UI.settingsMarkup(state,tab,preferences,profileDraft),{type:'settings',wide:true});}
-  refreshSettingsControls();
+  refreshSettingsControls();settingsSearch.refresh();
   if (tab === 'media') { refreshMediaControls(); mediaPreferences.refresh().catch(error => toast(mediaError(error), true)); mediaDiagnostics.open({requestAccess:true}).catch(error=>toast(mediaError(error),true)); }
   if (tab === 'account') loadAccountSecurity();
 }
@@ -863,7 +914,7 @@ function refreshCaptureStatus() {
   }
   for (const node of document.querySelectorAll('[data-screen-audio-status]')) {
     const track = call.currentScreenAudioTrack();
-    node.textContent = !call.sharing ? '' : track ? track.enabled ? 'Screen audio is being shared.' : 'Screen audio is muted.' : 'This source has no shared audio. Stop sharing and select a source with Share audio enabled.';
+    node.textContent = !call.sharing ? '' : track ? track.enabled ? t('Screen audio is being shared.') : t('Screen audio is muted.') : t('This source has no shared audio. Stop sharing and select a source with Share audio enabled.');
   }
 }
 async function playSpeakerTest() { await mediaDiagnostics.testSpeakers(mediaPreferences.preferences.speakerId); }
@@ -874,10 +925,10 @@ function updateProfileCard() {
 }
 function showSearch(kind = 'quick') {
   const messageSearch = kind === 'messages' || kind === 'pinned';
-  if (messageSearch && !state.activeConv) { toast('Open a conversation to search its messages.'); return; }
+  if (messageSearch && !state.activeConv) { toast(t('Open a conversation to search its messages.')); return; }
   if (kind === 'new-dm') dmContactsPage = { users: [], cursor: null };
-  const title = kind === 'discovery' ? 'Search public servers' : kind === 'new-dm' ? 'New message' : kind === 'pinned' ? 'Pinned messages' : messageSearch ? 'Search messages' : 'Search Nexus';
-  showModal(`<h2 id="modal-title">${title}</h2><p class="modal-description">${kind === 'discovery' ? 'Find public communities by name or description.' : kind === 'new-dm' ? 'Your previous conversations. Search a username to find someone new.' : kind === 'pinned' ? 'Pinned messages in this conversation.' : messageSearch ? `Search in ${e(UI.conversationName(state))}.` : 'Search your channels, communities, and people.'}</p>${kind !== 'pinned' ? `<input id="workspace-search" type="search" placeholder="${kind === 'discovery' ? 'Search public servers…' : kind === 'new-dm' ? 'Type a username…' : messageSearch ? 'Search messages…' : 'Search channels or people…'}" autocomplete="off" aria-label="Search">` : ''}<div class="search-results" id="search-results"></div>`, { type: `search:${kind}`,wide:kind==='discovery' });
+  const title = kind === 'discovery' ? t('Search public servers') : kind === 'new-dm' ? t('New message') : kind === 'pinned' ? t('Pinned messages') : messageSearch ? t('Search messages') : t('Search Nexus');
+  showModal(uiHTML`<h2 id="modal-title">${title}</h2><p class="modal-description">${kind === 'discovery' ? t('Find public communities by name or description.') : kind === 'new-dm' ? t('Your previous conversations. Search a username to find someone new.') : kind === 'pinned' ? t('Pinned messages in this conversation.') : messageSearch ? `Search in ${e(UI.conversationName(state))}.` : t('Search your channels, communities, and people.')}</p>${kind !== 'pinned' ? uiHTML`<input id="workspace-search" type="search" placeholder="${kind === 'discovery' ? t('Search public servers…') : kind === 'new-dm' ? t('Type a username…') : messageSearch ? t('Search messages…') : t('Search channels or people…')}" autocomplete="off" aria-label="Search">` : ''}<div class="search-results" id="search-results"></div>`, { type: `search:${kind}`,wide:kind==='discovery' });
   if(kind!=='pinned')$('#workspace-search')?.focus({preventScroll:true});
   runSearch('', kind).catch(error => toast(error.message, true));
 }
@@ -889,11 +940,11 @@ async function runSearch(query, kind, { append = false } = {}) {
   if (kind === 'messages' || kind === 'pinned') {
     const result = await request(`/api/conversations/${encodeURIComponent(state.activeConv)}/messages?${new URLSearchParams(kind === 'pinned' ? { pinned: 'true' } : { q: query })}`);
     searchResults = result.messages;
-    html = searchResults.map(m => `<button class="search-item" data-action="search-result-message" data-id="${e(m.id)}">${UI.avatar(userFor(m.authorId))}<span><strong>${e(userFor(m.authorId).displayName)} <small style="display:inline;margin-left:8px">${UI.formatTime(m.createdAt)}</small></strong><small>${e(m.text || 'An attachment worth keeping.')}</small></span>${icon('arrow', 13)}</button>`).join('');
+    html = searchResults.map(m => uiHTML`<button class="search-item" data-action="search-result-message" data-id="${e(m.id)}">${UI.avatar(userFor(m.authorId))}<span><strong>${e(userFor(m.authorId).displayName)} <small style="display:inline;margin-left:8px">${UI.formatTime(m.createdAt)}</small></strong><small>${e(m.text || t('An attachment worth keeping.'))}</small></span>${icon('arrow', 13)}</button>`).join('');
   } else {
     const q = query.toLowerCase();
     if (kind === 'quick') {
-      html = state.servers.flatMap(s => s.channels.map(c => ({ ...c, serverName: s.name }))).filter(c => `${c.name} ${c.serverName}`.toLowerCase().includes(q)).slice(0, 8).map(c => `<button class="search-item" data-action="conversation" data-id="${e(c.id)}">${icon(c.type === 'voice' ? 'voice' : 'hash', 20)}<span><strong>${e(c.name)}</strong><small>${e(c.serverName)}</small></span>${icon('arrow', 13)}</button>`).join('');
+      html = state.servers.flatMap(s => s.channels.map(c => ({ ...c, serverName: s.name }))).filter(c => `${c.name} ${c.serverName}`.toLowerCase().includes(q)).slice(0, 8).map(c => uiHTML`<button class="search-item" data-action="conversation" data-id="${e(c.id)}">${icon(c.type === 'voice' ? 'voice' : 'hash', 20)}<span><strong>${e(c.name)}</strong><small>${e(c.serverName)}</small></span>${icon('arrow', 13)}</button>`).join('');
     }
     const usernameQuery = normalizeUsernameQuery(query);
     let users = state.users.filter(u => u.id !== state.user.id && u.username.toLowerCase().includes(usernameQuery.toLowerCase()));
@@ -901,20 +952,20 @@ async function runSearch(query, kind, { append = false } = {}) {
       const result = await request(`/api/users?q=${encodeURIComponent(query)}`); users = result.users;
       for (const user of users) if (!state.users.some(u => u.id === user.id)) state.users.push(user);
     }
-    html += users.slice(0, 10).map(u => `<button class="search-item" data-action="open-dm" data-id="${e(u.id)}">${UI.avatar(u, { status: true })}<span><strong>${e(u.displayName)}</strong><small>@${e(u.username)}</small></span>${icon('chat', 15)}</button>`).join('');
+    html += users.slice(0, 10).map(u => uiHTML`<button class="search-item" data-action="open-dm" data-id="${e(u.id)}">${UI.avatar(u, { status: true })}<span><strong>${e(u.displayName)}</strong><small>@${e(u.username)}</small></span>${icon('chat', 15)}</button>`).join('');
   }
   if (revision !== searchRevision || modalType !== `search:${kind}`) return;
-  $('#search-results').innerHTML = html || `<div class="empty-state">${icon(kind === 'pinned' ? 'pin' : 'search')}<p>${kind === 'pinned' ? 'No pinned messages yet. Keep a good one using the pin button on a message.' : query ? 'Nothing here yet. Try a different name or word.' : kind === 'new-dm' ? 'Search for a username to start your first conversation.' : 'A little quiet here. Start something good.'}</p></div>`;
+  $('#search-results').innerHTML = html || uiHTML`<div class="empty-state">${icon(kind === 'pinned' ? 'pin' : 'search')}<p>${kind === 'pinned' ? t('No pinned messages yet. Keep a good one using the pin button on a message.') : query ? t('Nothing here yet. Try a different name or word.') : kind === 'new-dm' ? t('Search for a username to start your first conversation.') : t('A little quiet here. Start something good.')}</p></div>`;
 }
 async function searchDMContacts(query, { append = false } = {}) {
   const revision = ++searchRevision, normalized = normalizeUsernameQuery(query);
   const current = () => revision === searchRevision && modalType === 'search:new-dm' && normalizeUsernameQuery($('#workspace-search')?.value || '') === normalized;
   if (normalized && normalized.length < CONFIG.usernameSearchMinLength) {
-    if (current()) syncMarkup($('#search-results'), `<div class="empty-state">${icon('search')}<p>Type at least ${CONFIG.usernameSearchMinLength} characters of a username.</p></div>`);
+    if (current()) syncMarkup($('#search-results'), uiHTML`<div class="empty-state">${icon('search')}<p>Type at least ${CONFIG.usernameSearchMinLength} characters of a username.</p></div>`);
     return;
   }
   const results = $('#search-results');
-  if (!append) syncMarkup(results, '<p class="search-loading" role="status">Loading…</p>');
+  if (!append) syncMarkup(results, uiHTML`<p class="search-loading" role="status">Loading…</p>`);
   try {
     const response = await request(normalized ? `/api/users?q=${encodeURIComponent(query)}` : `/api/dms/contacts${append && dmContactsPage.cursor ? `?cursor=${encodeURIComponent(dmContactsPage.cursor)}` : ''}`);
     if (!current()) return;
@@ -923,11 +974,11 @@ async function searchDMContacts(query, { append = false } = {}) {
     if (!normalized) dmContactsPage = { users: append ? [...new Map([...dmContactsPage.users,...users].map(user=>[user.id,user])).values()] : users, cursor:response.nextCursor || null };
     const visible = (normalized ? users : dmContactsPage.users).filter(user=>!state.blockedIds.includes(user.id));
     const top = append ? results.scrollTop : 0;
-    const markup = visible.map(user=>`<button class="search-item" data-action="open-dm" data-id="${e(user.id)}">${UI.avatar(user,{status:true})}<span><strong>${e(user.displayName)}</strong><small>@${e(user.username)}</small></span>${icon('chat',15)}</button>`).join('');
-    syncMarkup(results, (markup || `<div class="empty-state">${icon(normalized?'search':'chat')}<p>${normalized?'No users found. Try a different username.':'No previous conversations yet. Search a username to start one.'}</p></div>`) + (!normalized && dmContactsPage.cursor ? '<button type="button" class="button-secondary dm-contacts-more" data-action="more-dm-contacts">Show more conversations</button>' : ''));
+    const markup = visible.map(user=>uiHTML`<button class="search-item" data-action="open-dm" data-id="${e(user.id)}">${UI.avatar(user,{status:true})}<span><strong>${e(user.displayName)}</strong><small>@${e(user.username)}</small></span>${icon('chat',15)}</button>`).join('');
+    syncMarkup(results, (markup || uiHTML`<div class="empty-state">${icon(normalized?'search':'chat')}<p>${normalized?t('No users found. Try a different username.'):t('No previous conversations yet. Search a username to start one.')}</p></div>`) + (!normalized && dmContactsPage.cursor ? uiHTML`<button type="button" class="button-secondary dm-contacts-more" data-action="more-dm-contacts">Show more conversations</button>` : ''));
     results.scrollTop = top;
   } catch (error) {
-    if (current()) {if(!append)syncMarkup(results,`<div class="empty-state">${icon('search')}<p>Could not load ${normalized?'search results':'previous conversations'}.</p><button type="button" class="button-secondary" data-action="retry-dm-contacts">Try again</button></div>`);toast(error.message,true);}
+    if (current()) {if(!append)syncMarkup(results,uiHTML`<div class="empty-state">${icon('search')}<p>Could not load ${normalized?t('search results'):t('previous conversations')}.</p><button type="button" class="button-secondary" data-action="retry-dm-contacts">Try again</button></div>`);toast(error.message,true);}
   }
 }
 async function openDM(userId) {
@@ -950,7 +1001,7 @@ function renderDock() {
 }
 window.matchMedia(`(max-width:${CONFIG.mobileBreakpoint}px)`).addEventListener('change',()=>renderDock());
 function renderCall() {
-  refreshCaptureStatus();
+  releaseAnnouncements.check();refreshCaptureStatus();
   callWindow.update();state.callWindow=callWindow.snapshot();
   if(state.user){const controls=$('#sidebar .user-controls');if(controls)syncMarkup(controls,UI.userControls(call));}
   const activeId = call.active?.conversationId || null;
@@ -966,7 +1017,7 @@ function renderCall() {
 function bindMedia() { mediaView.bind(); }
 async function changeCallControl(action) {
   const current=getCall();
-  if(!current.active&&!['mute','deafen'].includes(action)){toast('Join a voice room or start a call to use these controls.');return;}
+  if(!current.active&&!['mute','deafen'].includes(action)){toast(t('Join a voice room or start a call to use these controls.'));return;}
   const before=action==='mute'?current.muted:current.deafened;
   if(action==='mute')call.toggleMute();else if(action==='deafen')call.toggleDeafen();else if(action==='toggle-video'){await call.toggleVideo();await mediaPreferences.refresh();}else if(action==='toggle-screen')await call.toggleScreen();
   const after=action==='mute'?current.muted:current.deafened;
@@ -975,7 +1026,7 @@ async function changeCallControl(action) {
 }
 async function handleFloatingCallAction(action) {
   if(['mute','deafen','toggle-video'].includes(action))await changeCallControl(action);
-  else if(action==='leave-voice'){call.leave();renderCall();toast('You left the conversation.');}
+  else if(action==='leave-voice'){call.leave();renderCall();toast(t('You left the conversation.'));}
   else if(action==='return-to-call'){const conversation=call.active?.conversationId;if(conversation){await selectConversation(conversation);state.view='voice';renderAll();}}
 }
 async function joinVoice(video = false, invite = false) {
@@ -985,7 +1036,7 @@ async function joinVoice(video = false, invite = false) {
   mediaView.preparingAudio=true;mediaView.audio.unlock();
   try {
     Object.assign(state.config, await request('/api/config'));
-    toast(call.getCanSpeak(target) ? 'Waiting for microphone access…' : 'Joining as a stage listener…');
+    toast(call.getCanSpeak(target) ? t('Waiting for microphone access…') : t('Joining as a stage listener…'));
     await call.join(target, { video, invite });
     await mediaPreferences.refresh();
     if (target === state.activeConv) state.view = 'voice';
@@ -999,7 +1050,7 @@ function showIncomingCall(payload) {
   sounds.startRing();
   if (!state.users.some(u => u.id === payload.user.id)) state.users.push(payload.user);
   if (modalType && !canDismissModal({type:modalType,hasForm:Boolean($('#modal-root form')),dirty:modalDirty,busy:Boolean(imageUploads)},'backdrop')) { toast(`Incoming call from ${payload.user.displayName}. Close this dialog to answer.`); return; }
-  showModal(`<div style="text-align:center;padding-top:12px">${UI.avatar(payload.user, { status: true })}<h2 id="modal-title" style="margin:20px 0 10px">${e(payload.user.displayName)}</h2><p class="modal-description">${payload.video ? 'Incoming video call.' : 'Incoming voice call.'}</p><div class="modal-footer" style="justify-content:center"><button class="button-danger" data-action="decline-call">${icon('hangup', 17)}Decline</button><button class="button-primary" data-action="accept-call">${icon(payload.video ? 'video' : 'phone', 17)}Answer</button></div></div>`, { type: 'incoming' });
+  showModal(uiHTML`<div style="text-align:center;padding-top:12px">${UI.avatar(payload.user, { status: true })}<h2 id="modal-title" style="margin:20px 0 10px">${e(payload.user.displayName)}</h2><p class="modal-description">${payload.video ? t('Incoming video call.') : t('Incoming voice call.')}</p><div class="modal-footer" style="justify-content:center"><button class="button-danger" data-action="decline-call">${icon('hangup', 17)}Decline</button><button class="button-primary" data-action="accept-call">${icon(payload.video ? 'video' : 'phone', 17)}Answer</button></div></div>`, { type: 'incoming' });
 }
 function showAuth(mode = 'login', error = '', notice = '') {
   if(!state.user)messageCooldowns.attach(null);
@@ -1007,7 +1058,7 @@ function showAuth(mode = 'login', error = '', notice = '') {
   animatedMedia.reset();
   composerResizeObserver?.disconnect();preferenceSync.detach();clearTimeout(reconnectTimer);
   if(!['reset-password','verify-email'].includes(mode))recoveryProof=null;
-  document.title = mode==='register'?'Nexus · Create account':mode==='login'?'Nexus · Sign in':'Nexus · Account recovery';
+  document.title = mode==='register'?t('Nexus · Create account'):mode==='login'?t('Nexus · Sign in'):t('Nexus · Account recovery');
   closeModal(true,true);closePopover();
   $('#app').inert=true;$('#app').setAttribute('aria-hidden','true');$('#auth-screen')?.remove();
   const node=document.createElement('div');node.id='auth-screen';node.className='auth-screen';
@@ -1032,7 +1083,7 @@ async function loadAccountSecurity() {
   } catch(error) {
     if(revision!==securityRevision||state.user?.id!==userId)return;
     state.securityLoading=false;const panel=$('#account-security-panel');
-    if(panel)panel.innerHTML=`<section class="account-security"><h3>Account recovery</h3><p class="form-error" role="alert">${e(error.message)}</p><button class="button-secondary" data-action="refresh-account-security">Try again</button></section>`;
+    if(panel)panel.innerHTML=uiHTML`<section class="account-security"><h3>Account recovery</h3><p class="form-error" role="alert">${e(error.message)}</p><button class="button-secondary" data-action="refresh-account-security">Try again</button></section>`;
   }
 }
 function returnAccountSecurity() { modalDirty=false;displayedRecoveryCodes=[];showSettings('account',true); }
@@ -1057,7 +1108,7 @@ async function jumpMessage(messageId) {
   const node=document.getElementById(`message-${messageId}`)||document.querySelector(`[id^="collection-${CSS.escape(messageId)}-"]`)||document.getElementById(`topic-${messageId}`);
   if(node){chatScroll.jump(node);node.classList.remove('highlight-message');void node.offsetWidth;node.classList.add('highlight-message');}
   else if(state.activeThread?.id===messageId)chatScroll.jump($('#message-list'));
-  else toast('That message is no longer available in this conversation.');
+  else toast(t('That message is no longer available in this conversation.'));
   updateScrollButton();
 }
 async function loadEarlier() {
@@ -1097,12 +1148,12 @@ document.addEventListener('click', async event => {
         notices.dismissAction('reload-client');
         if (canRefreshClient()) location.reload();
         else { const effects = [call.active || call.joining ? 'end your current call' : '', modalDirty || profileDirty ? 'discard unsaved settings' : '', state.pending.length || imageUploads ? 'discard pending uploads' : '', state.sending ? 'interrupt the message being sent' : ''].filter(Boolean);
-          showConfirmation(`<h2 id="confirmation-title">Reload Nexus?</h2><p class="modal-description">${effects.length ? `Reloading will ${e(effects.join(' and '))}.` : 'The interface will reload to the current version.'} Sent messages remain saved.</p><div class="confirmation-actions"><button class="button-secondary" data-action="dismiss-confirmation">Keep using Nexus</button><button class="button-primary" data-action="confirm-client-reload">Reload Nexus</button></div>`, 'client-update'); }
+          showConfirmation(uiHTML`<h2 id="confirmation-title">Reload Nexus?</h2><p class="modal-description">${effects.length ? `Reloading will ${e(effects.join(' and '))}.` : t('The interface will reload to the current version.')} Sent messages remain saved.</p><div class="confirmation-actions"><button class="button-secondary" data-action="dismiss-confirmation">Keep using Nexus</button><button class="button-primary" data-action="confirm-client-reload">Reload Nexus</button></div>`, 'client-update'); }
         break;
       case 'confirm-client-reload': location.reload(); break;
       case 'home': state.homeTab = 'spaces'; state.activeThread = null; selectHome(); break;
       case 'inbox': state.homeTab = 'inbox'; selectHome(); break;
-      case 'community-home': closePopover(); selectHome(true); break;
+      case 'community-home': closePopover();selectServerOverview(button.dataset.serverId||state.activeServer);break;
       case 'server': await selectServer(id); break;
       case 'conversation': closeModal(); await selectConversation(id); break;
       case 'toggle-sidebar': $('#app').classList.toggle('sidebar-open'); break;
@@ -1121,11 +1172,11 @@ document.addEventListener('click', async event => {
       case 'edit-channel': showChannelSettings(id); break;
       case 'rules-section': scrollToRuleSection($('#modal-root'),id,{smooth:preferences.motion!==false&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches});break;
       case 'channel-topic': {const server=UI.currentServer(state),channel=UI.activeConversation(state);if(server&&channel)showModal(channelTopicMarkup(state,server,channel),{type:'channel-topic',wide:true});break;}
-      case 'channel-link': {if(modalDirty||imageUploads){toast('Save or close your current edits before opening another channel.');break;}if(!state.servers.some(server=>server.channels.some(channel=>channel.id===id))){toast('This channel is not available to your account.',true);break;}closeModal();await selectConversation(id);break;}
+      case 'channel-link': {if(modalDirty||imageUploads){toast(t('Save or close your current edits before opening another channel.'));break;}if(!state.servers.some(server=>server.channels.some(channel=>channel.id===id))){toast(t('This channel is not available to your account.'),true);break;}closeModal();await selectConversation(id);break;}
       case 'insert-channel-reference': insertChannelReference(id);break;
       case 'server-rules': {
-        const server = UI.currentServer(state); if (!server) break;
-        showModal(rulesDialogMarkup(state,server),{type:'server-rules',wide:true}); break;
+        const server = state.servers.find(server=>server.id===(button.dataset.serverId||state.activeServer)); if (!server) break;
+        closePopover();showModal(rulesDialogMarkup(state,server),{type:'server-rules',wide:true}); break;
       }
       case 'edit-role': {
         const role=orderedRoles(UI.currentServer(state)).find(role=>role.id===id); if (!role) break;
@@ -1133,14 +1184,14 @@ document.addEventListener('click', async event => {
       }
       case 'new-role': roleDraft = null; showServerSettings('roles', true); break;
       case 'delete-role':
-        showModal(`<h2 id="modal-title">Delete role?</h2><p class="modal-description">This removes the role from every assigned member and updates private channel access.</p><div class="modal-footer"><button class="button-secondary" data-action="close-modal">Cancel</button><button class="button-danger" data-action="confirm-delete-role" data-id="${e(id)}">Delete role</button></div>`); break;
+        showModal(uiHTML`<h2 id="modal-title">Delete role?</h2><p class="modal-description">This removes the role from every assigned member and updates private channel access.</p><div class="modal-footer"><button class="button-secondary" data-action="close-modal">Cancel</button><button class="button-danger" data-action="confirm-delete-role" data-id="${e(id)}">Delete role</button></div>`); break;
       case 'confirm-delete-role':
         await request(`/api/servers/${encodeURIComponent(state.activeServer)}/roles/${encodeURIComponent(id)}`, { method: 'DELETE' });
         await refreshWorkspace(); modalDirty=false;roleDirty=false; roleDraft = null; showServerSettings('roles', true); break;
       case 'delete-channel':
-        showModal(`<h2 id="modal-title">Delete channel?</h2><p class="modal-description">The channel, its messages and attached files will be permanently removed.</p><div class="modal-footer"><button class="button-secondary" data-action="close-modal">Cancel</button><button class="button-danger" data-action="confirm-delete-channel" data-id="${e(id)}">Delete channel</button></div>`); break;
+        showModal(uiHTML`<h2 id="modal-title">Delete channel?</h2><p class="modal-description">The channel, its messages and attached files will be permanently removed.</p><div class="modal-footer"><button class="button-secondary" data-action="close-modal">Cancel</button><button class="button-danger" data-action="confirm-delete-channel" data-id="${e(id)}">Delete channel</button></div>`); break;
       case 'confirm-delete-channel':
-        await request(`/api/channels/${encodeURIComponent(id)}`, { method: 'DELETE' }); await refreshWorkspace(); closeModal(); renderAll(); toast('Channel deleted.'); break;
+        await request(`/api/channels/${encodeURIComponent(id)}`, { method: 'DELETE' }); await refreshWorkspace(); closeModal(); renderAll(); toast(t('Channel deleted.')); break;
       case 'refresh-discovery': await refreshDiscovery(true); break;
       case 'discover-server': await showPublicServer(id); break;
       case 'confirm-server-join': await confirmServerJoin(button);break;
@@ -1159,20 +1210,21 @@ document.addEventListener('click', async event => {
       case 'remove-server-image': if (serverDraft) { modalDirty=true;serverGeneralDirty=true; serverDraft[button.dataset.kind] = ''; updateServerImages(); } break;
       case 'invite': await showInvite(); break;
       case 'copy-invite':
-        try { await navigator.clipboard.writeText($('#share-invite').value); toast('Invitation copied. Good company is on its way.'); }
-        catch { $('#share-invite').select(); toast('Select and copy this invitation link.'); }
+        try { await navigator.clipboard.writeText($('#share-invite').value); toast(t('Invitation copied. Good company is on its way.')); }
+        catch { $('#share-invite').select(); toast(t('Select and copy this invitation link.')); }
         break;
       case 'rotate-invite':
-        await request(`/api/servers/${encodeURIComponent(state.activeServer)}/invite`, { method: 'POST', body: { rotate: true } }); await showInvite(); toast('New invitation created. The previous link no longer works.'); break;
+        await request(`/api/servers/${encodeURIComponent(state.activeServer)}/invite`, { method: 'POST', body: { rotate: true } }); await showInvite(); toast(t('New invitation created. The previous link no longer works.')); break;
       case 'workspace-menu': {
-        popover(`${state.servers.length ? state.servers.map(server => `<button class="popover-item" data-action="server" data-id="${e(server.id)}">${icon('folder')}${e(server.name)}</button>`).join('') : '<p class="field-hint" style="padding:8px">Your first community starts here.</p>'}<div class="popover-divider"></div><button class="popover-item" data-action="create-server">${icon('plus')}Create a space</button><button class="popover-item" data-action="join-server">${icon('link')}Join with an invite</button>`, button, 250); break;
+        popover(uiHTML`${state.servers.length ? state.servers.map(server => uiHTML`<button class="popover-item" data-action="server" data-id="${e(server.id)}">${icon('folder')}${e(server.name)}</button>`).join('') : uiHTML`<p class="field-hint" style="padding:8px">Your first community starts here.</p>`}<div class="popover-divider"></div><button class="popover-item" data-action="create-server">${icon('plus')}Create a space</button><button class="popover-item" data-action="join-server">${icon('link')}Join with an invite</button>`, button, 250); break;
       }
       case 'server-menu': {
-        const server = UI.currentServer(state);
-        popover(`<button class="popover-item" data-action="community-home">${icon('home')}Server overview</button><button class="popover-item" data-action="server-rules">${icon('book')}Rules</button>${UI.hasServerPermission(server,'inviteMembers') ? `<button class="popover-item" data-action="invite">${icon('link')}Invite people</button>` : ''}${UI.hasServerPermission(server,'createChannels') ? `<button class="popover-item" data-action="add-channel">${icon('plus')}Create channel</button>` : ''}${UI.hasServerPermission(server,'manageCategories') ? `<button class="popover-item" data-action="new-category">${icon('folder')}Create category</button>` : ''}${CommunityUI.MANAGEMENT_KEYS.some(key=>UI.hasServerPermission(server,key)) ? `<button class="popover-item" data-action="server-settings">${icon('settings')}Server settings</button>` : ''}<div class="popover-divider"></div>${server.role==='owner'?`<button class="popover-item danger" data-action="delete-server" data-id="${e(server.id)}">${icon('trash')}Delete server</button>`:`<button class="popover-item danger" data-action="leave-server">${icon('logout')}Leave server</button>`}`,button,250); break;
+        const server = UI.currentServer(state);if(!server)break;
+        const hasActions=['inviteMembers','createChannels','manageCategories',...CommunityUI.MANAGEMENT_KEYS].some(key=>UI.hasServerPermission(server,key));
+        popover(uiHTML`${UI.hasServerPermission(server,'inviteMembers') ? uiHTML`<button class="popover-item" data-action="invite">${icon('link')}Invite people</button>` : ''}${UI.hasServerPermission(server,'createChannels') ? uiHTML`<button class="popover-item" data-action="add-channel">${icon('plus')}Create channel</button>` : ''}${UI.hasServerPermission(server,'manageCategories') ? uiHTML`<button class="popover-item" data-action="new-category">${icon('folder')}Create category</button>` : ''}${CommunityUI.MANAGEMENT_KEYS.some(key=>UI.hasServerPermission(server,key)) ? uiHTML`<button class="popover-item" data-action="server-settings">${icon('settings')}Server settings</button>` : ''}${hasActions?uiHTML`<div class="popover-divider"></div>`:''}${server.role==='owner'?uiHTML`<button class="popover-item danger" data-action="delete-server" data-id="${e(server.id)}">${icon('trash')}Delete server</button>`:uiHTML`<button class="popover-item danger" data-action="leave-server">${icon('logout')}Leave server</button>`}`,button,250); break;
       }
-      case 'context-copy': await navigator.clipboard.writeText(button.dataset.value);toast('Copied.');break;
-      case 'copy-user-username': {const user=state.users.find(user=>user.id===id)||(state.user.id===id?state.user:null);if(user){await navigator.clipboard.writeText('@'+user.username);toast('Username copied.');}break;}
+      case 'context-copy': await navigator.clipboard.writeText(button.dataset.value);toast(t('Copied.'));break;
+      case 'copy-user-username': {const user=state.users.find(user=>user.id===id)||(state.user.id===id?state.user:null);if(user){await navigator.clipboard.writeText('@'+user.username);toast(t('Username copied.'));}break;}
       case 'context-call-user': await openDM(id);state.view='voice';renderAll();await joinVoice(false,true);break;
       case 'context-start-call': closeModal();await selectConversation(id);state.view='voice';renderAll();await joinVoice(false,true);break;
       case 'context-mark-read': {
@@ -1182,10 +1234,10 @@ document.addEventListener('click', async event => {
       }
       case 'profile': showProfile(id); break;
       case 'dismiss-toast': notices.dismiss(button.closest('.toast'));break;
-      case 'position-attachment': {const file=state.pending[Number(button.dataset.index)];if(file){const crop=await artworkEditor.open({url:file.localUrl||file.url,crop:file.previewCrop,kind:'attachment',title:'Position image preview'});if(crop&&state.pending.includes(file)){file.previewCrop=crop;renderPending();}}break;}
+      case 'position-attachment': {const file=state.pending[Number(button.dataset.index)];if(file){const crop=await artworkEditor.open({url:file.localUrl||file.url,crop:file.previewCrop,kind:'attachment',title:t('Position image preview')});if(crop&&state.pending.includes(file)){file.previewCrop=crop;renderPending();}}break;}
       case 'toggle-attachment-spoiler': {const file=state.pending[Number(button.dataset.index)];if(file&&(file.spoiler||!UI.currentServer(state)||UI.hasServerPermission(UI.currentServer(state),'useSpoilers'))){file.spoiler=!file.spoiler;renderPending();}break;}
       case 'reveal-image': {const message=messageForUI(id),index=Number(button.dataset.index);if(message?.attachments?.[index]?.spoiler){state.revealedSpoilers.add(`${id}:${index}`);renderMessages();}break;}
-      case 'conversation-menu': {const peer=UI.activeConversation(state)?.peerId;popover(`<button class="popover-item" data-action="start-call">${icon('phone',20)}Start voice call</button><button class="popover-item danger" data-action="delete-dm" data-id="${e(state.activeConv)}">${icon('trash',20)}Delete conversation</button><button class="popover-item danger" data-action="block-user" data-id="${e(peer)}">${icon('ban',20)}Block user</button>`,button,260);break;}
+      case 'conversation-menu': {const peer=UI.activeConversation(state)?.peerId;popover(uiHTML`<button class="popover-item" data-action="start-call">${icon('phone',20)}Start voice call</button><button class="popover-item danger" data-action="delete-dm" data-id="${e(state.activeConv)}">${icon('trash',20)}Delete conversation</button><button class="popover-item danger" data-action="block-user" data-id="${e(peer)}">${icon('ban',20)}Block user</button>`,button,260);break;}
       case 'view-image': imageViewer.open(id,Number(button.dataset.index)); break;
       case 'view-channel-cover': imageViewer.cover(UI.activeConversation(state)); break;
       case 'viewer-next': imageViewer.navigate(1); break;
@@ -1199,7 +1251,7 @@ document.addEventListener('click', async event => {
       case 'forum-post': showForumPost();break;
       case 'collection-layout': preferences.mediaLayout=button.dataset.layout==='list'?'list':'grid';savePreferences();renderMain();break;
       case 'channel-cover-upload': $('#channel-cover-input').click();break;
-      case 'remove-channel-cover': {const input=$('#channel-cover-value');if(input){input.value='';$('#channel-cover-preview').innerHTML=`<span>${icon('image',28)}Optional forum cover</span>`;for(const control of document.querySelectorAll('[data-action=channel-cover-crop], [data-action=remove-channel-cover]'))control.disabled=true;modalDirty=true;}break;}
+      case 'remove-channel-cover': {const input=$('#channel-cover-value');if(input){input.value='';$('#channel-cover-preview').innerHTML=uiHTML`<span>${icon('image',28)}Optional forum cover</span>`;for(const control of document.querySelectorAll('[data-action=channel-cover-crop], [data-action=remove-channel-cover]'))control.disabled=true;modalDirty=true;}break;}
       case 'open-dm': await openDM(id); break;
       case 'new-dm': showSearch('new-dm'); break;
       case 'more-dm-contacts': button.disabled=true;try{await runSearch('', 'new-dm', {append:true});}finally{if(button.isConnected)button.disabled=false;}break;
@@ -1236,28 +1288,28 @@ document.addEventListener('click', async event => {
       case 'set-theme': preferences.theme=button.dataset.theme;savePreferences();refreshSettingsControls();break;
       case 'set-palette': preferences.palette=button.dataset.palette; savePreferences(); refreshSettingsControls(); break;
       case 'block-user': showBlockConfirmation(id); break;
-      case 'confirm-block-user': await request(`/api/blocks/${encodeURIComponent(id)}`,{method:'PUT',body:{}}); closeModal(false,true); await refreshBlockedView(); toast('User blocked. Their messages and media are hidden.'); break;
-      case 'unblock-user': await request(`/api/blocks/${encodeURIComponent(id)}`,{method:'DELETE'}); await refreshBlockedView(); if(modalType==='settings'&&settingsTab==='blocked')await showBlockedUsers(); toast('User unblocked.'); break;
+      case 'confirm-block-user': await request(`/api/blocks/${encodeURIComponent(id)}`,{method:'PUT',body:{}}); closeModal(false,true); await refreshBlockedView(); toast(t('User blocked. Their messages and media are hidden.')); break;
+      case 'unblock-user': await request(`/api/blocks/${encodeURIComponent(id)}`,{method:'DELETE'}); await refreshBlockedView(); if(modalType==='settings'&&settingsTab==='blocked')await showBlockedUsers(); toast(t('User unblocked.')); break;
       case 'insert-emoji': {
         const input = $('#message-input'); if (input) { input.setRangeText(button.dataset.emoji, input.selectionStart, input.selectionEnd, 'end'); input.dispatchEvent(new Event('input', { bubbles: true })); input.focus({preventScroll:true}); } closePopover(true); break;
       }
-      case 'reaction': if(button.getAttribute('aria-disabled')==='true'){toast('You can view reactions but cannot change them in this channel.');break;}closePopover(); await react(id, button.dataset.emoji); break;
+      case 'reaction': if(button.getAttribute('aria-disabled')==='true'){toast(t('You can view reactions but cannot change them in this channel.'));break;}closePopover(); await react(id, button.dataset.emoji); break;
       case 'view-reactions': showReactions(id,button.dataset.emoji);break;
       case 'reaction-page': await reactionDirectory.load(Number(button.dataset.offset));break;
       case 'retry-reactions': await reactionDirectory.load();break;
       case 'message-menu': showMessageOptions(id,button);break;
       case 'pin-message': {
         const message = messageForUI(id); await request(`/api/messages/${encodeURIComponent(id)}/pin`, { method: 'POST', body: {} });
-        toast(message?.pinned ? 'Message unpinned.' : 'Message pinned.'); break;
+        toast(message?.pinned ? t('Message unpinned.') : t('Message pinned.')); break;
       }
       case 'edit-message': {
         const message = messageForUI(id);
-        showModal(`<h2 id="modal-title">Edit message</h2><p class="modal-description">Update your message below.</p><form data-form="edit-message" data-id="${e(id)}"><label for="edit-text">YOUR MESSAGE</label><textarea name="text" id="edit-text" maxlength="${state.config.maxMessageLength}" rows="5">${e(message.text)}</textarea><div id="form-error"></div><div class="modal-footer"><button type="button" class="button-secondary" data-action="close-modal">Cancel</button><button class="button-primary">Save changes</button></div></form>`); break;
+        showModal(uiHTML`<h2 id="modal-title">Edit message</h2><p class="modal-description">Update your message below.</p><form data-form="edit-message" data-id="${e(id)}"><label for="edit-text">YOUR MESSAGE</label><textarea name="text" id="edit-text" maxlength="${state.config.maxMessageLength}" rows="5">${e(message.text)}</textarea><div id="form-error"></div><div class="modal-footer"><button type="button" class="button-secondary" data-action="close-modal">Cancel</button><button class="button-primary">Save changes</button></div></form>`); break;
       }
       case 'delete-message':
-        showModal(`<div class="modal-emblem">${icon('trash', 24)}</div><h2 id="modal-title">Delete message?</h2><p class="modal-description">This message and its attachments will be permanently removed from the conversation.</p><div class="modal-footer"><button class="button-secondary" data-action="close-modal">Cancel</button><button class="button-danger" data-action="confirm-delete" data-id="${e(id)}">Delete message</button></div>`); break;
+        showModal(uiHTML`<div class="modal-emblem">${icon('trash', 24)}</div><h2 id="modal-title">Delete message?</h2><p class="modal-description">This message and its attachments will be permanently removed from the conversation.</p><div class="modal-footer"><button class="button-secondary" data-action="close-modal">Cancel</button><button class="button-danger" data-action="confirm-delete" data-id="${e(id)}">Delete message</button></div>`); break;
       case 'confirm-delete':
-        button.disabled = true; await request(`/api/messages/${encodeURIComponent(id)}`, { method: 'DELETE' }); state.messages = state.messages.filter(m => m.id !== id); renderMessages(); closeModal(); toast('Message removed.'); break;
+        button.disabled = true; await request(`/api/messages/${encodeURIComponent(id)}`, { method: 'DELETE' }); state.messages = state.messages.filter(m => m.id !== id); renderMessages(); closeModal(); toast(t('Message removed.')); break;
       case 'settings': case 'edit-profile': showSettings(); break;
       case 'media-settings': showSettings('media'); break;
       case 'install-app': {
@@ -1302,20 +1354,20 @@ document.addEventListener('click', async event => {
       case 'settings-list-page': {const offset=Math.max(0,Number(button.dataset.offset)||0);if(button.dataset.list==='blocked'){blockedDirectory.offset=offset;renderBlockedDirectory();}else{moderationDirectory.offset=offset;await loadAdministration('moderation',state.activeServer);}break;}
       case 'member-search-page': memberSearch.page=Math.max(0,Number(button.dataset.page)||0);syncMarkup($('#member-search-results'),memberResultsMarkup(state,UI.currentServer(state),serverMemberId,memberSearch));break;
       case 'move-role': await moveRole(id,Number(button.dataset.direction));break;
-      case 'copy-account-id': await navigator.clipboard.writeText(state.user.id);toast('Account ID copied.');break;
-      case 'copy-message': {const message=messageForUI(id);if(message){await navigator.clipboard.writeText(message.text);toast('Message text copied.');}break;}
+      case 'copy-account-id': await navigator.clipboard.writeText(state.user.id);toast(t('Account ID copied.'));break;
+      case 'copy-message': {const message=messageForUI(id);if(message){await navigator.clipboard.writeText(message.text);toast(t('Message text copied.'));}break;}
       case 'artwork-menu': {
-        if(imageUploads){toast('Wait for the image upload to finish.');break;}
+        if(imageUploads){toast(t('Wait for the image upload to finish.'));break;}
         const purpose=button.dataset.purpose,kind=button.dataset.kind,draft=purpose==='profile'?profileDraft:serverDraft;
         if(!draft||!['profile','server'].includes(purpose))break;
         const label=purpose==='profile'?(kind==='avatar'?'profile picture':'profile banner'):(kind==='icon'?'server icon':'server banner');
-        popover(`<button class="popover-item" data-action="${purpose}-upload" data-kind="${e(kind)}">${icon('image',19)}Upload ${label}</button><button class="popover-item" data-action="${purpose}-crop" data-kind="${e(kind)}" ${draft[kind]?'':'disabled'}>${icon('edit',19)}Adjust position</button><button class="popover-item danger" data-action="remove-${purpose}-image" data-kind="${e(kind)}" ${draft[kind]?'':'disabled'}>${icon('trash',19)}Remove image</button>`,button,CONFIG.artworkMenuWidth);break;
+        popover(uiHTML`<button class="popover-item" data-action="${purpose}-upload" data-kind="${e(kind)}">${icon('image',19)}Upload ${label}</button><button class="popover-item" data-action="${purpose}-crop" data-kind="${e(kind)}" ${draft[kind]?'':'disabled'}>${icon('edit',19)}Adjust position</button><button class="popover-item danger" data-action="remove-${purpose}-image" data-kind="${e(kind)}" ${draft[kind]?'':'disabled'}>${icon('trash',19)}Remove image</button>`,button,CONFIG.artworkMenuWidth);break;
       }
       case 'profile-upload': profileUploadKind = button.dataset.kind; $('#profile-image-input').click(); break;
       case 'remove-profile-image': {
         const kind = button.dataset.kind; modalDirty=true;profileDirty=true; profileDraft[kind] = ''; const input = $(`#profile-${kind}-url`); if (input) input.value = ''; updateProfileCard(); break;
       }
-      case 'pref-chat': if(['showTypingIndicators','sendTypingIndicators','showMessageTimestamps','spellcheck','spoilerUploads','showScrollbars'].includes(button.dataset.key)){preferences[button.dataset.key]=!preferences[button.dataset.key];savePreferences();refreshSettingsControls();}break;
+      case 'pref-chat': if(['showTypingIndicators','sendTypingIndicators','showMessageTimestamps','spellcheck','spoilerUploads','showScrollbars','updateAnnouncements'].includes(button.dataset.key)){preferences[button.dataset.key]=!preferences[button.dataset.key];savePreferences();refreshSettingsControls();}break;
       case 'pref-motion': preferences.motion = !preferences.motion; savePreferences(); refreshSettingsControls(); break;
       case 'pref-notifications':
         await browserNotifications.enable();break;
@@ -1340,7 +1392,7 @@ document.addEventListener('click', async event => {
       }
       case 'floating-call': if(callWindow.snapshot().open)callWindow.close();else await callWindow.open();break;
       case 'leave-voice':
-        call.leave(); renderCall(); toast('You left the conversation.'); break;
+        call.leave(); renderCall(); toast(t('You left the conversation.')); break;
       case 'return-to-call': { const conv = getCall().active?.conversationId; if (conv) { await selectConversation(conv); state.view = 'voice'; renderAll(); } break; }
       case 'next-call-preview': callPreview.next();renderDock();break;
       case 'decline-call': if(incomingCall)socket?.emit('call:decline',{conversationId:incomingCall.conversationId});closeModal(true);break;
@@ -1355,29 +1407,29 @@ document.addEventListener('click', async event => {
       case 'toggle-category': preferences.collapsedCategories[id] = !preferences.collapsedCategories[id]; state.collapsedCategories = preferences.collapsedCategories; savePreferences(); renderChrome(); break;
       case 'new-category': if(modalType==='server-settings')serverChildReturnTab=serverSettingsTab;showModal(CommunityUI.categoryMarkup(),{type:'category'}); break;
       case 'edit-category': if(modalType==='server-settings')serverChildReturnTab=serverSettingsTab;showModal(CommunityUI.categoryMarkup(UI.currentServer(state)?.categories.find(category=>category.id===id)),{type:'category'}); break;
-      case 'delete-category': showModal(`<h2 id="modal-title">Delete category?</h2><p class="modal-description">Its channels and messages stay available outside categories.</p><div class="modal-footer"><button class="button-secondary" data-action="close-modal">Cancel</button><button class="button-danger" data-action="confirm-delete-category" data-id="${e(id)}">Delete category</button></div>`,{type:'delete-category'});break;
+      case 'delete-category': showModal(uiHTML`<h2 id="modal-title">Delete category?</h2><p class="modal-description">Its channels and messages stay available outside categories.</p><div class="modal-footer"><button class="button-secondary" data-action="close-modal">Cancel</button><button class="button-danger" data-action="confirm-delete-category" data-id="${e(id)}">Delete category</button></div>`,{type:'delete-category'});break;
       case 'confirm-delete-category': await request(`/api/categories/${encodeURIComponent(id)}`,{method:'DELETE'});await refreshWorkspace();modalDirty=false;closeModal();renderAll();break;
       case 'move-category': case 'move-channel': await moveLayout(action==='move-category'?'category':'channel',id,Number(button.dataset.direction)); break;
       case 'open-thread': await openThread(id); break;
       case 'close-thread': clearPending();state.activeThread=null; await loadMessages(state.activeConv); renderMain({bottom:true}); break;
       case 'jump-pin': {closePopover();const pin=state.pins.find(item=>item.id===id); if (pin && isForum(UI.activeConversation(state))) await openThread(pin.threadId || pin.id); await jumpMessage(id); break; }
-      case 'pick-gif': { if(state.pending.length>=state.config.maxAttachments) throw new Error('Remove an attachment before adding another.'); const gif=gifCatalog.find(gif=>gif.id===id); if(gif) state.pending.push({...gif,name:gif.title,type:'image/gif'}); closePopover(true); renderPending(); break; }
+      case 'pick-gif': { if(state.pending.length>=state.config.maxAttachments) throw new Error(t('Remove an attachment before adding another.')); const gif=gifCatalog.find(gif=>gif.id===id); if(gif) state.pending.push({...gif,name:gif.title,type:'image/gif'}); closePopover(true); renderPending(); break; }
       case 'insert-mention': insertMention(button.dataset.username); break;
-      case 'delete-dm': showModal(`<h2 id="modal-title">Delete this conversation for both people?</h2><p class="modal-description">Every message and attachment in this DM will be permanently removed for you and the other person. This cannot be undone.</p><div class="modal-footer"><button class="button-secondary" data-action="close-modal">Cancel</button><button class="button-danger" data-action="confirm-delete-dm" data-id="${e(id)}">Delete for both people</button></div>`); break;
+      case 'delete-dm': showModal(uiHTML`<h2 id="modal-title">Delete this conversation for both people?</h2><p class="modal-description">Every message and attachment in this DM will be permanently removed for you and the other person. This cannot be undone.</p><div class="modal-footer"><button class="button-secondary" data-action="close-modal">Cancel</button><button class="button-danger" data-action="confirm-delete-dm" data-id="${e(id)}">Delete for both people</button></div>`); break;
       case 'confirm-delete-dm': await request(`/api/dms/${encodeURIComponent(id)}`,{method:'DELETE'}); if(state.lastDM===id)state.lastDM=null; await refreshWorkspace(); closeModal(); state.homeTab='inbox'; state.activeServer=null; state.activeConv=null;state.view='home';renderAll(); break;
       case 'delete-server': showDeleteServer(id || state.activeServer);break;
       case 'delete-account': showDeleteAccount();break;
-      case 'leave-server': showModal(`<h2 id="modal-title">Leave this server?</h2><p class="modal-description">You can rejoin with an invite unless you are banned. Owners must transfer ownership first.</p><div class="modal-footer"><button class="button-secondary" data-action="close-modal">Cancel</button><button class="button-danger" data-action="confirm-leave-server">Leave server</button></div>`);break;
+      case 'leave-server': showModal(uiHTML`<h2 id="modal-title">Leave this server?</h2><p class="modal-description">You can rejoin with an invite unless you are banned. Owners must transfer ownership first.</p><div class="modal-footer"><button class="button-secondary" data-action="close-modal">Cancel</button><button class="button-danger" data-action="confirm-leave-server">Leave server</button></div>`);break;
       case 'confirm-leave-server': await request(`/api/servers/${state.activeServer}/leave`,{method:'POST',body:{}});await refreshWorkspace();closeModal();state.homeTab='spaces';selectHome();break;
       case 'moderate-member': showModal(CommunityUI.moderationMarkup(state,id),{type:'moderate'});syncModerationFields();break;
       case 'revoke-moderation': await request(`/api/servers/${state.activeServer}/moderation`,{method:'POST',body:{userId:id,kind:button.dataset.kind}});await loadAdministration('moderation',state.activeServer);break;
-      case 'transfer-owner': showModal(`<h2 id="modal-title">Transfer ownership?</h2><p class="modal-description">This member will control the server, including your permissions.</p><div class="modal-footer"><button class="button-secondary" data-action="close-modal">Cancel</button><button class="button-danger" data-action="confirm-transfer-owner" data-id="${e(id)}">Transfer ownership</button></div>`);break;
+      case 'transfer-owner': showModal(uiHTML`<h2 id="modal-title">Transfer ownership?</h2><p class="modal-description">This member will control the server, including your permissions.</p><div class="modal-footer"><button class="button-secondary" data-action="close-modal">Cancel</button><button class="button-danger" data-action="confirm-transfer-owner" data-id="${e(id)}">Transfer ownership</button></div>`);break;
       case 'confirm-transfer-owner':await request(`/api/servers/${state.activeServer}/transfer`,{method:'POST',body:{userId:id}});await refreshWorkspace();closeModal();renderAll();break;
       case 'cancel-image-upload':imageUploadController?.abort();break;
       case 'role-icon-upload': $('#role-icon-input').click();break;
       case 'close-modal': requestModalClose(); break;
       case 'auth-switch': showAuth(button.dataset.mode); break;
-      case 'forgot-password': if(state.config.passwordRecovery?.emailAvailable)showAuth('forgot');else showAuth('recovery-code','','The host has not enabled email recovery. Use a saved code or choose recovery help below.');break;
+      case 'forgot-password': if(state.config.passwordRecovery?.emailAvailable)showAuth('forgot');else showAuth('recovery-code','',t('The host has not enabled email recovery. Use a saved code or choose recovery help below.'));break;
       case 'use-recovery-code': showAuth('recovery-code');break;
       case 'recovery-support': showAuth('support');break;
       case 'refresh-account-security': await loadAccountSecurity();break;
@@ -1390,18 +1442,18 @@ document.addEventListener('click', async event => {
         await request('/api/auth/logout', { method: 'POST', body: {} }); sounds.stopAll(); socket?.disconnect(); call.leave(false); state.user = null; state.lastChannels = {}; showAuth(); break;
 
     }
-  } catch (error) { button.disabled = false;if(error.moderation)showModerationRestriction(error.moderation);else toast(error.message || 'Please try again.', true); }
+  } catch (error) { button.disabled = false;if(error.moderation)showModerationRestriction(error.moderation);else toast(error.message || t('Please try again.'), true); }
 });
 
 document.addEventListener('submit', async event => {
-  if (event.target.id === 'composer') { event.preventDefault(); if (desktopEnter || event.submitter?.matches('.send-button')) await sendMessage(); return; }
+  if (event.target.id === 'composer') { event.preventDefault(); if (desktopEnter || event.submitter?.matches('button[type=submit],input[type=submit]')) await sendMessage(); return; }
   const form = event.target.closest('[data-form]'); if (!form) return;
   event.preventDefault(); const kind = form.dataset.form, body = Object.fromEntries(new FormData(form));
   if (form.dataset.submitting === 'true') return;
   form.dataset.submitting = 'true';
   const submit = form.querySelector('button[type=submit], button.button-primary:not([type=button])'); if (submit) submit.disabled = true;
   try {
-    if (imageUploads) throw new Error('Wait for the image upload to finish before saving.');
+    if (imageUploads) throw new Error(t('Wait for the image upload to finish before saving.'));
     if (kind === 'login' || kind === 'register') {
       await request(`/api/auth/${kind}`, { method: 'POST', body }); await loadWorkspace();
     } else if (kind === 'forgot-password') {
@@ -1411,45 +1463,45 @@ document.addEventListener('submit', async event => {
       const result=await request('/api/auth/reset-password',{method:'POST',body:{...body,...(recoveryProof?.mode==='reset-password'?{token:recoveryProof.token}:{})}});
       recoveryProof=null;showAuth('login','',result.message);
     } else if (kind === 'verify-recovery-email') {
-      if(recoveryProof?.mode!=='verify-email')throw new Error('This verification link is missing. Open the link from your email again.');
-      await request('/api/auth/verify-email',{method:'POST',body:{token:recoveryProof.token}});recoveryProof=null;showAuth('login','','Your recovery email is verified. You can sign in.');
+      if(recoveryProof?.mode!=='verify-email')throw new Error(t('This verification link is missing. Open the link from your email again.'));
+      await request('/api/auth/verify-email',{method:'POST',body:{token:recoveryProof.token}});recoveryProof=null;showAuth('login','',t('Your recovery email is verified. You can sign in.'));
     } else if (kind === 'recovery-email' || kind === 'remove-recovery-email') {
       const result=await request('/api/account/recovery-email',{method:kind==='recovery-email'?'POST':'DELETE',body});
-      state.accountSecurity=result;returnAccountSecurity();toast(kind==='remove-recovery-email'?'Recovery email removed.':result.alreadyVerified?'This recovery email is already verified.':result.verificationSent?'Verification requested. Check your inbox.':'Email saved, but not verified. The host must enable email delivery before you can verify it.');
+      state.accountSecurity=result;returnAccountSecurity();toast(kind==='remove-recovery-email'?t('Recovery email removed.'):result.alreadyVerified?t('This recovery email is already verified.'):result.verificationSent?t('Verification requested. Check your inbox.'):t('Email saved, but not verified. The host must enable email delivery before you can verify it.'));
     } else if (kind === 'generate-recovery-codes') {
       const result=await request('/api/account/recovery-codes',{method:'POST',body:{password:body.password}});
       state.accountSecurity={...result,codes:undefined};modalDirty=false;displayedRecoveryCodes=result.codes;showModal(recoveryCodesMarkup(displayedRecoveryCodes),{type:'recovery-codes',wide:true});
     } else if (kind === 'create-server') {
-      const result = await request('/api/servers', { method: 'POST', body }); await refreshWorkspace(); closeModal(); await selectServer(result.id); toast('Server created.');
+      const result = await request('/api/servers', { method: 'POST', body }); await refreshWorkspace(); closeModal(); await selectServer(result.id); toast(t('Server created.'));
     } else if (kind === 'delete-server') {
-      await request(`/api/servers/${encodeURIComponent(form.dataset.id)}`,{method:'DELETE',body:{confirmName:body.confirmName}});dismissConfirmation();modalDirty=false;closeModal(true,true);await refreshWorkspace();state.homeTab='spaces';state.activeServer=null;selectHome();toast('Server permanently deleted.');
+      await request(`/api/servers/${encodeURIComponent(form.dataset.id)}`,{method:'DELETE',body:{confirmName:body.confirmName}});dismissConfirmation();modalDirty=false;closeModal(true,true);await refreshWorkspace();state.homeTab='spaces';state.activeServer=null;selectHome();toast(t('Server permanently deleted.'));
     } else if (kind === 'delete-account') {
       await request('/api/account',{method:'DELETE',body:{password:body.password,confirmUsername:body.confirmUsername,deleteOwnedServers:form.elements.deleteOwnedServers?.checked===true}});finishAccountDeletion();
     } else if (kind === 'server-settings') {
-      if (!serverDraft || serverDraft.id !== form.dataset.id) throw new Error('Open Server settings again.');
+      if (!serverDraft || serverDraft.id !== form.dataset.id) throw new Error(t('Open Server settings again.'));
       await request(`/api/servers/${encodeURIComponent(form.dataset.id)}`, { method: 'PATCH', body: { name: body.name, description: body.description, icon:serverDraft.icon,iconCrop:serverDraft.iconCrop,banner:serverDraft.banner,bannerCrop:serverDraft.bannerCrop,accent: serverDraft.accent, welcomeMessage: body.welcomeMessage,welcomeChannelId:body.welcomeChannelId,joinMessage:body.joinMessage,joinMessageIcon:body.joinMessageIcon,joinMessageIconCrop:readCrop(body.joinMessageIconCrop), defaultNotifications: body.defaultNotifications, rules: body.rules, publicListing: form.elements.publicListing.checked } });
-      await refreshWorkspace(); modalDirty=false;serverGeneralDirty=false; discoveryUpdatedAt=0; closeModal(); renderAll(); toast('Server updated.');
+      await refreshWorkspace(); modalDirty=false;serverGeneralDirty=false; discoveryUpdatedAt=0; closeModal(); renderAll(); toast(t('Server updated.'));
     } else if (kind === 'server-role') {
       const roleId = form.dataset.id;
       await saveRole(roleBody(form),roleId);
-      await refreshWorkspace(); modalDirty=false;roleDirty=false; roleDraft = null; showServerSettings('roles', true); toast('Role saved.');
+      await refreshWorkspace(); modalDirty=false;roleDirty=false; roleDraft = null; showServerSettings('roles', true); toast(t('Role saved.'));
     } else if(kind==='server-permissions'){
       const defaults=Object.fromEntries([...form.querySelectorAll('[data-default-permission]')].map(select=>[select.dataset.defaultPermission,select.value==='allow']));
-      await request(`/api/servers/${state.activeServer}/permissions`,{method:'PATCH',body:{defaultPermissions:defaults}});serverDraft.defaultPermissions=defaults;serverPoliciesDirty=false;modalDirty=false;await refreshWorkspace();showServerSettings('permissions',true);toast('Permissions saved.');
+      await request(`/api/servers/${state.activeServer}/permissions`,{method:'PATCH',body:{defaultPermissions:defaults}});serverDraft.defaultPermissions=defaults;serverPoliciesDirty=false;modalDirty=false;await refreshWorkspace();showServerSettings('permissions',true);toast(t('Permissions saved.'));
     } else if (kind === 'member-roles') {
       await request(`/api/servers/${encodeURIComponent(state.activeServer)}/members/${encodeURIComponent(body.userId)}/roles`, { method: 'PUT', body: { roleIds: new FormData(form).getAll('roleIds') } });
-      serverMemberId = body.userId;delete memberRoleDrafts[body.userId]; await refreshWorkspace(); modalDirty=false; showServerSettings('members', true); toast('Member roles saved.');
+      serverMemberId = body.userId;delete memberRoleDrafts[body.userId]; await refreshWorkspace(); modalDirty=false; showServerSettings('members', true); toast(t('Member roles saved.'));
     } else if (kind === 'channel-settings') {
       const server=UI.currentServer(state),patch={};
       if(UI.hasServerPermission(server,'editChannels'))Object.assign(patch,{name:body.name,topic:body.topic,type:body.type,cover:body.cover||'',coverCrop:readCrop(body.coverCrop),icon:body.icon,slowmodeSeconds:Number(body.slowmodeSeconds||0),userLimit:Number(body.userLimit||0),...(form.elements.allowAttachments?{allowAttachments:form.elements.allowAttachments.checked}:{}),...(form.elements.readOnly?{readOnly:form.elements.readOnly.checked}:{}),...(form.elements.allowMedia?{allowMedia:form.elements.allowMedia.checked}:{})});
       if(UI.hasServerPermission(server,'manageChannelOrder'))patch.category=body.category;
       if(UI.hasServerPermission(server,'manageChannelPermissions'))Object.assign(patch,{private:form.elements.private.checked,allowedRoleIds:new FormData(form).getAll('allowedRoleIds')});
       await request(`/api/channels/${encodeURIComponent(form.dataset.id)}`,{method:'PATCH',body:patch});
-      await refreshWorkspace();modalDirty=false; closeModal(); renderAll(); toast('Channel updated.');
+      await refreshWorkspace();modalDirty=false; closeModal(); renderAll(); toast(t('Channel updated.'));
     } else if (kind === 'category') {
       await request(form.dataset.id ? `/api/categories/${form.dataset.id}` : `/api/servers/${state.activeServer}/categories`, {method:form.dataset.id?'PATCH':'POST',body}); await refreshWorkspace();modalDirty=false;closeModal();renderAll();
     } else if (kind === 'moderate') {
-      await request(`/api/servers/${state.activeServer}/moderation`,{method:'POST',body:{...body,userId:form.dataset.id,hours:Number(body.hours)}});await refreshWorkspace();closeModal();toast('Moderation applied.');
+      await request(`/api/servers/${state.activeServer}/moderation`,{method:'POST',body:{...body,userId:form.dataset.id,hours:Number(body.hours)}});await refreshWorkspace();closeModal();toast(t('Moderation applied.'));
     } else if (kind === 'join-server') {
       let invite=body.invite.trim();try{const url=new URL(invite);invite=url.searchParams.get('invite')||url.pathname.split('/').filter(Boolean).pop();}catch{/* Plain invite codes are supported. */}
       await showPublicServer('',invite);
@@ -1463,9 +1515,9 @@ document.addEventListener('submit', async event => {
         avatar:profileDraft.avatar,avatarCrop:profileDraft.avatarCrop,banner:profileDraft.banner,bannerCrop:profileDraft.bannerCrop,accent: profileDraft.accent,
       } });
       state.user = { ...state.user, ...result.user }; state.users = state.users.map(u => u.id === state.user.id ? state.user : u);
-      modalDirty=false;profileDirty=false;closeModal(); renderAll(); toast('Profile saved.');
+      modalDirty=false;profileDirty=false;closeModal(); renderAll(); toast(t('Profile saved.'));
     } else if (kind === 'edit-message') {
-      const { message } = await request(`/api/messages/${encodeURIComponent(form.dataset.id)}`, { method: 'PATCH', body }); upsertMessage(message); closeModal(); toast('The right words, saved.');
+      const { message } = await request(`/api/messages/${encodeURIComponent(form.dataset.id)}`, { method: 'PATCH', body }); upsertMessage(message); closeModal(); toast(t('The right words, saved.'));
     }
   } catch (error) { if(error.moderation)showModerationRestriction(error.moderation);else formError(error.message); }
   finally { delete form.dataset.submitting; if (submit?.isConnected) submit.disabled = false; }
@@ -1524,6 +1576,7 @@ document.addEventListener('input', event => {
 document.addEventListener('change', async event => {
   const input = event.target;
   if(input.dataset.settingsSearch)return;
+  if(input.dataset.preferenceLocale){const key=input.dataset.preferenceLocale;if(key==='language')preferences.language=normalizeLanguage(input.value);else if(key==='timeFormat')preferences.timeFormat=normalizeTimeFormat(input.value);else return;savePreferences();return;}
   if(input.dataset.preferenceLayout){preferences[input.dataset.preferenceLayout]=input.value==='list'?'list':'grid';savePreferences();return;}
   if (input.dataset.mediaSetting) {
     const key = input.dataset.mediaSetting, value = input.type === 'checkbox' ? input.checked : input.value;
@@ -1576,10 +1629,10 @@ $('#server-image-input').addEventListener('change', async event => {
   const buttons = [...document.querySelectorAll('[data-action=server-upload], [data-form=server-settings] button[type=submit]')];
   buttons.forEach(button => { button.disabled = true; });
   try {
-    imageUploads++;imageUploadController=new AbortController();setImageProgress('Server image',{percent:0});
-    const [uploaded] = await uploadFiles([file], 'server', draft.id,progress=>setImageProgress('Server image',progress),imageUploadController.signal);
+    imageUploads++;imageUploadController=new AbortController();setImageProgress(t('Server image'),{percent:0});
+    const [uploaded] = await uploadFiles([file], 'server', draft.id,progress=>setImageProgress(t('Server image'),progress),imageUploadController.signal);
     if (modalType !== 'server-settings' || serverDraft !== draft) return;
-    const crop=await artworkEditor.open({url:uploaded.url,kind,title:`Position server ${kind}`});if(!crop)return;draft[kind]=uploaded.url;draft[`${kind}Crop`]=crop;modalDirty=true;serverGeneralDirty=true; updateServerImages(); toast('Image uploaded. Save changes to apply it.');
+    const crop=await artworkEditor.open({url:uploaded.url,kind,title:`Position server ${kind}`});if(!crop)return;draft[kind]=uploaded.url;draft[`${kind}Crop`]=crop;modalDirty=true;serverGeneralDirty=true; updateServerImages(); toast(t('Image uploaded. Save changes to apply it.'));
   } catch (error) { if(error.moderation)showModerationRestriction(error.moderation);else formError(error.message); }
   finally { imageUploads=Math.max(0,imageUploads-1);$('#image-upload-progress')?.remove();buttons.forEach(button => { if (button.isConnected) button.disabled = false; }); }
 });
@@ -1588,12 +1641,12 @@ $('#profile-image-input').addEventListener('change', async event => {
   const kind = profileUploadKind, draft=profileDraft;
   if(modalType!=='settings'||!draft||imageUploads)return;
   try {
-    imageUploads++;imageUploadController=new AbortController();setImageProgress(kind==='avatar'?'Avatar':'Banner',{percent:0});
-    const [uploaded] = await uploadFiles([file], 'profile',null,progress=>setImageProgress(kind==='avatar'?'Avatar':'Banner',progress),imageUploadController.signal);
+    imageUploads++;imageUploadController=new AbortController();setImageProgress(kind==='avatar'?t('Avatar'):t('Banner'),{percent:0});
+    const [uploaded] = await uploadFiles([file], 'profile',null,progress=>setImageProgress(kind==='avatar'?t('Avatar'):t('Banner'),progress),imageUploadController.signal);
     if (modalType !== 'settings' || profileDraft!==draft) return;
-    const crop=await artworkEditor.open({url:uploaded.url,kind,title:`Position ${kind}`});if(!crop)return;profileDraft[kind]=uploaded.url;profileDraft[`${kind}Crop`]=crop;modalDirty=true;profileDirty=true;
+    const crop=await artworkEditor.open({url:uploaded.url,kind,title:t('Position {0}',[t(kind)])});if(!crop)return;profileDraft[kind]=uploaded.url;profileDraft[`${kind}Crop`]=crop;modalDirty=true;profileDirty=true;
     const input = $(`#profile-${kind}-url`); if (input) input.value = /^https:\/\//.test(uploaded.url) ? uploaded.url : '';
-    updateProfileCard(); toast(`${kind === 'avatar' ? 'Avatar' : 'Banner'} ready. Save your profile to apply it.`);
+    updateProfileCard(); toast(`${kind === 'avatar' ? t('Avatar') : t('Banner')} ready. Save your profile to apply it.`);
   } catch (error) { toast(error.message, true); }
   finally { imageUploads=Math.max(0,imageUploads-1);$('#image-upload-progress')?.remove(); }
 });
@@ -1617,14 +1670,14 @@ clientUpdates.start();
 (async function init() {
   try {
     const health = await fetch('/api/health', { credentials: 'same-origin' });
-    if (!health.ok || !(await health.json()).ok) throw new Error('The Nexus server is unavailable. Start it with npm start and reconnect.');
+    if (!health.ok || !(await health.json()).ok) throw new Error(t('The Nexus server is unavailable. Start it with npm start and reconnect.'));
     state.config = { ...CONFIG, ...await request('/api/config') };
     if(enterRecoveryLink())return;
     await loadWorkspace();
   } catch (error) {
     if (error.status === 401) showAuth('login');
     else { console.error('[Nexus] Startup failed:',error); showAuth('login', error.message); }
-  } finally { await finishStartup(); }
+  } finally { await finishStartup(); releaseAnnouncements.check(); }
 })();
 
 function updatePinState({conversationId,pins}) {
@@ -1641,7 +1694,7 @@ async function loadPins(conversationId = state.activeConv) {
   if(conversationId!==state.activeConv)return;state.pins=result.messages;refreshPinButton();
 }
 function pinPanelMarkup() {
-  return `<section class="pins-panel" aria-label="Pinned messages"><header><strong>${icon('pin',20)}Pinned messages</strong><button class="icon-button" data-action="close-picker" aria-label="Close pinned messages">${icon('close',20)}</button></header><div class="pins-list">${state.pins.length?state.pins.slice().reverse().map(message=>`<button class="pin-item" data-action="jump-pin" data-id="${e(message.id)}">${UI.avatar(userFor(message.authorId))}<span><strong>${e(userFor(message.authorId).displayName)}</strong><small>${e(message.text.slice(0,150)||(message.attachments?.some(file=>file.spoiler)?'Spoiler image':message.attachments?.[0]?.name||'Attachment'))}</small><time>${e(UI.formatDate(message.createdAt))}</time></span>${icon('arrow',18)}</button>`).join(''):'<div class="picker-empty">No pinned messages yet.</div>'}</div></section>`;
+  return uiHTML`<section class="pins-panel" aria-label="Pinned messages"><header><strong>${icon('pin',20)}Pinned messages</strong><button class="icon-button" data-action="close-picker" aria-label="Close pinned messages">${icon('close',20)}</button></header><div class="pins-list">${state.pins.length?state.pins.slice().reverse().map(message=>uiHTML`<button class="pin-item" data-action="jump-pin" data-id="${e(message.id)}">${UI.avatar(userFor(message.authorId))}<span><strong>${e(userFor(message.authorId).displayName)}</strong><small>${e(message.text.slice(0,150)||(message.attachments?.some(file=>file.spoiler)?t('Spoiler image'):message.attachments?.[0]?.name||t('Attachment')))}</small><time>${e(UI.formatDate(message.createdAt))}</time></span>${icon('arrow',18)}</button>`).join(''):uiHTML`<div class="picker-empty">No pinned messages yet.</div>`}</div></section>`;
 }
 async function renderPinPanel() {
   const panel=$('#popover-root .pins-panel');if(!panel)return;
@@ -1658,7 +1711,7 @@ function updateComposerLimit() {
   const over = length > limit, uploading = state.pending.some(file => file.uploading);
   input.setAttribute('aria-invalid', String(over));
   const count = $('#character-count');
-  if (count) { count.textContent = length > limit * .75 ? `${length.toLocaleString('en-US')} / ${limit.toLocaleString('en-US')}${over ? ' — message too long' : ''}` : ''; count.classList.toggle('over-limit',over); }
+  if (count) { count.textContent = length > limit * .75 ? `${length.toLocaleString('en-US')} / ${limit.toLocaleString('en-US')}${over ? t(' — message too long') : ''}` : ''; count.classList.toggle('over-limit',over); }
   const cooldown=messageCooldowns.remaining(state.activeConv);
   const shortcuts=$('.composer-shortcuts');if(shortcuts){shortcuts._normalMarkup ??= shortcuts.innerHTML;const active=cooldown.milliseconds>0;shortcuts.classList.toggle('cooldown-active',active);if(active){const label=cooldownLabel(cooldown.milliseconds,cooldown.account,!desktopEnter);if(shortcuts.textContent!==label)shortcuts.textContent=label;}else if(shortcuts.innerHTML!==shortcuts._normalMarkup)shortcuts.innerHTML=shortcuts._normalMarkup;}
   if(input.spellcheck!==(preferences.spellcheck!==false))input.spellcheck=preferences.spellcheck!==false;
@@ -1667,7 +1720,7 @@ function updateComposerLimit() {
 async function queueAttachments(files) {
   if(!files.length)return;
   const server=UI.currentServer(state),conversation=UI.activeConversation(state);
-  if(server&&(!UI.hasServerPermission(server,'attachFiles')||conversation?.allowAttachments===false&&!UI.hasServerPermission(server,'bypassAttachmentRestrictions')))throw new Error('Attachments are disabled for your roles in this channel.');
+  if(server&&(!UI.hasServerPermission(server,'attachFiles')||conversation?.allowAttachments===false&&!UI.hasServerPermission(server,'bypassAttachmentRestrictions')))throw new Error(t('Attachments are disabled for your roles in this channel.'));
   if(isCollection(UI.activeConversation(state))&&!$('#message-input'))showCollectionUpload();
   if(!$('#message-input')||$('#message-input').disabled||!UI.canWrite(state))return;
   if (state.pending.length + files.length > state.config.maxAttachments) throw new Error(`Up to ${state.config.maxAttachments} attachments per message.`);
@@ -1688,9 +1741,9 @@ async function queueAttachments(files) {
 }
 function showGifPicker(anchor,{keyboard=false}={}) {
   gifCatalog=[];gifPage={query:'',nextOffset:0,hasMore:false};
-  popover(`<section class="gif-picker" aria-label="GIF picker"><div class="picker-heading"><strong>GIFs</strong><button type="button" class="icon-button" data-action="close-picker" aria-label="Close GIF picker">×</button></div><input id="gif-search" type="search" inputmode="search" maxlength="50" placeholder="Search GIPHY" aria-label="Search GIPHY" autocomplete="off" autocapitalize="off" spellcheck="false" ${state.config.giphyApiKey?'':'disabled'}><div class="gif-results" aria-live="polite"></div><button class="button-secondary gif-more" data-action="gif-more" hidden>Load more</button><a class="gif-attribution" href="https://giphy.com/" target="_blank" rel="noopener noreferrer">Powered by GIPHY</a></section>`,anchor,380);
+  popover(uiHTML`<section class="gif-picker" aria-label="GIF picker"><div class="picker-heading"><strong>GIFs</strong><button type="button" class="icon-button" data-action="close-picker" aria-label="Close GIF picker">×</button></div><input id="gif-search" type="search" inputmode="search" maxlength="50" placeholder="Search GIPHY" aria-label="Search GIPHY" autocomplete="off" autocapitalize="off" spellcheck="false" ${state.config.giphyApiKey?'':'disabled'}><div class="gif-results" aria-live="polite"></div><button class="button-secondary gif-more" data-action="gif-more" hidden>Load more</button><a class="gif-attribution" href="https://giphy.com/" target="_blank" rel="noopener noreferrer">Powered by GIPHY</a></section>`,anchor,380);
   if(state.config.giphyApiKey){if(keyboard||!navigator.maxTouchPoints)$('#gif-search')?.focus({preventScroll:true});loadGifResults();}
-  else $('#popover-root .gif-results').innerHTML='<p class="picker-empty">GIF search is unavailable on this server.</p>';
+  else $('#popover-root .gif-results').innerHTML=uiHTML`<p class="picker-empty">GIF search is unavailable on this server.</p>`;
 }
 async function loadGifResults(append=false) {
   const input=$('#gif-search'),results=$('#popover-root .gif-results');
@@ -1700,7 +1753,7 @@ async function loadGifResults(append=false) {
   const offset=append?gifPage.nextOffset:0;
   const more=$('#popover-root .gif-more');more.hidden=true;
   results.setAttribute('aria-busy','true');
-  if(!append){gifCatalog=[];results.innerHTML='<p class="picker-empty">Loading GIFs…</p>';}
+  if(!append){gifCatalog=[];results.innerHTML=uiHTML`<p class="picker-empty">Loading GIFs…</p>`;}
   try {
     const page=await searchGiphy({key:state.config.giphyApiKey,query,offset,signal:gifRequest.signal});
     if(revision!==gifRevision || !results.isConnected)return;
@@ -1710,11 +1763,11 @@ async function loadGifResults(append=false) {
     gifPage={query,nextOffset:page.nextOffset,hasMore:page.hasMore&&page.nextOffset>offset};more.hidden=!gifPage.hasMore;
   } catch(error) {
     if(error.name==='AbortError' || revision!==gifRevision)return;
-    if(!append)results.innerHTML=`<p class="picker-empty">${e(error.message)}<button class="button-secondary" data-action="gif-retry">Try again</button></p>`;
+    if(!append)results.innerHTML=uiHTML`<p class="picker-empty">${e(error.message)}<button class="button-secondary" data-action="gif-retry">Try again</button></p>`;
     else {more.hidden=false;toast(error.message,true);}
   } finally {if(revision===gifRevision)results.removeAttribute('aria-busy');}
 }
-function gifMarkup(gifs) {return gifs.map(gif=>`<button data-action="pick-gif" data-id="${e(gif.id)}" aria-label="Send ${e(gif.title)}"><img src="${e(gif.preview)}" ${motionImageAttributes({...gif,url:gif.preview})} alt="${e(gif.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" width="160" height="104"><span>${e(gif.title)}</span></button>`).join('') || '<p class="picker-empty">No GIFs found. Try another search.</p>';}
+function gifMarkup(gifs) {return gifs.map(gif=>uiHTML`<button data-action="pick-gif" data-id="${e(gif.id)}" aria-label="Send ${e(gif.title)}"><img src="${e(gif.preview)}" ${motionImageAttributes({...gif,url:gif.preview})} alt="${e(gif.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" width="160" height="104"><span>${e(gif.title)}</span></button>`).join('') || uiHTML`<p class="picker-empty">No GIFs found. Try another search.</p>`;}
 function changeEmojiCategory(category) {
   const picker=$('#popover-root .emoji-picker');if(!picker || !EMOJI_CATEGORIES.includes(category))return;
   picker.dataset.category=category;$('#emoji-search').value='';$('#emoji-result-status').textContent='';
@@ -1723,14 +1776,14 @@ function changeEmojiCategory(category) {
 }
 function updateEmojiSearch() {
   const picker=$('#popover-root .emoji-picker'),input=$('#emoji-search'),grid=$('#emoji-category-grid');if(!picker||!input||!grid)return;
-  const query=input.value.trim(),category=picker.dataset.category||'Faces',count=searchEmoji(query,category).length;
+  const query=input.value.trim(),category=picker.dataset.category||t('Faces'),count=searchEmoji(query,category).length;
   grid.innerHTML=emojiGrid(category,picker.dataset.emojiAction,picker.dataset.messageId,query);grid.scrollTop=0;
-  if(query){grid.removeAttribute('aria-labelledby');grid.setAttribute('aria-label','Emoji search results');}else{grid.removeAttribute('aria-label');grid.setAttribute('aria-labelledby',`emoji-tab-${category}`);}
+  if(query){grid.removeAttribute('aria-labelledby');grid.setAttribute('aria-label',t('Emoji search results'));}else{grid.removeAttribute('aria-label');grid.setAttribute('aria-labelledby',`emoji-tab-${category}`);}
   $('#emoji-result-status').textContent=query?`${count} ${count===1?'emoji':'emojis'} found`:'';
 }
 function showBlockConfirmation(id) {
   const user=userFor(id);
-  showModal(`<h2 id="modal-title">Block ${e(user.displayName)}?</h2><p class="modal-description">Their DMs, server messages and profile will be hidden from you. Direct calls and voice, camera and screen connections between you will stop. You can unblock them in Settings.</p><div class="modal-footer"><button class="button-secondary" data-action="close-modal">Cancel</button><button class="button-danger" data-action="confirm-block-user" data-id="${e(id)}">Block user</button></div>`);
+  showModal(uiHTML`<h2 id="modal-title">Block ${e(user.displayName)}?</h2><p class="modal-description">Their DMs, server messages and profile will be hidden from you. Direct calls and voice, camera and screen connections between you will stop. You can unblock them in Settings.</p><div class="modal-footer"><button class="button-secondary" data-action="close-modal">Cancel</button><button class="button-danger" data-action="confirm-block-user" data-id="${e(id)}">Block user</button></div>`);
 }
 async function refreshBlockedView() {
   if(!state.user)return;
@@ -1755,16 +1808,16 @@ async function showBlockedUsers() {
 function renderBlockedDirectory(){const root=$('#blocked-users');if(root)syncMarkup(root,blockedResultsMarkup(blockedDirectory.users,blockedDirectory));}
 function showMentions(input) {
   const channelMatch=channelMentionMatch(input),serverForChannels=UI.currentServer(state);
-  if(channelMatch&&serverForChannels){const choices=channelSuggestions(serverForChannels,channelMatch[1]);if(!choices.length){closePopover();return;}popover(`<div class="mention-options" role="listbox" aria-label="Channel reference">${choices.map(channel=>`<button type="button" class="popover-item" role="option" data-action="insert-channel-reference" data-id="${e(channel.id)}">${UI.channelGlyph(channel,22)}<span><strong>${e(channel.name)}</strong><small>Open channel reference</small></span></button>`).join('')}</div>`,input,340);return;}
+  if(channelMatch&&serverForChannels){const choices=channelSuggestions(serverForChannels,channelMatch[1]);if(!choices.length){closePopover();return;}popover(uiHTML`<div class="mention-options" role="listbox" aria-label="Channel reference">${choices.map(channel=>uiHTML`<button type="button" class="popover-item" role="option" data-action="insert-channel-reference" data-id="${e(channel.id)}">${UI.channelGlyph(channel,22)}<span><strong>${e(channel.name)}</strong><small>Open channel reference</small></span></button>`).join('')}</div>`,input,340);return;}
   const match=mentionMatch(input);
   if (!match) {if($('#popover-root .mention-options'))closePopover();return;}
   const server=UI.currentServer(state),dm=state.dms.find(dm=>dm.id===state.activeConv);
   const eligible=server?server.members.map(member=>member.userId):[dm?.peerId,state.user.id];
   const users=state.users.filter(user=>eligible.includes(user.id)&&`${user.username} ${user.displayName}`.toLowerCase().includes(match[1].toLowerCase())).slice(0,8);
-  const group=server&&UI.hasServerPermission(server,'mentionEveryone')?{name:'everyone',description:'Members who can view this channel'}:dm?{name:'here',description:'Everyone in this DM'}:null;
-  const groupMarkup=group&&group.name.includes(match[1].toLowerCase())?`<button class="popover-item" role="option" data-action="insert-mention" data-username="${group.name}">${icon('people',24)}<span><strong>@${group.name}</strong><small>${group.description}</small></span></button>`:'';
+  const group=server&&UI.hasServerPermission(server,'mentionEveryone')?{name:'everyone',description:t('Members who can view this channel')}:dm?{name:'here',description:t('Everyone in this DM')}:null;
+  const groupMarkup=group&&group.name.includes(match[1].toLowerCase())?uiHTML`<button class="popover-item" role="option" data-action="insert-mention" data-username="${group.name}">${icon('people',24)}<span><strong>@${group.name}</strong><small>${group.description}</small></span></button>`:'';
   if(!users.length&&!groupMarkup){closePopover();return;}
-  popover(`<div class="mention-options" role="listbox" aria-label="Mention someone">${groupMarkup}${users.map((user,index)=>`<button class="popover-item ${!index?'selected':''}" role="option" data-action="insert-mention" data-username="${e(user.username)}">${UI.avatar(user)}<span><strong>${e(user.displayName)}</strong><small>@${e(user.username)}</small></span></button>`).join('')}</div>`,input,340);
+  popover(uiHTML`<div class="mention-options" role="listbox" aria-label="Mention someone">${groupMarkup}${users.map((user,index)=>uiHTML`<button class="popover-item ${!index?'selected':''}" role="option" data-action="insert-mention" data-username="${e(user.username)}">${UI.avatar(user)}<span><strong>${e(user.displayName)}</strong><small>@${e(user.username)}</small></span></button>`).join('')}</div>`,input,340);
 }
 function insertChannelReference(id) {
   const input=$('#message-input'),server=UI.currentServer(state),channel=server?.channels.find(channel=>channel.id===id);if(!input||!channel)return;
@@ -1780,7 +1833,7 @@ function insertMention(username) {
 async function openThread(id) {
   let root=state.messages.find(message=>message.id===id)||state.pins.find(message=>message.id===id);
   if(!root){root=(await request(`/api/messages/${encodeURIComponent(id)}`)).message;}
-  if(root.conversationId!==state.activeConv)throw new Error('This topic belongs to another channel.');
+  if(root.conversationId!==state.activeConv)throw new Error(t('This topic belongs to another channel.'));
   state.activeThread=root;state.revealedSpoilers.clear();state.historyWindow=false;state.messages=[];state.loadingMessages=true;followChat=true;clearPending();renderMain();await loadMessages(state.activeConv);
 }
 async function saveLayout(channels,categories) {
@@ -1795,7 +1848,7 @@ async function moveLayout(kind,id,direction) {
   [items[index],items[next]]=[items[next],items[index]];await saveLayout(channels,categories);
 }
 async function loadAdministration(tab,serverId) {
-  if(tab==='audit'){const result=await request(`/api/servers/${serverId}/audit`);if(modalType!=='server-settings'||serverSettingsTab!==tab||state.activeServer!==serverId)return;const node=$('#audit-list');if(node)node.innerHTML=result.entries.map(auditEntryMarkup).join('')||'<p class="field-hint">No activity yet.</p>';return;}
+  if(tab==='audit'){const result=await request(`/api/servers/${serverId}/audit`);if(modalType!=='server-settings'||serverSettingsTab!==tab||state.activeServer!==serverId)return;const node=$('#audit-list');if(node)node.innerHTML=result.entries.map(auditEntryMarkup).join('')||uiHTML`<p class="field-hint">No activity yet.</p>`;return;}
   if(moderationDirectory.serverId!==serverId)moderationDirectory={serverId,query:'',kind:'',offset:0};
   const accountId=state.user?.id,revision=++moderationSearchRevision;
   const query=new URLSearchParams({q:moderationDirectory.query,kind:moderationDirectory.kind,offset:moderationDirectory.offset});
@@ -1816,7 +1869,7 @@ function installInteractionHelpers() {
   const coverInput=document.createElement('input');coverInput.type='file';coverInput.accept='image/png,image/jpeg,image/gif,image/webp';coverInput.id='channel-cover-input';coverInput.hidden=true;document.body.append(coverInput);
   coverInput.addEventListener('change',async event=>{
     const file=event.target.files[0];event.target.value='';if(!file||!['create-channel','channel-settings'].includes(modalType)||imageUploads)return;
-    try{imageUploads++;imageUploadController=new AbortController();setImageProgress('Channel cover',{percent:0});const [uploaded]=await uploadFiles([file],'channel',state.activeServer,progress=>setImageProgress('Channel cover',progress),imageUploadController.signal);const crop=await artworkEditor.open({url:uploaded.url,kind:'cover',title:'Position forum cover'});if(crop)setCover(uploaded.url,crop);}
+    try{imageUploads++;imageUploadController=new AbortController();setImageProgress(t('Channel cover'),{percent:0});const [uploaded]=await uploadFiles([file],'channel',state.activeServer,progress=>setImageProgress(t('Channel cover'),progress),imageUploadController.signal);const crop=await artworkEditor.open({url:uploaded.url,kind:'cover',title:t('Position forum cover')});if(crop)setCover(uploaded.url,crop);}
     catch(error){if(error.name!=='AbortError')formError(error.message);}
     finally{imageUploads=Math.max(0,imageUploads-1);$('#image-upload-progress')?.remove();}
   });
@@ -1827,10 +1880,10 @@ function installInteractionHelpers() {
     const controls=[...document.querySelectorAll('.welcome-icon-picker button,.welcome-image-controls button,[data-form=server-settings] button[type=submit]')].map(button=>[button,button.disabled]);
     controls.forEach(([button])=>button.disabled=true);
     try {
-      imageUploads++;imageUploadController=new AbortController();setImageProgress('Welcome icon',{percent:0});
-      const [uploaded]=await uploadFiles([file],'server',serverId,progress=>setImageProgress('Welcome icon',progress),imageUploadController.signal);
+      imageUploads++;imageUploadController=new AbortController();setImageProgress(t('Welcome icon'),{percent:0});
+      const [uploaded]=await uploadFiles([file],'server',serverId,progress=>setImageProgress(t('Welcome icon'),progress),imageUploadController.signal);
       if(state.user?.id!==accountId||serverDraft?.id!==serverId||modalType!=='server-settings')return;
-      const crop=await artworkEditor.open({url:uploaded.url,kind:'icon',title:'Position welcome icon'});
+      const crop=await artworkEditor.open({url:uploaded.url,kind:'icon',title:t('Position welcome icon')});
       if(crop&&state.user?.id===accountId&&serverDraft?.id===serverId&&modalType==='server-settings')setWelcomeIcon(uploaded.url,crop);
     } catch(error){if(error.name!=='AbortError')formError(error.message);}
     finally{imageUploads=Math.max(0,imageUploads-1);$('#image-upload-progress')?.remove();for(const [button,disabled] of controls)if(button.isConnected)button.disabled=disabled;const adjust=$('[data-action=welcome-icon-crop]');if(adjust)adjust.disabled=!$('#join-welcome-icon')?.value.startsWith('/files/');}
@@ -1838,7 +1891,7 @@ function installInteractionHelpers() {
   const roleInput=document.createElement('input');roleInput.type='file';roleInput.accept='image/png,image/jpeg,image/gif,image/webp';roleInput.id='role-icon-input';roleInput.hidden=true;document.body.append(roleInput);
   roleInput.addEventListener('change',async event=>{
     const file=event.target.files[0];event.target.value='';if(!file||modalType!=='server-settings'||imageUploads)return;
-    try{imageUploads++;imageUploadController=new AbortController();setImageProgress('Role icon',{percent:0});const [uploaded]=await uploadFiles([file],'role',state.activeServer,progress=>setImageProgress('Role icon',progress),imageUploadController.signal);const crop=await artworkEditor.open({url:uploaded.url,kind:'icon',title:'Position role icon'});if(crop)setRoleIcon(uploaded.url,crop);}
+    try{imageUploads++;imageUploadController=new AbortController();setImageProgress(t('Role icon'),{percent:0});const [uploaded]=await uploadFiles([file],'role',state.activeServer,progress=>setImageProgress(t('Role icon'),progress),imageUploadController.signal);const crop=await artworkEditor.open({url:uploaded.url,kind:'icon',title:t('Position role icon')});if(crop)setRoleIcon(uploaded.url,crop);}
     catch(error){if(error.name!=='AbortError')formError(error.message);}
     finally{imageUploads=Math.max(0,imageUploads-1);$('#image-upload-progress')?.remove();}
   });
@@ -1850,8 +1903,8 @@ function installInteractionHelpers() {
   document.addEventListener('dragover',event=>{if(draggedItem&&event.target.closest('[data-drop-channel],[data-drop-category]')){event.preventDefault();event.dataTransfer.dropEffect='move';}});
   document.addEventListener('drop',async event=>{if(!draggedItem)return;const targetChannel=event.target.closest('[data-drop-channel]'),targetCategory=event.target.closest('[data-drop-category]'),server=UI.currentServer(state);if(!server||!targetChannel&&!targetCategory)return;event.preventDefault();const dragged=draggedItem;draggedItem=null;const channels=server.channels.map(channel=>({...channel})),categories=[...server.categories];try{if(dragged.kind==='channel'){const index=channels.findIndex(channel=>channel.id===dragged.id);if(index<0)return;const [channel]=channels.splice(index,1);channel.category=targetCategory?.dataset.dropCategory??channels.find(channel=>channel.id===targetChannel?.dataset.dropChannel)?.category??'';const target=channels.findIndex(channel=>channel.id===targetChannel?.dataset.dropChannel);channels.splice(target<0?channels.length:target,0,channel);}else if(targetCategory){const index=categories.findIndex(category=>category.id===dragged.id),target=categories.findIndex(category=>category.name===targetCategory.dataset.dropCategory);if(index<0||target<0)return;const [category]=categories.splice(index,1);categories.splice(target,0,category);}await saveLayout(channels,categories);}catch(error){toast(error.message,true);}});
   document.addEventListener('dragend',()=>{draggedItem=null;});
-  window.addEventListener('error',event=>{console.error('[Nexus UI]',event.error||event.message);if(state.user)toast('An unexpected error occurred. Details are in the console.',true);});
-  window.addEventListener('unhandledrejection',event=>{console.error('[Nexus async]',event.reason);if(state.user)toast(event.reason?.message||'An action could not be completed. See the console for details.',true);});
+  window.addEventListener('error',event=>{console.error('[Nexus UI]',event.error||event.message);if(state.user)toast(t('An unexpected error occurred. Details are in the console.'),true);});
+  window.addEventListener('unhandledrejection',event=>{console.error('[Nexus async]',event.reason);if(state.user)toast(event.reason?.message||t('An action could not be completed. See the console for details.'),true);});
 }
 
 function bindChatScroll() {chatScroll.bind(isBoard()?null:$('#message-scroll'));updateScrollButton();}
@@ -1867,14 +1920,14 @@ async function saveModalDrafts() {
     for(const [userId,roleIds] of Object.entries(memberRoleDrafts)){await request(`/api/servers/${serverDraft.id}/members/${userId}/roles`,{method:'PUT',body:{roleIds}});delete memberRoleDrafts[userId];}
     await refreshWorkspace();discoveryUpdatedAt=0;
   } else { $('#modal-root form')?.requestSubmit();return; }
-  modalDirty=false;closeModal();renderAll();toast('Changes saved.');
+  modalDirty=false;closeModal();renderAll();toast(t('Changes saved.'));
 }
 
 function setImageProgress(label,{percent=0,paused=false}) {
   if(!$('#modal-root .modal-content'))return;
   let node=$('#image-upload-progress');
-  if(!node){node=document.createElement('div');node.id='image-upload-progress';node.className='image-upload-progress';node.innerHTML='<div><span></span><button class="button-secondary" data-action="cancel-image-upload" type="button">Cancel upload</button></div><progress max="100" aria-label="Image upload progress"></progress>';const page=$('#modal-root [data-settings-page]'),description=$('#modal-root .modal-description');if(page)page.prepend(node);else if(description)description.after(node);else $('#modal-root .modal-content').prepend(node);}
-  node.querySelector('span').textContent=`${label} · ${paused?'Reconnecting · ':''}${percent}%`;
+  if(!node){node=document.createElement('div');node.id='image-upload-progress';node.className='image-upload-progress';node.innerHTML=uiHTML`<div><span></span><button class="button-secondary" data-action="cancel-image-upload" type="button">Cancel upload</button></div><progress max="100" aria-label="Image upload progress"></progress>`;const page=$('#modal-root [data-settings-page]'),description=$('#modal-root .modal-description');if(page)page.prepend(node);else if(description)description.after(node);else $('#modal-root .modal-content').prepend(node);}
+  node.querySelector('span').textContent=`${label} · ${paused?t('Reconnecting · '):''}${percent}%`;
   node.querySelector('progress').value=percent;
 }
 
@@ -1893,7 +1946,7 @@ async function saveCustomStatus(customStatus, form) {
     if (at >= 0) state.users[at] = user; else state.users.push(user);
     if (form.isConnected && modalType === 'custom-status') { modalDirty = false; closeModal(); }
     renderChrome(); patchUserPresence(user);
-    toast(user.customStatus ? 'Custom status updated.' : 'Custom status cleared.');
+    toast(user.customStatus ? t('Custom status updated.') : t('Custom status cleared.'));
   } finally {
     delete form.dataset.saving;
     for (const control of controls) control.disabled = false;
@@ -1905,7 +1958,7 @@ function patchUserPresence(user) {
   for(const node of document.querySelectorAll(`.avatar[data-user-id="${CSS.escape(user.id)}"]`)){
     if(!node.querySelector('.presence-ring'))continue;
     for(const value of ['online','idle','dnd','invisible','offline'])node.classList.toggle(`presence-${value}`,value===status);
-    node.dataset.tooltip=`${user.displayName || user.username || 'Nexus user'} · ${UI.statusLabel(status)}`;node.querySelector('.presence-ring').setAttribute('aria-label',UI.statusLabel(status));if(node.hasAttribute('tabindex'))node.setAttribute('aria-label',node.dataset.tooltip);
+    node.dataset.tooltip=`${user.displayName || user.username || t('Nexus user')} · ${UI.statusLabel(status)}`;node.querySelector('.presence-ring').setAttribute('aria-label',UI.statusLabel(status));if(node.hasAttribute('tabindex'))node.setAttribute('aria-label',node.dataset.tooltip);
   }
   for(const node of document.querySelectorAll(`[data-presence-label="${CSS.escape(user.id)}"]`)){node.textContent=user.customStatus || UI.statusLabel(status);node.title=user.customStatus || '';node.dataset.customStatusHeader=String(Boolean(user.customStatus));}
   for(const node of document.querySelectorAll(`[data-custom-status="${CSS.escape(user.id)}"]`)){
@@ -1918,28 +1971,28 @@ function patchUserPresence(user) {
 function syncConnectionBanner() {
   $('#main .connection-bar')?.remove();
   if (state.connected || !state.user || $('#auth-screen')) { connectionNoticeActive = false; notices.dismiss(connectionNoticeNode); connectionNoticeNode = null; return; }
-  if (!connectionNoticeActive && state.user) { connectionNoticeActive = true; connectionNoticeNode = toast('Connection lost. Reconnecting… Please wait before sending messages.', true); }
+  if (!connectionNoticeActive && state.user) { connectionNoticeActive = true; connectionNoticeNode = toast(t('Connection lost. Reconnecting… Please wait before sending messages.'), true); }
 }
 
 const viewportLayout=new ViewportLayout({onLayout:()=>{syncComposerPlaceholder();positionPopover();notices.schedule(true);}});
-installGestures({enabled:()=>preferences.gestures!==false&&!artworkEditor.active,dismissToast:node=>notices.dismiss(node),closeModal:()=>requestModalClose('gesture'),closePopover,viewerNavigate:direction=>imageViewer.navigate(direction),viewerReady:()=>modalType==='image-viewer'&&imageViewer.zoom===1&&imageViewer.items.length>1,hasConversation:()=>Boolean(state.activeConv),canReply:()=>Boolean($('#message-input'))&&UI.canReply(state),reply:replyToMessage,messageOptions:id=>showMessageOptions(id,document.getElementById(`message-${id}`)),userOptions:showParticipantMenu,contextTarget:target=>resolveContextTarget(target,state.activeServer),contextOptions:target=>showContextMenu(target),openMembers:()=>{preferences[state.view==='voice'?'voiceMembers':'members']=true;savePreferences();$('#app').classList.add('show-members');}});
+installGestures({enabled:()=>preferences.gestures!==false&&!artworkEditor.active,dismissToast:node=>notices.dismiss(node),closeModal:()=>requestModalClose('gesture'),canSwipeModal:()=>canDismissModal({type:modalType,hasForm:Boolean($('#modal-root form')),dirty:modalDirty||profileDirty||serverGeneralDirty||roleDirty,busy:Boolean(imageUploads||state.sending)},'gesture'),closePopover,viewerNavigate:direction=>imageViewer.navigate(direction),viewerReady:()=>modalType==='image-viewer'&&imageViewer.zoom===1&&imageViewer.items.length>1,hasConversation:()=>Boolean(state.activeConv),canReply:()=>Boolean($('#message-input'))&&UI.canReply(state),reply:replyToMessage,messageOptions:id=>showMessageOptions(id,document.getElementById(`message-${id}`)),userOptions:showParticipantMenu,contextTarget:target=>resolveContextTarget(target,state.activeServer),contextOptions:target=>showContextMenu(target),openMembers:()=>{preferences[state.view==='voice'?'voiceMembers':'members']=true;savePreferences();$('#app').classList.add('show-members');}});
 
 function roleBody(form){return {name:form.elements.name.value,color:form.elements.color.value,icon:form.elements.icon.value,iconCrop:readCrop(form.elements.iconCrop?.value),displayMembers:Boolean(form.elements.displayMembers?.checked),...CommunityUI.rolePermissionValues(form)};}
 async function saveRole(body,id){return request(`/api/servers/${state.activeServer}/${id==='__owner__'?'owner-role':`roles${id?`/${id}`:''}`}`,{method:id?'PATCH':'POST',body});}
 async function moveRole(id,direction){
   const server=UI.currentServer(state),roles=orderedRoles(server),index=roles.findIndex(role=>role.id===id),next=index+direction;if(index<0||next<0||next>=roles.length)return;
-  if(roleDirty)throw new Error('Save your role changes before rearranging roles.');
+  if(roleDirty)throw new Error(t('Save your role changes before rearranging roles.'));
   [roles[index],roles[next]]=[roles[next],roles[index]];await request(`/api/servers/${server.id}/role-order`,{method:'PUT',body:{roleIds:roles.map(role=>role.id)}});await refreshWorkspace();renderChrome();showServerSettings('roles',true);
 }
 function replyToMessage(id){if(!messageForUI(id)||!UI.canReply(state)||!$('#message-input'))return;state.replyTo=id;renderPending();$('#message-input').focus();}
 async function adjustArtwork(draft,kind,purpose){
-  if(!draft?.[kind]||imageUploads)return;const crop=await artworkEditor.open({url:draft[kind],crop:draft[`${kind}Crop`],kind,title:`Position ${kind}`});if(!crop)return;
+  if(!draft?.[kind]||imageUploads)return;const crop=await artworkEditor.open({url:draft[kind],crop:draft[`${kind}Crop`],kind,title:t('Position {0}',[t(kind)])});if(!crop)return;
   draft[`${kind}Crop`]=crop;modalDirty=true;if(purpose==='profile'){profileDirty=true;updateProfileCard();}else{serverGeneralDirty=true;updateServerImages();}
 }
 function setCover(url,crop){
-  const input=$('#channel-cover-value');if(!input)return;input.value=url;$('#channel-cover-crop').value=JSON.stringify(crop);$('#channel-cover-preview').innerHTML=`<img src="${e(url)}" style="${cropStyle(crop)}" alt="Channel cover" draggable="false">`;for(const control of document.querySelectorAll('[data-action=channel-cover-crop], [data-action=remove-channel-cover]'))control.disabled=!url;modalDirty=true;
+  const input=$('#channel-cover-value');if(!input)return;input.value=url;$('#channel-cover-crop').value=JSON.stringify(crop);$('#channel-cover-preview').innerHTML=uiHTML`<img src="${e(url)}" style="${cropStyle(crop)}" alt="Channel cover" draggable="false">`;for(const control of document.querySelectorAll('[data-action=channel-cover-crop], [data-action=remove-channel-cover]'))control.disabled=!url;modalDirty=true;
 }
-async function adjustCover(){const url=$('#channel-cover-value')?.value;if(!url)return;const crop=await artworkEditor.open({url,crop:readCrop($('#channel-cover-crop').value),kind:'cover',title:'Position forum cover'});if(crop)setCover(url,crop);}
+async function adjustCover(){const url=$('#channel-cover-value')?.value;if(!url)return;const crop=await artworkEditor.open({url,crop:readCrop($('#channel-cover-crop').value),kind:'cover',title:t('Position forum cover')});if(crop)setCover(url,crop);}
 function setWelcomeIcon(url,crop) {
   const input=$('#join-welcome-icon'),position=$('#join-welcome-icon-crop');if(!input||!position||!serverDraft)return;
   serverDraft.joinMessageIconCrop=readCrop(crop);input.value=url;position.value=JSON.stringify(serverDraft.joinMessageIconCrop);input.dispatchEvent(new Event('input',{bubbles:true}));
@@ -1948,11 +2001,11 @@ function setWelcomeIcon(url,crop) {
 async function adjustWelcomeIcon() {
   const url=$('#join-welcome-icon')?.value;if(!url?.startsWith('/files/')||imageUploads||!serverDraft)return;
   const serverId=serverDraft.id,accountId=state.user?.id;
-  const crop=await artworkEditor.open({url,crop:readCrop($('#join-welcome-icon-crop').value),kind:'icon',title:'Position welcome icon'});
+  const crop=await artworkEditor.open({url,crop:readCrop($('#join-welcome-icon-crop').value),kind:'icon',title:t('Position welcome icon')});
   if(crop&&state.user?.id===accountId&&serverDraft?.id===serverId&&modalType==='server-settings')setWelcomeIcon(url,crop);
 }
 function setRoleIcon(url,crop){const input=$('#role-icon');if(!input)return;input.value=url;$('#role-icon-crop').value=JSON.stringify(crop);input.dispatchEvent(new Event('input',{bubbles:true}));showServerSettings('roles',true);}
-async function adjustRoleIcon(){const url=$('#role-icon')?.value;if(!url?.startsWith('/files/'))return;const crop=await artworkEditor.open({url,crop:readCrop($('#role-icon-crop').value),kind:'icon',title:'Position role icon'});if(crop)setRoleIcon(url,crop);}
+async function adjustRoleIcon(){const url=$('#role-icon')?.value;if(!url?.startsWith('/files/'))return;const crop=await artworkEditor.open({url,crop:readCrop($('#role-icon-crop').value),kind:'icon',title:t('Position role icon')});if(crop)setRoleIcon(url,crop);}
 
 function contextMenuState(){return {...state,discovery:[...state.discovery,...discoverySearch.servers]};}
 function contextCapabilities(){return {call:getCall(),profileDraft,serverDraft};}
@@ -1979,23 +2032,23 @@ function showConfirmation(content,type='confirmation') {
   const previous=document.activeElement,modal=$('#modal-root > .modal-overlay');
   if(modal){modal.inert=true;modal.setAttribute('aria-hidden','true');}else{$('#app').inert=true;$('#app').setAttribute('aria-hidden','true');}
   const root=document.createElement('div');root.id='dialog-guard-root';root.className='confirmation-overlay';root.dataset.confirmationType=type;root._previousFocus=previous;
-  root.innerHTML=`<section class="confirmation-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirmation-title" tabindex="-1"><button type="button" class="icon-button modal-close" data-action="dismiss-confirmation" aria-label="${type==='unsaved'?'Keep editing and close confirmation':'Close confirmation'}">${icon('close',20)}</button>${content}</section>`;
+  root.innerHTML=uiHTML`<section class="confirmation-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirmation-title" tabindex="-1"><button type="button" class="icon-button modal-close" data-action="dismiss-confirmation" aria-label="${type==='unsaved'?t('Keep editing and close confirmation'):t('Close confirmation')}">${icon('close',20)}</button>${content}</section>`;
   $('#modal-root').append(root);root.querySelector('.confirmation-dialog').focus({preventScroll:true});
 }
 function showDeleteServer(id) {
   const server=state.servers.find(server=>server.id===id);if(!server||server.role!=='owner')return;
-  showConfirmation(`<div class="modal-emblem danger">${icon('trash',24)}</div><h2 id="confirmation-title">Delete ${e(server.name)}?</h2><p class="modal-description">This permanently deletes the server for every member, including all channels, messages, files and invitations. This cannot be undone.</p><form data-form="delete-server" data-id="${e(id)}"><label for="delete-server-name">Type the exact server name</label><input id="delete-server-name" name="confirmName" autocomplete="off" required placeholder="${e(server.name)}"><div id="form-error"></div><div class="modal-footer"><button class="button-secondary" type="button" data-action="dismiss-confirmation">Cancel</button><button class="button-danger" type="submit">Delete server permanently</button></div></form>`,'delete-server');
+  showConfirmation(uiHTML`<div class="modal-emblem danger">${icon('trash',24)}</div><h2 id="confirmation-title">Delete ${e(server.name)}?</h2><p class="modal-description">This permanently deletes the server for every member, including all channels, messages, files and invitations. This cannot be undone.</p><form data-form="delete-server" data-id="${e(id)}"><label for="delete-server-name">Type the exact server name</label><input id="delete-server-name" name="confirmName" autocomplete="off" required placeholder="${e(server.name)}"><div id="form-error"></div><div class="modal-footer"><button class="button-secondary" type="button" data-action="dismiss-confirmation">Cancel</button><button class="button-danger" type="submit">Delete server permanently</button></div></form>`,'delete-server');
 }
 function showDeleteAccount() {
   const owned=state.servers.filter(server=>server.ownerId===state.user.id);
-  showConfirmation(`<div class="modal-emblem danger">${icon('trash',24)}</div><h2 id="confirmation-title">Delete your account?</h2><p class="modal-description">Your profile, messages and uploads will be removed permanently. Your DMs are deleted for both people, and replies to your forum posts are removed with those posts. All your sessions will end. This cannot be undone.</p><form data-form="delete-account"><label for="delete-account-username">Type your permanent username</label><input id="delete-account-username" name="confirmUsername" autocomplete="off" required placeholder="${e(state.user.username)}"><label for="delete-account-password">Current password</label><input id="delete-account-password" type="password" name="password" autocomplete="current-password" required>${owned.length?`<div class="owned-server-warning"><strong>You own ${owned.length} ${owned.length===1?'server':'servers'}</strong><ul>${owned.map(server=>`<li>${e(server.name)}</li>`).join('')}</ul><p>Transfer ownership before deleting your account, or confirm that every server in this list should also be permanently deleted.</p><label class="checkbox-row"><input type="checkbox" name="deleteOwnedServers"><span>Also permanently delete all servers I own and their contents</span></label></div>`:''}<div id="form-error"></div><div class="modal-footer"><button class="button-secondary" type="button" data-action="dismiss-confirmation">Cancel</button><button class="button-danger" type="submit">Delete account permanently</button></div></form>`,'delete-account');
+  showConfirmation(uiHTML`<div class="modal-emblem danger">${icon('trash',24)}</div><h2 id="confirmation-title">Delete your account?</h2><p class="modal-description">Your profile, messages and uploads will be removed permanently. Your DMs are deleted for both people, and replies to your forum posts are removed with those posts. All your sessions will end. This cannot be undone.</p><form data-form="delete-account"><label for="delete-account-username">Type your permanent username</label><input id="delete-account-username" name="confirmUsername" autocomplete="off" required placeholder="${e(state.user.username)}"><label for="delete-account-password">Current password</label><input id="delete-account-password" type="password" name="password" autocomplete="current-password" required>${owned.length?uiHTML`<div class="owned-server-warning"><strong>You own ${owned.length} ${owned.length===1?'server':'servers'}</strong><ul>${owned.map(server=>uiHTML`<li>${e(server.name)}</li>`).join('')}</ul><p>Transfer ownership before deleting your account, or confirm that every server in this list should also be permanently deleted.</p><label class="checkbox-row"><input type="checkbox" name="deleteOwnedServers"><span>Also permanently delete all servers I own and their contents</span></label></div>`:''}<div id="form-error"></div><div class="modal-footer"><button class="button-secondary" type="button" data-action="dismiss-confirmation">Cancel</button><button class="button-danger" type="submit">Delete account permanently</button></div></form>`,'delete-account');
 }
 function finishAccountDeletion() {
   if(!state.user)return;
   const userId=state.user.id;sounds.stopAll();incomingCall=null;call.leave(false);socket?.disconnect();preferenceSync.detach();clearPending();
   for(const storage of [localStorage,sessionStorage])try{for(const key of Object.keys(storage))if(key.includes(userId))storage.removeItem(key);}catch{/* Local storage is optional. */}
   try{if(readLocal(CONFIG.preferenceOwnerKey,null)===userId)localStorage.removeItem(CONFIG.preferenceOwnerKey);}catch{/* Optional migration marker. */}
-  state.user=null;state.users=[];state.servers=[];state.dms=[];state.voice=[];state.messages=[];state.discovery=[];state.revealedSpoilers.clear();state.activeConv=null;state.activeServer=null;state.lastDM=null;state.lastChannels={};profileDraft=null;serverDraft=null;roleDraft=null;modalDirty=false;closeModal(true,true);for(const selector of ['#main','#sidebar-content','#user-bar','#members','#workspace-nav']){const node=$(selector);node.replaceChildren();delete node._nexusMarkup;}showAuth();toast('Your account was permanently deleted.');
+  state.user=null;state.users=[];state.servers=[];state.dms=[];state.voice=[];state.messages=[];state.discovery=[];state.revealedSpoilers.clear();state.activeConv=null;state.activeServer=null;state.lastDM=null;state.lastChannels={};profileDraft=null;serverDraft=null;roleDraft=null;modalDirty=false;closeModal(true,true);for(const selector of ['#main','#sidebar-content','#user-bar','#members','#workspace-nav']){const node=$(selector);node.replaceChildren();delete node._nexusMarkup;}showAuth();toast(t('Your account was permanently deleted.'));
 }
 function syncModerationFields() {
   const action=$('#moderation-action'),duration=$('#moderation-duration'),field=$('#moderation-duration-field');if(!action||!duration)return;
@@ -2004,7 +2057,7 @@ function syncModerationFields() {
   if(action.value==='mute'&&duration.value==='0')duration.value='0.1666666667';selectMenus.sync(duration);
 }
 function showModerationRestriction(entry) {
-  showConfirmation(`<div class="modal-emblem danger">${icon(entry.kind==='ban'?'ban':'micOff',24)}</div><h2 id="confirmation-title">${entry.kind==='ban'?'You are banned':'You are muted'}</h2><p class="modal-description">${e(entry.serverName || 'This server')}</p><dl class="restriction-details"><div><dt>Reason</dt><dd>${e(entry.reason || 'No reason was provided.')}</dd></div><div><dt>${entry.expiresAt===null?'Duration':'Time remaining'}</dt><dd><time data-moderation-countdown="${entry.expiresAt ?? ''}">${remainingTime(entry.expiresAt)}</time></dd></div>${entry.expiresAt?`<div><dt>Ends</dt><dd>${e(new Date(entry.expiresAt).toLocaleString())}</dd></div>`:''}</dl><div class="modal-footer"><button class="button-primary" data-action="dismiss-confirmation">Close</button></div>`,'moderation');
+  showConfirmation(uiHTML`<div class="modal-emblem danger">${icon(entry.kind==='ban'?'ban':'micOff',24)}</div><h2 id="confirmation-title">${entry.kind==='ban'?t('You are banned'):t('You are muted')}</h2><p class="modal-description">${e(entry.serverName || t('This server'))}</p><dl class="restriction-details"><div><dt>Reason</dt><dd>${e(entry.reason || t('No reason was provided.'))}</dd></div><div><dt>${entry.expiresAt===null?t('Duration'):t('Time remaining')}</dt><dd><time data-moderation-countdown="${entry.expiresAt ?? ''}">${remainingTime(entry.expiresAt)}</time></dd></div>${entry.expiresAt?uiHTML`<div><dt>Ends</dt><dd>${e(formatDateTime(entry.expiresAt))}</dd></div>`:''}</dl><div class="modal-footer"><button class="button-primary" data-action="dismiss-confirmation">Close</button></div>`,'moderation');
 }
 setInterval(()=>{
   for(const node of document.querySelectorAll('[data-moderation-countdown]'))node.textContent=remainingTime(node.dataset.moderationCountdown===''?null:Number(node.dataset.moderationCountdown));

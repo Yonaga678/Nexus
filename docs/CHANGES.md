@@ -1,3 +1,34 @@
+# Nexus 2.57.0 · touch publishing, profile gestures and update announcements
+
+- Honor every explicit composer submit button on phones/tablets, including forum Create post and media Publish, while retaining device-specific Enter/newline and IME behavior. Keep the existing conversation, reply, attachment, posting-permission, slowmode and account-rate checks.
+- Add read-only header dismissal and profile-identity member actions for touch/pen and desktop right-click. Preserve native content scroll/pinch/selection and protected editing dialogs. Release pointer capture on reset; defer touched sheet/player replacement until the native release frame and suppress only the compatibility click. Give summary/role buttons consistent tap behavior without native highlighting/double-tap activation.
+- Place a compact accessible official shield beside rule/join server names instead of below the description. Keep the existing full discovery badges. Only render the server-menu separator when another action precedes Leave/Delete.
+- Add a localized What's new dialog, bounded current-version release-notes data and a searchable Update announcements preference enabled by default. Persist acknowledgment with account preferences, retain offline queue/account isolation and reject stale acknowledgment rollback. Defer automatic presentation while calls, dialogs, editors, uploads or drafts are active. Validate release-note version consistency in npm run check.
+- Schema 18, dependency pins/runtime range, original file bytes/playback, existing preferences/communities, production audio and all setup assets remain compatible. See [validation](VALIDATION.md).
+
+# Nexus 2.56.1 · normal channel scrolling, rules entry and balanced sidebars
+
+- Remove sticky positioning and the separate framed Overview section. Overview and Server rules share ordinary channel row geometry, scroll with the channel list and remain the first two immutable entries outside categories. Remove Rules from server dropdown/context menus; its channel-style action opens the existing protected reader without changing the active conversation.
+- Expand shared settings sidebars to 248–320 px and rules/join sidebars to 280–380 px. Align reader/sidebar content insets and banner/header heights, retaining viewport bounds, phone drawers/mobile outline, short-height scrolling and protected drafts.
+- Suppress the browser's duplicate native PiP suggestions on visible camera, screen-share, inset and attachment videos with the standard element hint. Keep the custom Nexus floating call, hidden native-video fallback, playback/fullscreen controls and live media tracks.
+- Schema 18, dependency pins/runtime range, original-only uploads, appearance/language choices, production audio and all community setup assets are retained. See [validation](VALIDATION.md).
+
+# Nexus 2.56.0 · fixed server overview and original media
+
+- Move Server overview into a fixed first sidebar entry outside categories. It cannot be dragged, edited, categorized or deleted and no longer appears in the server dropdown. New joins and missing/inaccessible local history open Overview; valid last channels continue to restore without auto-joining voice.
+- Expand all shared account/server/channel settings and rules/join dialogs on screens with space, with wider sidebars and more breathing room. Retain viewport bounds, phone drawers, short-screen scrolling and protected settings drafts.
+- Keep five palettes (Original first, then Ocean, Violet, Forest and Graphite) and only Nexus/Orbit. Normalize retired settings on client/server without clearing other preferences or rejecting older known inputs.
+- Remove FFmpeg configuration, subprocess workers, queues, historical media scans, cache copies and frontend status polling. Keep uploads and playback sources byte-for-byte original, with normal range/HEAD serving, access restrictions and permitted original downloads. Explain native codec failures in the viewer. Historical schema rows/caches remain inert and untouched for safe overlays.
+- Schema 18, all dependency pins/runtime ranges, community setup assets, production audio, language/time/search behavior and existing user data are retained. See [validation](VALIDATION.md).
+
+# Nexus 2.55.0 · language, clock presentation and settings search
+
+- Account Preferences adds Language and Time format immediately below Notifications. English and 24-hour time remain the defaults; Romanian, Hungarian, Polish and Simplified Chinese have local vector flags and native language names.
+- Source-owned interface text is translated at render boundaries, with English fallback. User content, editable defaults, permission identifiers and persisted timestamps are not rewritten. Shared Intl formatters cover message times, date separators, profiles, moderation and activity dates.
+- Language/clock choices use the existing partial-patch preference sync, offline queue, account ownership and revision handling. Changing them reconciles visible UI and retains drafts, scroll, selected panels and active call media.
+- One navigation search covers account, server and channel settings, filters permitted sections, accepts localized/source names and accent-insensitive queries, and reveals individual server permissions. Keyboard search, result focus and the phone drawer preserve normal form behavior.
+- No schema/dependency/runtime-range changes. Apply the complete ZIP over the existing installation while preserving `.env` and `data/`.
+
 # Nexus 2.54.3 · show the call card only away from the active call
 
 Restore the call-card guard for the exact connected conversation while the main view is voice. Server rooms and DM calls hide the green card inside their active call view; text, discovery and other views show the ongoing background call. Switching the same DM back to text shows Return to call. Ending the call or signing out hides the card. A hidden phone card reserves no footer height.

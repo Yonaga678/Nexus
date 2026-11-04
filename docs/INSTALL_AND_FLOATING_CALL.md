@@ -35,3 +35,9 @@ Window size, audio-only height, preview readiness timeout and bundled font path 
 - [Automatic media PiP](https://developer.chrome.com/blog/automatic-picture-in-picture-media-playback)
 - [iOS/iPadOS Home Screen installation](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
 - [Safari Add to Dock](https://webkit.org/blog/14445/webkit-features-in-safari-17-0/)
+
+## Built-in video overlay controls
+
+Visible call/video-viewer elements set `disablePictureInPicture` before playback, covering camera, screen-share and camera-inset players. The background preview and the video inside a custom floating document already use the same hint. This suppresses duplicate native PiP controls in supporting browsers without hiding Nexus's own floating-call action. Native playback controls, source switching, fullscreen, track ownership and the separate hidden native-video fallback remain available. Browser/OS preferences may override this standard hint; the website does not change those preferences.
+
+Reference: [W3C Disable Picture-in-Picture](https://www.w3.org/TR/picture-in-picture/#disable-pip).

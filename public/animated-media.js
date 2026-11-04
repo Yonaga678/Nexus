@@ -1,3 +1,4 @@
+import { html as uiHTML, t } from './i18n.js';
 // Native image elements have no pause API. Replace their source with a bounded
 // still frame instead, so the animated decoder can actually stop doing work.
 export const ANIMATED_MEDIA_CONFIG = Object.freeze({
@@ -6,7 +7,7 @@ export const ANIMATED_MEDIA_CONFIG = Object.freeze({
   idleTimeoutMs: 180, imageTimeoutMs: 10000,
   sourceDecodeMs: 4000, sourceDecodeConcurrency: 4,
 });
-const FALLBACK = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="100%" height="100%" fill="#25252b"/><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" font-family="sans-serif" font-size="24" fill="#b7b7c4">GIF</text></svg>');
+const FALLBACK = 'data:image/svg+xml,' + encodeURIComponent(uiHTML`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="100%" height="100%" fill="#25252b"/><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" font-family="sans-serif" font-size="24" fill="#b7b7c4">GIF</text></svg>`);
 
 export function mediaCanPlay({ motion = true, systemReduced = false, hidden = false, visible = true, hovered = false, focused = false, pressed = false }) {
   return !hidden && visible && (motion && !systemReduced || hovered || focused || pressed);
@@ -202,18 +203,18 @@ export class AnimatedMedia {
       image = new this.win.Image(); image.referrerPolicy = 'no-referrer';
       if (new URL(source, this.doc.baseURI).origin !== new URL(this.doc.baseURI).origin) image.crossOrigin = 'anonymous';
       await new Promise((resolve, reject) => {
-        const timer = this.win.setTimeout(() => { image.onload = image.onerror = null; image.src = ''; reject(new Error('Image preview timed out.')); }, ANIMATED_MEDIA_CONFIG.imageTimeoutMs);
-        image.onload = () => { this.win.clearTimeout(timer); resolve(); }; image.onerror = () => { this.win.clearTimeout(timer); reject(new Error('Image preview unavailable.')); }; image.src = source;
+        const timer = this.win.setTimeout(() => { image.onload = image.onerror = null; image.src = ''; reject(new Error(t('Image preview timed out.'))); }, ANIMATED_MEDIA_CONFIG.imageTimeoutMs);
+        image.onload = () => { this.win.clearTimeout(timer); resolve(); }; image.onerror = () => { this.win.clearTimeout(timer); reject(new Error(t('Image preview unavailable.'))); }; image.src = source;
       });
     }
     const { naturalWidth: width, naturalHeight: height } = image;
-    if (!width || !height) throw new Error('Image has no dimensions.');
+    if (!width || !height) throw new Error(t('Image has no dimensions.'));
     const scale = Math.min(1, ANIMATED_MEDIA_CONFIG.maxPosterEdge / Math.max(width, height), Math.sqrt(ANIMATED_MEDIA_CONFIG.maxPosterPixels / (width * height)));
     const canvas = this.doc.createElement('canvas'); canvas.width = Math.max(1, Math.round(width * scale)); canvas.height = Math.max(1, Math.round(height * scale));
     canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
     try {
       const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', ANIMATED_MEDIA_CONFIG.posterQuality));
-      if (!blob) throw new Error('Image preview could not be encoded.');
+      if (!blob) throw new Error(t('Image preview could not be encoded.'));
       return await new Promise((resolve, reject) => { const reader = new this.win.FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(blob); });
     } finally { canvas.width = canvas.height = 0; }
   }

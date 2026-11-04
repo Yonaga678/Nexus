@@ -1,3 +1,4 @@
+import { html as uiHTML, t } from './i18n.js';
 import { EMOJI_GROUPS } from './chat-tools.js';
 import { EMOJI_LABELS } from './emoji-labels.js';
 import { escape } from './ui.js';
@@ -12,17 +13,17 @@ function catalog() {
   // Build once on first use; initial page rendering never creates a full emoji grid.
   return emojiCatalog ||= [...new Map(Object.entries(EMOJI_GROUPS).flatMap(([category,value])=>value.split(' ').map(emoji=>[emoji,{emoji,category,label:EMOJI_LABELS[emoji] || category,terms:normalizeEmojiQuery(`${emoji} ${EMOJI_LABELS[emoji] || ''} ${category} ${EMOJI_ALIASES[emoji] || ''}`)}]))).values()];
 }
-export function searchEmoji(query, category = 'Faces') {
+export function searchEmoji(query, category = t('Faces')) {
   const normalized=normalizeEmojiQuery(query), terms=normalized.split(/\s+/);
   return normalized ? catalog().filter(item=>terms.every(term=>item.terms.includes(term))).slice(0,EMOJI_SEARCH_CONFIG.maxResults) : catalog().filter(item=>item.category===category);
 }
 
 export const EMOJI_CATEGORIES = Object.keys(EMOJI_GROUPS);
 export function emojiGrid(category, action, messageId = '', query = '') {
-  return searchEmoji(query,EMOJI_CATEGORIES.includes(category)?category:'Faces').map(({emoji,label}) => `<button type="button" data-action="${escape(action)}" data-id="${escape(messageId)}" data-emoji="${escape(emoji)}" aria-label="${escape(label)}" title="${escape(label)}">${emoji}</button>`).join('') || '<p class="picker-empty">No emoji found. Try another search.</p>';
+  return searchEmoji(query,EMOJI_CATEGORIES.includes(category)?category:'Faces').map(({emoji,label}) => uiHTML`<button type="button" data-action="${escape(action)}" data-id="${escape(messageId)}" data-emoji="${escape(emoji)}" aria-label="${escape(label)}" title="${escape(label)}">${emoji}</button>`).join('') || uiHTML`<p class="picker-empty">No emoji found. Try another search.</p>`;
 }
 export function emojiPicker(action, messageId = '') {
-  return `<section class="emoji-picker" aria-label="Emoji picker" data-emoji-action="${escape(action)}" data-message-id="${escape(messageId)}" data-category="Faces"><div class="picker-heading"><strong>Emoji</strong><button type="button" class="icon-button" data-action="close-picker" aria-label="Close emoji picker">×</button></div><input id="emoji-search" type="search" inputmode="search" maxlength="${EMOJI_SEARCH_CONFIG.maxQueryLength}" placeholder="Search emoji" aria-label="Search emoji" autocomplete="off" autocapitalize="off" spellcheck="false"><div class="emoji-tabs" role="tablist" aria-label="Emoji categories">${EMOJI_CATEGORIES.map((category, index) => `<button type="button" role="tab" id="emoji-tab-${category}" aria-controls="emoji-category-grid" aria-selected="${index === 0}" tabindex="${index === 0 ? 0 : -1}" data-action="emoji-category" data-category="${category}">${category}</button>`).join('')}</div><div class="emoji-grid" id="emoji-category-grid" role="group" aria-labelledby="emoji-tab-Faces">${emojiGrid('Faces', action, messageId)}</div><small class="emoji-result-status" id="emoji-result-status" role="status" aria-live="polite"></small></section>`;
+  return uiHTML`<section class="emoji-picker" aria-label="Emoji picker" data-emoji-action="${escape(action)}" data-message-id="${escape(messageId)}" data-category="Faces"><div class="picker-heading"><strong>Emoji</strong><button type="button" class="icon-button" data-action="close-picker" aria-label="Close emoji picker">×</button></div><input id="emoji-search" type="search" inputmode="search" maxlength="${EMOJI_SEARCH_CONFIG.maxQueryLength}" placeholder="Search emoji" aria-label="Search emoji" autocomplete="off" autocapitalize="off" spellcheck="false"><div class="emoji-tabs" role="tablist" aria-label="Emoji categories">${EMOJI_CATEGORIES.map((category, index) => uiHTML`<button type="button" role="tab" id="emoji-tab-${category}" aria-controls="emoji-category-grid" aria-selected="${index === 0}" tabindex="${index === 0 ? 0 : -1}" data-action="emoji-category" data-category="${category}">${category}</button>`).join('')}</div><div class="emoji-grid" id="emoji-category-grid" role="group" aria-labelledby="emoji-tab-Faces">${emojiGrid(t('Faces'), action, messageId)}</div><small class="emoji-result-status" id="emoji-result-status" role="status" aria-live="polite"></small></section>`;
 }
 
 // API keys for the GIPHY web API are browser-visible. Restrict the production
@@ -32,7 +33,7 @@ export async function searchGiphy({ key, query = '', offset = 0, signal, fetcher
   const limit = GIPHY_CONFIG.pageSize;
   url.search = new URLSearchParams({ api_key: key, limit: String(limit), offset: String(offset), rating: 'pg', ...(query ? { q: query.slice(0, 50), lang: 'en' } : {}) });
   const response = await fetcher(url.href, { credentials: 'omit', signal, referrerPolicy: 'strict-origin-when-cross-origin' });
-  if (!response.ok) throw new Error(response.status === 429 ? 'GIF search is busy. Please try again shortly.' : 'GIF search is unavailable. Please try again.');
+  if (!response.ok) throw new Error(response.status === 429 ? t('GIF search is busy. Please try again shortly.') : t('GIF search is unavailable. Please try again.'));
   const result = await response.json();
   const gifs = (Array.isArray(result.data) ? result.data : []).map(gif => ({
     id: `giphy:${gif.id}`, provider: 'giphy', providerId: String(gif.id), title: String(gif.title || 'GIF'),

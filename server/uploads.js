@@ -26,10 +26,10 @@ function orphanedUploads(db,cutoff) {
 
 // Disk storage bounds memory regardless of the configured multi-gigabyte limit.
 function installUploads(app, ctx) {
-  const { db, config, onFileRemoved, onFileCommitted, auth, permission, HttpError, id, now, imageType, PROFILE_IMAGE_TYPES, limit, text } = ctx;
+  const { db, config, auth, permission, HttpError, id, now, imageType, PROFILE_IMAGE_TYPES, limit, text } = ctx;
   const locks = new Set();
   const location = key => path.join(config.uploadPath, key);
-  const remove = async key => {onFileRemoved?.(key);await fs.promises.rm(location(key),{force:true}).catch(()=>{});};
+  const remove = async key => {await fs.promises.rm(location(key),{force:true}).catch(()=>{});};
   const purposeFor = req => req.query.purpose === 'role' ? 'role' : req.query.purpose === 'channel' ? 'channel' : req.query.purpose === 'server' ? 'server' : req.query.purpose === 'profile' ? 'profile' : 'attachment';
   function validateTarget(req, purpose) {
     if (!['server','channel','role'].includes(purpose)) return null;
@@ -48,7 +48,6 @@ function installUploads(app, ctx) {
       db.prepare('INSERT INTO files (id,ownerId,serverId,purpose,name,mime,size,diskName,createdAt) VALUES (?,?,?,?,?,?,?,?,?)')
         .run(fileId, ownerId, serverId, purpose, file.originalname, mime, file.size, fileId, now());
     } catch (error) { await remove(fileId); throw error; }
-    onFileCommitted?.(db.prepare('SELECT * FROM files WHERE id=?').get(fileId));
     return { id: fileId, url: `/files/${fileId}`, name: file.originalname, type: mime, size: file.size };
   }
   const cleanName = name => text(name, 160, 'File name', 1).replace(/[\x00-\x1f\x7f/\\]/g, '_');

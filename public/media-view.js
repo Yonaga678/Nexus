@@ -1,3 +1,4 @@
+import { html as uiHTML, t } from './i18n.js';
 import * as UI from './ui.js';
 import { VoiceActivity } from './voice-activity.js';
 import { syncMarkup } from './dom.js';
@@ -63,11 +64,11 @@ export class NexusMediaView {
       const index = positions.get(target); positions.set(target, index + 1);
       if (target.children[index] !== tile) target.insertBefore(tile, target.children[index] || null);
     });
-    if (!layout.tiles.length) primary.innerHTML = '<div class="voice-empty"><h2>No one is in this call yet</h2><p>Join to start talking.</p></div>';
+    if (!layout.tiles.length) primary.innerHTML = uiHTML`<div class="voice-empty"><h2>No one is in this call yet</h2><p>Join to start talking.</p></div>`;
     for (const child of [...grid.children]) if (!hosts.has(child)) child.remove();
     view.querySelector('#voice-status').textContent = UI.voiceStatus(state, call);
     this.markup(view.querySelector('#voice-controls'), UI.voiceControlMarkup(state, call));
-    this.markup(view.querySelector('#voice-playback'), state.audioBlocked ? '<button class="button-primary" data-action="enable-call-audio">Enable call audio</button>' : '');
+    this.markup(view.querySelector('#voice-playback'), state.audioBlocked ? uiHTML`<button class="button-primary" data-action="enable-call-audio">Enable call audio</button>` : '');
     this.bind(); return true;
   }
   playAudio(audio) {
@@ -96,7 +97,7 @@ export class NexusMediaView {
     const visible=stream?.getVideoTracks().some(track=>track.readyState==='live');
     if(!visible){if(video){video.pause();video.srcObject=null;video.remove();}if(role==='primary')tile.classList.remove('has-video','is-portrait');else{tile.querySelector('.tile-camera')?.remove();tile.classList.remove('has-camera-inset');}return;}
     if(!video){
-      video=document.createElement('video');video.dataset.mediaRole=role;video.autoplay=true;video.playsInline=true;video.setAttribute('playsinline','');video.muted=true;
+      video=document.createElement('video');video.dataset.mediaRole=role;video.autoplay=true;video.playsInline=true;video.setAttribute('playsinline','');video.disablePictureInPicture=true;video.muted=true;
       const dimensions=()=>{
         if(!video.isConnected)return;
         tile.classList.toggle(role==='primary'?'has-video':'has-camera-inset',role!=='primary'||video.readyState>=MEDIA_READY_STATE);
@@ -107,7 +108,7 @@ export class NexusMediaView {
       else{let inset=tile.querySelector('.tile-camera');if(!inset){inset=document.createElement('button');inset.type='button';inset.className='tile-camera';inset.dataset.action='switch-media-source';tile.append(inset);}inset.append(video);}
     }
     if (role !== 'primary') {
-      const inset = tile.querySelector('.tile-camera'), label = `Show ${kind === 'screen' ? 'screen share' : 'camera'} in main view`;
+      const inset = tile.querySelector('.tile-camera'), label = t('Show {0} in main view',[kind==='screen'?t('screen share'):t('camera')]);
       inset.dataset.key = tile.dataset.mediaKey; inset.setAttribute('aria-label', label); inset.title = label;
     }
     if(video.srcObject!==stream){video.srcObject=stream;video.play().catch(()=>{});}

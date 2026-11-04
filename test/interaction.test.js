@@ -54,8 +54,8 @@ test('offline account preference edits survive another client instance and sync 
  const {PreferenceSync}=await browserModule('preferences.js');const storage=new Map();replaceGlobal(t,'localStorage',{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value)});replaceGlobal(t,'navigator',{onLine:false});
  const values=[];let requests=0;const args={request:async(route,options)=>{requests++;return {preferences:options.body.preferences,revision:2};},onApply:value=>values.push(value),onStatus:()=>{}};
  const first=new PreferenceSync(args);first.attach('u_offline',{preferences:{palette:'coral'},revision:1},{});first.queue({palette:'teal',motion:false});await first.flush();assert.equal(requests,0);clearTimeout(first.timer);
- const reopened=new PreferenceSync(args);t.after(()=>clearTimeout(reopened.timer));reopened.attach('u_offline',{preferences:{palette:'coral'},revision:1},{});assert.equal(values.at(-1).palette,'teal');assert.equal(values.at(-1).motion,false);
- navigator.onLine=true;await reopened.flush();assert.equal(requests,1);assert.deepEqual(reopened.pending,{});assert.equal(values.at(-1).palette,'teal');
+ const reopened=new PreferenceSync(args);t.after(()=>clearTimeout(reopened.timer));reopened.attach('u_offline',{preferences:{palette:'coral'},revision:1},{});assert.equal(values.at(-1).palette,'green');assert.equal(values.at(-1).motion,false);
+ navigator.onLine=true;await reopened.flush();assert.equal(requests,1);assert.deepEqual(reopened.pending,{});assert.equal(values.at(-1).palette,'green');
 });
 test('touch swipe classification requires distance and a clear axis',async()=>{
  const {swipeDirection}=await browserModule('gestures.js');assert.equal(swipeDirection(90,10,72),'right');assert.equal(swipeDirection(-90,10,72),'left');assert.equal(swipeDirection(5,100,80),'down');assert.equal(swipeDirection(60,50,64),null);assert.equal(swipeDirection(20,10,64),null);
@@ -65,6 +65,6 @@ test('touch swipe classification requires distance and a clear axis',async()=>{
 test('an old preference response cannot apply after sign-out or switching accounts',async t=>{
  const {PreferenceSync}=await browserModule('preferences.js'),storage=new Map(),applied=[];replaceGlobal(t,'localStorage',{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value)});replaceGlobal(t,'navigator',{onLine:true});let complete;
  const sync=new PreferenceSync({request:()=>new Promise(resolve=>{complete=resolve;}),onApply:value=>applied.push(value),onStatus:()=>{}});t.after(()=>clearTimeout(sync.timer));
- sync.attach('u_old',{preferences:{palette:'coral'},revision:1},{});sync.queue({palette:'rose'});const pending=sync.flush();sync.detach();sync.attach('u_new',{preferences:{palette:'blue'},revision:4},{});
- complete({preferences:{palette:'rose'},revision:2});await pending;assert.equal(applied.at(-1).palette,'blue');assert.equal(sync.userId,'u_new');assert.deepEqual(sync.pending,{});assert.equal(JSON.parse(storage.get('nexus.sync.queue.u_old')).pending.palette,'rose');
+ sync.attach('u_old',{preferences:{palette:'coral'},revision:1},{});sync.queue({palette:'violet'});const pending=sync.flush();sync.detach();sync.attach('u_new',{preferences:{palette:'blue'},revision:4},{});
+ complete({preferences:{palette:'violet'},revision:2});await pending;assert.equal(applied.at(-1).palette,'blue');assert.equal(sync.userId,'u_new');assert.deepEqual(sync.pending,{});assert.equal(JSON.parse(storage.get('nexus.sync.queue.u_old')).pending.palette,'violet');
 });

@@ -45,11 +45,11 @@ test('GIF trending, provider failure, empty results and cancellation are explici
 });
 test('appearance palettes keep dark surface lightness and update all shared tokens',async()=>{
   const {PALETTES,paletteTokens,applyPalette}=await import(moduleURL('appearance.js'));
-  assert.equal(Object.keys(PALETTES).length,16);
+  assert.equal(Object.keys(PALETTES).length,5);
   for(const key of Object.keys(PALETTES)){
     const tokens=paletteTokens(key);assert.match(tokens['--bg'],/7%/);assert.match(tokens['--surface'],/14%/);assert.ok(tokens['--accent-text']);assert.ok(tokens['--input']);assert.ok(tokens['--elevated']);
   }
   const properties=new Map(),root={dataset:{},style:{setProperty:(key,value)=>properties.set(key,value)}};
-  applyPalette('teal',root);assert.equal(root.dataset.palette,'teal');assert.equal(properties.get('--accent'),PALETTES.teal.accent);
+  applyPalette('teal',root);assert.equal(root.dataset.palette,'green');assert.equal(properties.get('--accent'),PALETTES.green.accent);
   applyPalette('invalid',root);assert.equal(root.dataset.palette,'coral');
 });

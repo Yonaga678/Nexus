@@ -94,7 +94,7 @@ test('GIF and emoji buttons preserve the active composer or picker search withou
 test('the real configured GIF opener keeps a touch editor focused and only focuses search deliberately',async()=>{
  const source=fs.readFileSync(path.join(__dirname,'../public/app.js'),'utf8'),start=source.indexOf('function showGifPicker('),end=source.indexOf('async function loadGifResults(',start);let searches=0,loads=0,markup='';
  const editor={},doc={activeElement:null},search={focus(options){assert.equal(options.preventScroll,true);searches++;doc.activeElement=search;}};doc.activeElement=editor;
- const context=vm.createContext({state:{config:{giphyApiKey:'disposable-web-key'}},navigator:{maxTouchPoints:1},gifCatalog:[],gifPage:{},$:()=>search,popover:html=>{markup=html;},loadGifResults:()=>loads++});vm.runInContext(source.slice(start,end),context);
+ const context=vm.createContext({t:value=>value,uiHTML:(parts,...values)=>String.raw({raw:parts},...values),state:{config:{giphyApiKey:'disposable-web-key'}},navigator:{maxTouchPoints:1},gifCatalog:[],gifPage:{},$:()=>search,popover:html=>{markup=html;},loadGifResults:()=>loads++});vm.runInContext(source.slice(start,end),context);
  context.showGifPicker({});assert.equal(searches,0);assert.equal(doc.activeElement,editor);assert.equal(loads,1);assert.ok(markup.includes('Search GIPHY'));assert.ok(!markup.includes('autofocus'));
  context.showGifPicker({},{keyboard:true});assert.equal(searches,1);assert.equal(doc.activeElement,search);
  context.navigator.maxTouchPoints=0;context.showGifPicker({});assert.equal(searches,2);
@@ -150,4 +150,17 @@ test('message swipes stay available over inline channel mentions and author prof
    f.fire('pointerdown',control);assert.equal(f.fire('pointermove',control,{clientX:240}).defaultPrevented,true);f.fire('pointerup',control,{clientX:240});assert.equal(f.fire('click',control).defaultPrevented,true);
  }
  assert.deepEqual(f.calls,['reply:m_touch','reply:m_touch']);
+});
+
+test('profile header dismissal coexists with hold actions and a protected dialog never dismisses',async t=>{
+ const {installGestures,GESTURE_SURFACES}=await load('gestures.js'),f=environment(),header=element([GESTURE_SURFACES.modal.split(',')[0]]);header.context={kind:'person',id:'u_profile',node:header};const capture=new Set();let releases=0;header.setPointerCapture=id=>capture.add(id);header.hasPointerCapture=id=>capture.has(id);header.releasePointerCapture=id=>{capture.delete(id);releases++;};let allowed=true;f.options.canSwipeModal=()=>allowed;t.after(installGestures(f.options));
+ f.fire('pointerdown',header);const move=f.fire('pointermove',header,{clientY:310});f.fire('pointerup',header,{clientY:310});assert.equal(move.defaultPrevented,true);assert.deepEqual(f.calls,['modal']);assert.equal(f.timers.size,0);assert.equal(releases,1);
+ f.fire('pointerdown',header,{pointerType:'pen'});[...f.timers.values()][0]();f.fire('pointerup',header,{pointerType:'pen'});assert.deepEqual(f.calls,['modal','context:u_profile']);
+ allowed=false;f.fire('pointerdown',header);f.fire('pointermove',header,{clientY:310});f.fire('pointerup',header,{clientY:310});assert.deepEqual(f.calls,['modal','context:u_profile']);
+});
+
+test('sheet dismissal waits for the native release frame and ignores a replaced target',async t=>{
+ const {installGestures}=await load('gestures.js'),f=environment(),frames=[];f.win.requestAnimationFrame=callback=>frames.push(callback);t.after(installGestures(f.options));
+ f.fire('pointerdown',f.handle);f.fire('pointermove',f.handle,{clientY:310});f.fire('pointerup',f.handle,{clientY:310});assert.deepEqual(f.calls,[]);frames.shift()();assert.deepEqual(f.calls,['modal']);
+ f.fire('pointerdown',f.handle);f.fire('pointermove',f.handle,{clientY:310});f.fire('pointerup',f.handle,{clientY:310});f.handle.isConnected=false;frames.shift()();assert.deepEqual(f.calls,['modal']);
 });

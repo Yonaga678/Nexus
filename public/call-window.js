@@ -1,3 +1,4 @@
+import { html as uiHTML, t, currentLanguage } from './i18n.js';
 import { callPreviewSources } from './call-preview.js';
 import { icon, nexusLogo } from './icons.js';
 import { applyPalette } from './appearance.js';
@@ -12,7 +13,7 @@ export function callWindowSupport(win=globalThis.window,doc=win?.document) {
   return {document:Boolean(top&&win.documentPictureInPicture?.requestWindow),video:Boolean(top&&(doc?.pictureInPictureEnabled&&probe?.requestPictureInPicture||probe?.webkitSupportsPresentationMode?.('picture-in-picture')))};
 }
 export class CallWindow {
-  constructor({getState,getCall,getSocketId,getAppearance=()=>({}),getLabel=()=> 'Nexus voice',onAction=()=>{},onChange=()=>{},onError=()=>{},win=globalThis.window,nav=globalThis.navigator,streamFactory=track=>new MediaStream([track])}) {
+  constructor({getState,getCall,getSocketId,getAppearance=()=>({}),getLabel=()=> t('Nexus voice'),onAction=()=>{},onChange=()=>{},onError=()=>{},win=globalThis.window,nav=globalThis.navigator,streamFactory=track=>new MediaStream([track])}) {
     Object.assign(this,{getState,getCall,getSocketId,getAppearance,getLabel,onAction,onChange,onError,win,nav,streamFactory});
     this.doc=win.document;this.support=callWindowSupport(win,this.doc);this.window=null;this.mode='';this.callId=null;this.accountId=null;this.generation=0;this.pending=null;this.video=null;this.host=null;this.root=null;this.sourceKey=null;this.sourceTrack=null;this.selectedKey=null;this.automatic=false;this.watched=new Map();this.registered=false;this.pipRegistered=false;this.signature='';this.disposed=false;
     this.visibility=()=>{if(!this.doc.hidden&&this.automatic)this.close();};
@@ -54,11 +55,11 @@ export class CallWindow {
     const call=this.getCall();
     try {session.setMicrophoneActive?.(Boolean(active&&!call.muted&&!call.deafened&&!call.stageListener&&call.localStream?.getAudioTracks().some(track=>track.readyState==='live'&&track.enabled)));}catch{/* The browser owns media indicators. */}
     try {session.setCameraActive?.(Boolean(active&&call.video&&call.currentCameraTrack?.()));}catch{/* Optional media controls. */}
-    if(active&&this.win.MediaMetadata){const title=this.getLabel();if(this.metadata?.title!==title){this.metadata=new this.win.MediaMetadata({title,artist:'Nexus voice'});session.metadata=this.metadata;}}
+    if(active&&this.win.MediaMetadata){const title=this.getLabel();if(this.metadata?.title!==title){this.metadata=new this.win.MediaMetadata({title,artist:t('Nexus voice')});session.metadata=this.metadata;}}
   }
   async perform(action) {
     if(!this.getState().user||!this.getCall().active)return;
-    try {await this.onAction(action);this.update();}catch(error){this.onError(error.message||'The call control could not be changed.');}
+    try {await this.onAction(action);this.update();}catch(error){this.onError(error.message||t('The call control could not be changed.'));}
   }
   open({automatic=false}={}) {
     this.update();if(!this.snapshot().supported)return Promise.resolve(false);
@@ -77,16 +78,16 @@ export class CallWindow {
     } else {
       task=this.openVideo({automatic,generation,accountId,callId});
     }
-    this.pending=task.catch(error=>{if(this.sameCall(generation,accountId,callId)){this.close();if(!automatic)this.onError(error.name==='NotAllowedError'?'Allow picture-in-picture in your browser to open the floating call.':error.message||'The floating call could not open.');}return false;}).finally(()=>{if(this.pending===pending)this.pending=null;});
+    this.pending=task.catch(error=>{if(this.sameCall(generation,accountId,callId)){this.close();if(!automatic)this.onError(error.name==='NotAllowedError'?t('Allow picture-in-picture in your browser to open the floating call.'):error.message||t('The floating call could not open.'));}return false;}).finally(()=>{if(this.pending===pending)this.pending=null;});
     const pending=this.pending;return pending;
   }
   mount(pip) {
-    const doc=pip.document;doc.title='Nexus call';doc.documentElement.lang='en';doc.documentElement.classList.add('pip-document');doc.documentElement.style.colorScheme='dark';doc.documentElement.style.background='#111216';doc.body.style.background='#111216';
+    const doc=pip.document;doc.title=t('Nexus call');doc.documentElement.lang=currentLanguage();doc.documentElement.classList.add('pip-document');doc.documentElement.style.colorScheme='dark';doc.documentElement.style.background='#111216';doc.body.style.background='#111216';
     const viewport=doc.createElement('meta');viewport.name='viewport';viewport.content='width=device-width, initial-scale=1, viewport-fit=cover';doc.head.append(viewport);
     // Reuse the loaded build immediately, avoiding an unstyled first frame.
     for(const sheet of this.doc.styleSheets){try{const style=doc.createElement('style');style.textContent=[...sheet.cssRules].filter(rule=>rule.type!==5).map(rule=>rule.cssText).join('\n');doc.head.append(style);}catch{if(sheet.href){const link=doc.createElement('link');link.rel='stylesheet';link.href=sheet.href;doc.head.append(link);}}}
-    const root=doc.createElement('main');root.className='floating-call';root.setAttribute('aria-label','Active Nexus call');
-    root.innerHTML=`<header class="floating-call-header"><span class="floating-call-logo" aria-hidden="true">${nexusLogo()}</span><span class="floating-call-heading"><strong data-call-label></strong><small data-call-status></small></span><button type="button" class="icon-button" data-call-action="return" aria-label="Return to call" title="Return to call">${icon('arrow',18)}</button></header><div class="floating-call-stage"><video autoplay muted playsinline aria-label="Live call preview"></video><div class="floating-call-placeholder"><span aria-hidden="true">${icon('voice',30)}</span><strong>Voice connected</strong><span data-call-people></span></div><div class="floating-call-caption"><span data-source-label></span><button type="button" class="icon-button" data-call-action="next" aria-label="Next live preview" title="Next live preview">${icon('chevron',19)}</button></div></div><footer class="floating-call-controls"><button type="button" class="icon-button" data-call-action="mute"></button><button type="button" class="icon-button" data-call-action="deafen"></button><button type="button" class="icon-button hangup" data-call-action="leave-voice" aria-label="Leave call" title="Leave call">${icon('hangup',20)}</button></footer>`;
+    const root=doc.createElement('main');root.className='floating-call';root.setAttribute('aria-label',t('Active Nexus call'));
+    root.innerHTML=uiHTML`<header class="floating-call-header"><span class="floating-call-logo" aria-hidden="true">${nexusLogo()}</span><span class="floating-call-heading"><strong data-call-label></strong><small data-call-status></small></span><button type="button" class="icon-button" data-call-action="return" aria-label="Return to call" title="Return to call">${icon('arrow',18)}</button></header><div class="floating-call-stage"><video autoplay muted playsinline aria-label="Live call preview"></video><div class="floating-call-placeholder"><span aria-hidden="true">${icon('voice',30)}</span><strong>Voice connected</strong><span data-call-people></span></div><div class="floating-call-caption"><span data-source-label></span><button type="button" class="icon-button" data-call-action="next" aria-label="Next live preview" title="Next live preview">${icon('chevron',19)}</button></div></div><footer class="floating-call-controls"><button type="button" class="icon-button" data-call-action="mute"></button><button type="button" class="icon-button" data-call-action="deafen"></button><button type="button" class="icon-button hangup" data-call-action="leave-voice" aria-label="Leave call" title="Leave call">${icon('hangup',20)}</button></footer>`;
     doc.body.append(root);this.root=root;this.video=root.querySelector('video');this.video.muted=true;this.video.defaultMuted=true;this.video.disablePictureInPicture=true;
     root.addEventListener('click',event=>{const action=event.target.closest('[data-call-action]')?.dataset.callAction;if(action==='next')this.next();else if(action==='return'){this.win.focus();this.close();this.perform('return-to-call');}else if(action)this.perform(action);});
     this.appearance();this.loadFont(pip);
@@ -97,19 +98,21 @@ export class CallWindow {
     this.fontTask.then(face=>{if(face&&this.window===pip&&!pip.closed)try{pip.document.fonts.add(face);}catch{/* The system typeface remains available. */}});
   }
   appearance() {
-    if(!this.window||this.window.closed)return;const appearance=this.getAppearance(),doc=this.window.document;applyPalette(appearance.palette,doc.documentElement);applyTheme(appearance.theme,doc.documentElement);doc.body.classList.toggle('reduce-motion',appearance.motion===false);
+    if(!this.window||this.window.closed)return;const appearance=this.getAppearance(),doc=this.window.document;doc.documentElement.lang=currentLanguage();doc.title=t('Nexus call');this.root?.setAttribute('aria-label',t('Active Nexus call'));applyPalette(appearance.palette,doc.documentElement);applyTheme(appearance.theme,doc.documentElement);doc.body.classList.toggle('reduce-motion',appearance.motion===false);
   }
   render(sources) {
     if(!this.root)return;const call=this.getCall(),state=this.getState(),source=this.pick(sources);this.root.querySelector('[data-call-label]').textContent=this.getLabel();
-    this.root.querySelector('[data-call-status]').textContent=call.connectionIssue||'In call';
+    this.root.querySelector('[data-call-status]').textContent=call.connectionIssue||t('In call');
     const count=(state.voice||[]).filter(person=>person.conversationId===this.callId&&!state.blockedIds?.includes(person.userId)).length;
-    this.root.querySelector('[data-call-people]').textContent=`${count} ${count===1?'participant':'participants'}`;
+    this.root.querySelector('[data-call-people]').textContent=t(count===1?'{0} participant':'{0} participants',[count]);
+    for(const [action,label]of Object.entries({return:'Return to call',next:'Next live preview','leave-voice':'Leave call'})){const button=this.root.querySelector('[data-call-action='+action+']');if(button){button.setAttribute('aria-label',t(label));button.title=t(label);}}
+    this.video?.setAttribute('aria-label',t('Live call preview'));
     this.root.classList.toggle('has-video',Boolean(source&&!source.track.muted));this.root.classList.toggle('video-paused',Boolean(source?.track.muted));
-    this.root.querySelector('.floating-call-placeholder strong').textContent=source?.track.muted?'Video paused':'Voice connected';
-    this.root.querySelector('[data-source-label]').textContent=source?`${source.name} · ${source.kind==='screen'?'Screen sharing':'Camera'}`:'';
+    this.root.querySelector('.floating-call-placeholder strong').textContent=source?.track.muted?t('Video paused'):t('Voice connected');
+    this.root.querySelector('[data-source-label]').textContent=source?`${source.name} · ${source.kind==='screen'?t('Screen sharing'):t('Camera')}`:'';
     this.root.querySelector('[data-call-action=next]').hidden=sources.length<2;
     this.bindVideo(source);
-    for(const name of ['mute','deafen']){const button=this.root.querySelector('[data-call-action='+name+']'),active=name==='mute'?call.muted:call.deafened,label=name==='mute'?(call.muted?'Unmute microphone':'Mute microphone'):(call.deafened?'Undeafen':'Deafen');button.setAttribute('aria-label',label);button.title=label;button.setAttribute('aria-pressed',String(Boolean(active)));button.classList.toggle('active',Boolean(active));button.disabled=name==='mute'&&Boolean(call.stageListener);const markup=icon(name==='mute'?(call.muted?'micOff':'mic'):(call.deafened?'headphonesOff':'headphones'),20);if(button.innerHTML!==markup)button.innerHTML=markup;}
+    for(const name of ['mute','deafen']){const button=this.root.querySelector('[data-call-action='+name+']'),active=name==='mute'?call.muted:call.deafened,label=name==='mute'?(call.muted?t('Unmute microphone'):t('Mute microphone')):(call.deafened?t('Undeafen'):t('Deafen'));button.setAttribute('aria-label',label);button.title=label;button.setAttribute('aria-pressed',String(Boolean(active)));button.classList.toggle('active',Boolean(active));button.disabled=name==='mute'&&Boolean(call.stageListener);const markup=icon(name==='mute'?(call.muted?'micOff':'mic'):(call.deafened?'headphonesOff':'headphones'),20);if(button.innerHTML!==markup)button.innerHTML=markup;}
   }
   bindVideo(source) {
     if(!this.video)return;
@@ -126,7 +129,7 @@ export class CallWindow {
   }
   async openVideo({automatic,generation,accountId,callId}) {
     this.prepareVideo(this.pick(this.sources()));const video=this.video;
-    if(video.readyState<1)await new Promise((resolve,reject)=>{let timer;const cleanup=()=>{this.win.clearTimeout(timer);video.removeEventListener('loadedmetadata',loaded);video.removeEventListener('error',failed);if(this.cancelVideoReady===loaded)this.cancelVideoReady=null;};const loaded=()=>{cleanup();resolve();},failed=()=>{cleanup();reject(new Error('The live preview is not ready yet.'));};this.cancelVideoReady=loaded;video.addEventListener('loadedmetadata',loaded,{once:true});video.addEventListener('error',failed,{once:true});timer=this.win.setTimeout(failed,CALL_WINDOW_CONFIG.readyTimeoutMs);});
+    if(video.readyState<1)await new Promise((resolve,reject)=>{let timer;const cleanup=()=>{this.win.clearTimeout(timer);video.removeEventListener('loadedmetadata',loaded);video.removeEventListener('error',failed);if(this.cancelVideoReady===loaded)this.cancelVideoReady=null;};const loaded=()=>{cleanup();resolve();},failed=()=>{cleanup();reject(new Error(t('The live preview is not ready yet.')));};this.cancelVideoReady=loaded;video.addEventListener('loadedmetadata',loaded,{once:true});video.addEventListener('error',failed,{once:true});timer=this.win.setTimeout(failed,CALL_WINDOW_CONFIG.readyTimeoutMs);});
     if(!this.sameCall(generation,accountId,callId)||automatic&&!this.doc.hidden)return false;
     if(video.requestPictureInPicture)await video.requestPictureInPicture();else video.webkitSetPresentationMode('picture-in-picture');
     if(!this.sameCall(generation,accountId,callId)){this.exitVideo(video);return false;}

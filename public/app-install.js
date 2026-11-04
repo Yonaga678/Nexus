@@ -1,3 +1,4 @@
+import { html as uiHTML, t } from './i18n.js';
 import { icon } from './icons.js';
 
 // Installation and notification permission are independent. No private offline cache.
@@ -35,9 +36,9 @@ export class AppInstall {
 }
 export function installButtonMarkup(value={},compact=false) {
   if(value.installed)return '';
-  return `<button type="button" class="${compact?'navigation-install':'button-secondary'}" data-action="install-app" aria-label="Install Nexus" ${value.busy?'disabled':''}>${icon('download',18)}<span>${value.busy?'Opening installer…':'Install Nexus'}</span></button>`;
+  return uiHTML`<button type="button" class="${compact?'navigation-install':'button-secondary'}" data-action="install-app" aria-label="Install Nexus" ${value.busy?'disabled':''}>${icon('download',18)}<span>${value.busy?t('Opening installer…'):t('Install Nexus')}</span></button>`;
 }
 export function installGuideMarkup(value={}) {
-  const guidance=value.platform==='ios'?'<li>Open your browser’s Share menu.</li><li>Select <strong>Add to Home Screen</strong>.</li><li>Confirm with <strong>Add</strong>.</li>':value.platform==='mac-safari'?'<li>Open Safari’s <strong>File</strong> menu.</li><li>Select <strong>Add to Dock…</strong>.</li><li>Confirm with <strong>Add</strong>.</li>':'<li>Open your browser’s menu or the install icon beside the address.</li><li>Select <strong>Install Nexus</strong>, <strong>Install app</strong> or <strong>Add to Home Screen</strong>.</li><li>Confirm the installation.</li>';
-  return `<h2 id="modal-title">Install Nexus</h2>${value.secure===false?'<p class="modal-description">Open the secure HTTPS address of Nexus to install it on this device.</p>':`<p class="modal-description">Use your browser to add Nexus to this device.</p><ol class="install-steps">${guidance}</ol><p class="field-hint">If installation is unavailable, Nexus stays available in this browser.</p>`}`;
+  const guidance=value.platform==='ios'?uiHTML`<li>Open your browser’s Share menu.</li><li>Select <strong>Add to Home Screen</strong>.</li><li>Confirm with <strong>Add</strong>.</li>`:value.platform==='mac-safari'?uiHTML`<li>Open Safari’s <strong>File</strong> menu.</li><li>Select <strong>Add to Dock…</strong>.</li><li>Confirm with <strong>Add</strong>.</li>`:uiHTML`<li>Open your browser’s menu or the install icon beside the address.</li><li>Select <strong>Install Nexus</strong>, <strong>Install app</strong> or <strong>Add to Home Screen</strong>.</li><li>Confirm the installation.</li>`;
+  return uiHTML`<h2 id="modal-title">Install Nexus</h2>${value.secure===false?uiHTML`<p class="modal-description">Open the secure HTTPS address of Nexus to install it on this device.</p>`:uiHTML`<p class="modal-description">Use your browser to add Nexus to this device.</p><ol class="install-steps">${guidance}</ol><p class="field-hint">If installation is unavailable, Nexus stays available in this browser.</p>`}`;
 }

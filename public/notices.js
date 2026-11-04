@@ -1,3 +1,4 @@
+import { html as uiHTML, t } from './i18n.js';
 import { CONFIG } from './config.js';
 import { icon } from './icons.js';
 import { viewportFrame } from './viewport.js';
@@ -7,7 +8,7 @@ export const NOTICE_CONFIG = Object.freeze({ width:360, edge:12, modalFooterClea
 export class Notices {
   constructor(root) {
     this.root=root;this.timers=new WeakMap();this.items=new Map();this.positionFrame=0;this.lastFrame=null;
-    root.setAttribute('aria-label','Notifications');document.documentElement.style.setProperty('--notice-height','0px');
+    root.setAttribute('aria-label',t('Notifications'));document.documentElement.style.setProperty('--notice-height','0px');
     if(typeof ResizeObserver!=='undefined'){this.observer=new ResizeObserver(()=>this.schedule());this.observer.observe(root);}
     const contextChanged=()=>{if(this.root.children.length)this.schedule();};
     this.modalObserver=new MutationObserver(contextChanged);
@@ -64,7 +65,7 @@ export class Notices {
     if(existing?.isConnected){clearTimeout(this.timers.get(existing));if(duration>0)this.timers.set(existing,setTimeout(()=>this.dismiss(existing),duration));return existing;}
     while(this.root.children.length>=CONFIG.maxToasts)this.dismiss(this.root.firstElementChild);
     const node=document.createElement('div');node.className=`toast${error?' error':''}`;node.dataset.notice=key;
-    node.innerHTML=`${icon(error?'bell':'check',18)}<span class="toast-message"></span><button class="icon-button" type="button" data-action="dismiss-toast" aria-label="Dismiss notification">${icon('close',18)}</button>`;
+    node.innerHTML=uiHTML`${icon(error?'bell':'check',18)}<span class="toast-message"></span><button class="icon-button" type="button" data-action="dismiss-toast" aria-label="Dismiss notification">${icon('close',18)}</button>`;
     node.querySelector('.toast-message').textContent=message;
     if(action){const button=document.createElement('button');button.type='button';button.className='toast-action';button.dataset.action=action.name;button.textContent=action.label;node.insertBefore(button,node.lastElementChild);}
     this.items.set(key,node);this.root.append(node);this.resize();
