@@ -1,0 +1,403 @@
+{
+  "revision": 2,
+  "server": {
+    "name": "Skypixel Framework",
+    "description": "MaxUltimat3's personal community for Skypixel Framework updates, testing, support and shared creations.",
+    "rulesHash": "cc3c33e260c5bd8bb5457bcc891aae6fc4da7a1891765220556be2e4a0404765",
+    "welcomeMessage": "Welcome to **Skypixel Framework**! Follow project updates, join a test session, ask for help or share what you are building.",
+    "publicListing": 1,
+    "defaultNotifications": "mentions",
+    "defaultPermissions": "{}",
+    "ownerRoleName": "Server owner",
+    "ownerRoleColor": "#e6bf70",
+    "ownerRoleIcon": "crown",
+    "ownerRoleDisplay": 1,
+    "ownerRolePosition": 0,
+    "welcomeChannelId": "",
+    "joinMessage": "Welcome {user} to {server}!",
+    "joinMessageIcon": "nexus"
+  },
+  "categories": {
+    "START HERE": {
+      "name": "START HERE",
+      "position": 0
+    },
+    "COMMUNITY": {
+      "name": "COMMUNITY",
+      "position": 1
+    },
+    "BUILD & TEST": {
+      "name": "BUILD & TEST",
+      "position": 2
+    },
+    "LIVE ROOMS": {
+      "name": "LIVE ROOMS",
+      "position": 3
+    },
+    "TEAM": {
+      "name": "TEAM",
+      "position": 4
+    }
+  },
+  "roles": {
+    "admin": {
+      "name": "Admin",
+      "color": "#edb66e",
+      "permissions": [
+        "manageServer",
+        "manageChannels",
+        "manageRoles",
+        "manageMessages",
+        "moderateMembers",
+        "manageInvites",
+        "inviteMembers",
+        "mentionEveryone",
+        "viewAuditLog"
+      ],
+      "icon": "shield",
+      "position": 1,
+      "displayMembers": 1,
+      "deniedPermissions": [],
+      "iconCrop": {}
+    },
+    "moderator": {
+      "name": "Moderator",
+      "color": "#91c9b0",
+      "permissions": [
+        "manageMessages",
+        "kickMembers",
+        "banMembers",
+        "timeoutMembers",
+        "disconnectMembers",
+        "inviteMembers",
+        "viewAuditLog"
+      ],
+      "icon": "shield",
+      "position": 2,
+      "displayMembers": 1,
+      "deniedPermissions": [],
+      "iconCrop": {}
+    },
+    "tester": {
+      "name": "Tester",
+      "color": "#89bafa",
+      "permissions": [],
+      "icon": "code",
+      "position": 3,
+      "displayMembers": 1,
+      "deniedPermissions": [],
+      "iconCrop": {}
+    },
+    "contributor": {
+      "name": "Contributor",
+      "color": "#db9bc2",
+      "permissions": [],
+      "icon": "sparkle",
+      "position": 4,
+      "displayMembers": 1,
+      "deniedPermissions": [],
+      "iconCrop": {}
+    },
+    "member": {
+      "name": "Member",
+      "color": "#aab4c8",
+      "permissions": [],
+      "icon": "heart",
+      "position": 5,
+      "displayMembers": 0,
+      "deniedPermissions": [],
+      "iconCrop": {}
+    }
+  },
+  "channels": {
+    "start-here": {
+      "name": "welcome",
+      "type": "announcement",
+      "topic": "Start here: your guide to the community.",
+      "category": "START HERE",
+      "icon": "heart",
+      "position": 0,
+      "readOnly": 1,
+      "private": 0,
+      "roles": [],
+      "allowMedia": 1,
+      "allowAttachments": 1,
+      "slowmodeSeconds": 0,
+      "userLimit": 0,
+      "cover": "",
+      "coverCrop": {}
+    },
+    "community-guide": {
+      "name": "rules",
+      "type": "announcement",
+      "topic": "Our shared guidelines. Please read before posting.",
+      "category": "START HERE",
+      "icon": "book",
+      "position": 1,
+      "readOnly": 1,
+      "private": 0,
+      "roles": [],
+      "allowMedia": 1,
+      "allowAttachments": 1,
+      "slowmodeSeconds": 0,
+      "userLimit": 0,
+      "cover": "",
+      "coverCrop": {}
+    },
+    "updates": {
+      "name": "updates",
+      "type": "announcement",
+      "topic": "Official releases, testing sessions and project news.",
+      "category": "START HERE",
+      "icon": "megaphone",
+      "position": 2,
+      "readOnly": 1,
+      "private": 0,
+      "roles": [],
+      "allowMedia": 1,
+      "allowAttachments": 1,
+      "slowmodeSeconds": 0,
+      "userLimit": 0,
+      "cover": "",
+      "coverCrop": {}
+    },
+    "general": {
+      "name": "general",
+      "type": "text",
+      "topic": "Meet the community and talk about what you are building.",
+      "category": "COMMUNITY",
+      "icon": "chat",
+      "position": 3,
+      "readOnly": 0,
+      "private": 0,
+      "roles": [],
+      "allowMedia": 1,
+      "allowAttachments": 1,
+      "slowmodeSeconds": 0,
+      "userLimit": 0,
+      "cover": "",
+      "coverCrop": {}
+    },
+    "introductions": {
+      "name": "introductions",
+      "type": "text",
+      "topic": "Say hello and tell us a little about yourself.",
+      "category": "COMMUNITY",
+      "icon": "heart",
+      "position": 4,
+      "readOnly": 0,
+      "private": 0,
+      "roles": [],
+      "allowMedia": 1,
+      "allowAttachments": 1,
+      "slowmodeSeconds": 0,
+      "userLimit": 0,
+      "cover": "",
+      "coverCrop": {}
+    },
+    "showcase": {
+      "name": "showcase",
+      "type": "media",
+      "topic": "Share creations, screenshots, videos, audio and useful documents.",
+      "category": "COMMUNITY",
+      "icon": "image",
+      "position": 5,
+      "readOnly": 0,
+      "private": 0,
+      "roles": [],
+      "allowMedia": 1,
+      "allowAttachments": 1,
+      "slowmodeSeconds": 0,
+      "userLimit": 0,
+      "cover": "",
+      "coverCrop": {}
+    },
+    "support": {
+      "name": "support",
+      "type": "forum",
+      "topic": "One topic per question. Include context and what you have tried.",
+      "category": "BUILD & TEST",
+      "icon": "help",
+      "position": 6,
+      "readOnly": 0,
+      "private": 0,
+      "roles": [],
+      "allowMedia": 1,
+      "allowAttachments": 1,
+      "slowmodeSeconds": 0,
+      "userLimit": 0,
+      "cover": "",
+      "coverCrop": {}
+    },
+    "bug-reports": {
+      "name": "bug-reports",
+      "type": "forum",
+      "topic": "One issue per post: device, browser, steps, expected and actual result.",
+      "category": "BUILD & TEST",
+      "icon": "code",
+      "position": 7,
+      "readOnly": 0,
+      "private": 0,
+      "roles": [],
+      "allowMedia": 1,
+      "allowAttachments": 1,
+      "slowmodeSeconds": 0,
+      "userLimit": 0,
+      "cover": "",
+      "coverCrop": {}
+    },
+    "ideas": {
+      "name": "ideas",
+      "type": "forum",
+      "topic": "Propose improvements and discuss the details together.",
+      "category": "BUILD & TEST",
+      "icon": "sparkle",
+      "position": 8,
+      "readOnly": 0,
+      "private": 0,
+      "roles": [],
+      "allowMedia": 1,
+      "allowAttachments": 1,
+      "slowmodeSeconds": 0,
+      "userLimit": 0,
+      "cover": "",
+      "coverCrop": {}
+    },
+    "testing-chat": {
+      "name": "testing-chat",
+      "type": "text",
+      "topic": "Coordinate tests and share progress.",
+      "category": "BUILD & TEST",
+      "icon": "code",
+      "position": 9,
+      "readOnly": 0,
+      "private": 0,
+      "roles": [],
+      "allowMedia": 1,
+      "allowAttachments": 1,
+      "slowmodeSeconds": 0,
+      "userLimit": 0,
+      "cover": "",
+      "coverCrop": {}
+    },
+    "lounge": {
+      "name": "The lounge",
+      "type": "voice",
+      "topic": "A relaxed place for conversations.",
+      "category": "LIVE ROOMS",
+      "icon": "voice",
+      "position": 10,
+      "readOnly": 0,
+      "private": 0,
+      "roles": [],
+      "allowMedia": 1,
+      "allowAttachments": 1,
+      "slowmodeSeconds": 0,
+      "userLimit": 0,
+      "cover": "",
+      "coverCrop": {}
+    },
+    "co-working": {
+      "name": "Co-working",
+      "type": "voice",
+      "topic": "Build together, share a screen and help one another.",
+      "category": "LIVE ROOMS",
+      "icon": "code",
+      "position": 11,
+      "readOnly": 0,
+      "private": 0,
+      "roles": [],
+      "allowMedia": 1,
+      "allowAttachments": 1,
+      "slowmodeSeconds": 0,
+      "userLimit": 0,
+      "cover": "",
+      "coverCrop": {}
+    },
+    "community-stage": {
+      "name": "Community stage",
+      "type": "stage",
+      "topic": "Hosted project updates and community discussions.",
+      "category": "LIVE ROOMS",
+      "icon": "mic",
+      "position": 12,
+      "readOnly": 0,
+      "private": 0,
+      "roles": [],
+      "allowMedia": 1,
+      "allowAttachments": 1,
+      "slowmodeSeconds": 0,
+      "userLimit": 0,
+      "cover": "",
+      "coverCrop": {}
+    },
+    "staff-chat": {
+      "name": "staff-chat",
+      "type": "text",
+      "topic": "Private coordination for the community team.",
+      "category": "TEAM",
+      "icon": "shield",
+      "position": 13,
+      "readOnly": 0,
+      "private": 1,
+      "roles": [
+        "admin",
+        "moderator"
+      ],
+      "allowMedia": 1,
+      "allowAttachments": 1,
+      "slowmodeSeconds": 0,
+      "userLimit": 0,
+      "cover": "",
+      "coverCrop": {}
+    },
+    "staff-room": {
+      "name": "Staff room",
+      "type": "voice",
+      "topic": "Private staff voice room.",
+      "category": "TEAM",
+      "icon": "shield",
+      "position": 14,
+      "readOnly": 0,
+      "private": 1,
+      "roles": [
+        "admin",
+        "moderator"
+      ],
+      "allowMedia": 1,
+      "allowAttachments": 1,
+      "slowmodeSeconds": 0,
+      "userLimit": 0,
+      "cover": "",
+      "coverCrop": {}
+    }
+  },
+  "posts": {
+    "start-here:guide": {
+      "textHash": "ebc84e4b3556f35f88ee9fef97cb1558da1b80524080d5a46dc7e63ba3910823",
+      "heading": "# Welcome to Skypixel Framework"
+    },
+    "community-guide:guide": {
+      "textHash": "cc3c33e260c5bd8bb5457bcc891aae6fc4da7a1891765220556be2e4a0404765",
+      "heading": "# Skypixel Framework community rules"
+    },
+    "updates:guide": {
+      "textHash": "0a01c60194762facc547af2c5ba8283ee27d9eecde928644df10b8f04facb8ca",
+      "heading": "# Project updates"
+    }
+  },
+  "textReplacements": [
+    {
+      "from": "**Best Tester**, ",
+      "to": ""
+    },
+    {
+      "from": "Build, test and connect with the Skypixel Framework community. Official updates, friendly support and a place for your creations.",
+      "to": "MaxUltimat3's personal community for Skypixel Framework updates, testing, support and shared creations."
+    },
+    {
+      "from": "Welcome to **Skypixel Framework**! Say hello, share your ideas and help us build what comes next.",
+      "to": "Welcome to **Skypixel Framework**! Follow project updates, join a test session, ask for help or share what you are building."
+    }
+  ]
+}

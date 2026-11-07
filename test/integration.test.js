@@ -48,7 +48,7 @@ function connect(cookie) {
         });
       },
     };
-    ws.on('error', reject);
+    ws.on('error', error => {clearTimeout(timer);reject(error);});
     ws.on('message', bytes => {
       const packet = bytes.toString();
       if (packet.startsWith('0')) ws.send('40');
@@ -85,13 +85,13 @@ test('accounts, password hashes, session cookies and origin protection', async (
   assert.equal((await api('/api/bootstrap?demo=1')).status, 401);
 
   const row = instance.db.prepare('SELECT * FROM users WHERE id = ?').get(alice.id);
-  assert.notEqual(row.passwordHash, PASSWORD); assert.match(row.passwordHash, /^[a-f0-9]{32}:[a-f0-9]{128}$/);
+  assert.notEqual(row.passwordHash, PASSWORD); assert.match(row.passwordHash, /^v2:[a-f0-9]{32}:[a-f0-9]{128}$/);
   assert.equal((await api('/api/auth/register', { method: 'POST', body: { username: 'ALICE', password: PASSWORD } })).status, 409);
   assert.equal((await api('/api/auth/login', { method: 'POST', body: { username: 'alice', password: 'incorrect' } })).status, 401);
   const login = await api('/api/auth/login', { method: 'POST', body: { username: 'alice', password: PASSWORD } });
   assert.equal(login.status, 200); assert.match(login.headers.get('set-cookie'), /HttpOnly/); assert.match(login.headers.get('set-cookie'), /SameSite=Strict/);
   assert.equal((await api('/api/profile', { cookie: alice.cookie, method: 'PATCH', headers: { Origin: 'https://untrusted.test' }, body: { displayName: 'Spoofed' } })).status, 403);
-  await assert.rejects(connect(), /Sign in/);
+  await assert.rejects(connect(), /400/);
 });
 test('server invitations, membership, channels and owner permissions', async () => {
   const created = await api('/api/servers', { cookie: alice.cookie, method: 'POST', body: { name: 'Test community', description: 'Only test fixtures live here.' } });
@@ -479,7 +479,30 @@ test('creator claims bind a badge to an account ID and rank the real official se
   assert.ok(renamed.data.user.badges.includes('creator'));assert.equal(renamed.data.user.username,'maxultimat3');
   const ready=(await api('/api/bootstrap',{cookie:creator.cookie})).data.servers;
   const community=ready.find(server=>server.official),official=community.id;
-  assert.equal(community.publicListing,true);assert.equal(community.role,'owner');assert.equal(community.roles.length,5);assert.equal(community.channels.length,15);assert.deepEqual(new Set(community.channels.map(channel=>channel.type)),new Set(['text','announcement','forum','media','voice','stage']));
+  assert.equal(community.publicListing,true);assert.equal(community.role,'owner');assert.equal(community.roles.length,6);assert.equal(community.channels.length,19);assert.deepEqual(new Set(community.channels.map(channel=>channel.type)),new Set(['text','announcement','forum','media','voice','stage']));
+  const guest=await register('prepared_guest'),preparedChannel=name=>community.channels.find(channel=>channel.name===name),arrivals=preparedChannel('arrivals'),support=preparedChannel('support'),gallery=preparedChannel('showcase'),stage=preparedChannel('Community stage');
+  const joinPreview=(await api(`/api/servers/${official}/join-preview`,{cookie:guest.cookie})).data.server;
+  assert.ok(!joinPreview.channels.some(channel=>['testing-lab','staff-chat','staff-notes','Staff room'].includes(channel.name)));
+  assert.equal((await api(`/api/servers/${official}/join-public`,{cookie:guest.cookie,method:'POST',body:{}})).status,400);
+  const join=()=>api(`/api/servers/${official}/join-public`,{cookie:guest.cookie,method:'POST',body:{rulesAccepted:true,rulesVersion:joinPreview.rulesVersion}});
+  assert.equal((await join()).status,200);assert.equal((await join()).status,200);
+  const welcomes=()=>instance.db.prepare("SELECT * FROM messages WHERE conversationId=? AND systemKind='member-joined' AND authorId=?").all(arrivals.id,guest.id);
+  assert.equal(welcomes().length,1);assert.equal(JSON.parse(welcomes()[0].systemData).icon,'server');assert.equal(JSON.parse(welcomes()[0].systemData).serverIcon,community.icon);assert.match(welcomes()[0].text,/@prepared_guest/);
+  await api(`/api/servers/${official}/leave`,{cookie:guest.cookie,method:'POST',body:{}});assert.equal((await join()).status,200);assert.equal(welcomes().length,2);
+  let memberView=(await api('/api/bootstrap',{cookie:guest.cookie})).data.servers.find(server=>server.id===official);
+  assert.equal(memberView.permissions.manageMessages,false);assert.equal(memberView.permissions.createTopics,true);assert.equal(memberView.permissions.uploadMedia,true);assert.ok(!memberView.channels.some(channel=>channel.private));
+  for(const channel of [arrivals,preparedChannel('updates')])assert.equal((await api(`/api/conversations/${channel.id}/messages`,{cookie:guest.cookie,method:'POST',body:{text:'A member cannot publish here.'}})).status,403);
+  const question=await api(`/api/conversations/${support.id}/messages`,{cookie:guest.cookie,method:'POST',body:{text:'A real support question\nHow can I reproduce this test?'}});assert.equal(question.status,201);
+  assert.equal((await api(`/api/conversations/${support.id}/messages`,{cookie:creator.cookie,method:'POST',body:{text:'A reply inside the same discussion.',threadId:question.data.message.id}})).status,201);
+  const galleryGuide=(await api(`/api/conversations/${gallery.id}/messages`,{cookie:guest.cookie})).data.messages[0];assert.equal(galleryGuide.attachments.length,2);
+  for(const file of galleryGuide.attachments){const original=await fetch(base+file.url,{headers:{Cookie:guest.cookie}});assert.equal(original.status,200);assert.deepEqual(Buffer.from(await original.arrayBuffer()),fs.readFileSync(path.join(__dirname,'../setup/assets',file.name)));}
+  const cover=await fetch(base+support.cover,{headers:{Cookie:guest.cookie}});assert.equal(cover.status,200);assert.deepEqual(Buffer.from(await cover.arrayBuffer()),fs.readFileSync(path.join(__dirname,'../setup/assets/banner.gif')));
+  const artwork=new FormData();artwork.append('files',new Blob([fs.readFileSync(path.join(__dirname,'../setup/assets/icon.png'))],{type:'image/png'}),'member-original.png');const upload=(await api('/api/uploads',{cookie:guest.cookie,method:'POST',body:artwork})).data.files[0];
+  assert.equal((await api(`/api/conversations/${gallery.id}/messages`,{cookie:guest.cookie,method:'POST',body:{text:'A real member gallery post.',attachments:[upload.id]}})).status,201);
+  const guestSocket=await connect(guest.cookie);let joined=await guestSocket.emit('voice:join',{conversationId:stage.id});assert.equal(joined.ok,true);assert.equal(joined.canSpeak,false);assert.equal(joined.stageListener,true);assert.equal((await guestSocket.emit('voice:update',{muted:false})).ok,false);await guestSocket.emit('voice:leave');
+  const assign=role=>api(`/api/servers/${official}/members/${guest.id}/roles`,{cookie:creator.cookie,method:'PUT',body:{roleIds:[community.roles.find(item=>item.name===role).id]}});
+  assert.equal((await assign('Stage host')).status,200);joined=await guestSocket.emit('voice:join',{conversationId:stage.id});assert.equal(joined.canSpeak,true);assert.equal(joined.stageListener,false);assert.equal((await guestSocket.emit('voice:update',{muted:false,camera:true})).ok,true);await guestSocket.emit('voice:leave');guestSocket.ws.close();
+  assert.equal((await assign('Tester')).status,200);memberView=(await api('/api/bootstrap',{cookie:guest.cookie})).data.servers.find(server=>server.id===official);assert.ok(memberView.channels.some(channel=>channel.name==='testing-lab'));assert.ok(!memberView.channels.some(channel=>channel.name==='staff-notes'));assert.equal(memberView.permissions.manageMessages,false);assert.equal(memberView.permissions.speakOnStage,false);
   const duplicate=(await api('/api/servers',{cookie:creator.cookie,method:'POST',body:{name:'Skypixel Framework'}})).data.id;
   await api(`/api/servers/${duplicate}`,{cookie:creator.cookie,method:'PATCH',body:{publicListing:true}});
   const fake=(await api('/api/servers',{cookie:eve.cookie,method:'POST',body:{name:'Skypixel Framework'}})).data.id;
@@ -491,6 +514,14 @@ test('creator claims bind a badge to an account ID and rank the real official se
   const upgraded=createApp({...CONFIG,databasePath:path.join(folder,'nexus.sqlite'),uploadPath:path.join(folder,'uploads')});
   try {assert.equal(upgraded.db.prepare("SELECT 1 FROM app_settings WHERE key='officialServerId'").get(),undefined);assert.equal(upgraded.db.prepare("SELECT value FROM app_settings WHERE key='communityTemplate:skypixel-framework'").get().value,official);assert.equal(upgraded.db.prepare('SELECT 1 FROM servers WHERE id=?').get(official),undefined);} finally {upgraded.close();}
   assert.equal((await api('/api/discovery',{cookie:alice.cookie})).data.servers.filter(server=>server.official).length,0);
+  const rebuilder=require('../server/community-template').createCommunityInstaller(instance.db,{...CONFIG,communityTemplatePath:path.join(__dirname,'../setup/community.json'),uploadPath:path.join(folder,'uploads')});
+  assert.equal(rebuilder.plan(creator.id).summary.action,'deleted');
+  const rebuiltId=rebuilder.install(creator.id,{recreate:true});assert.notEqual(rebuiltId,official);assert.notEqual(rebuiltId,duplicate);
+  const rebuilt=(await api('/api/bootstrap',{cookie:creator.cookie})).data.servers.find(server=>server.id===rebuiltId);assert.ok(rebuilt.official);assert.equal(rebuilt.channels.length,19);assert.equal(rebuilt.roles.length,6);assert.equal(rebuilt.members.length,1);
+  assert.ok(!(await api('/api/bootstrap',{cookie:guest.cookie})).data.servers.some(server=>server.id===rebuiltId));
+  assert.equal(instance.db.prepare('SELECT count(*) AS n FROM messages WHERE conversationId IN (SELECT id FROM channels WHERE serverId=?) AND pinned=1').get(rebuiltId).n,15);
+  assert.equal(rebuilder.install(creator.id,{recreate:true}),rebuiltId);
+  assert.equal((await api(`/api/servers/${rebuiltId}`,{cookie:creator.cookie,method:'DELETE',body:{confirmName:rebuilt.name}})).status,200);
 
 });
 

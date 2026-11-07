@@ -19,7 +19,7 @@ function installLifecycle(app, ctx) {
     db.prepare('DELETE FROM files WHERE serverId=?').run(serverId);
     db.prepare("DELETE FROM app_settings WHERE key='officialServerId' AND value=?").run(serverId);
     db.prepare('DELETE FROM servers WHERE id=?').run(serverId);
-    // Keep the installation marker: deleting a community must not resurrect it.
+    // Keep the marker. Only an explicit setup run with --recreate can rebuild it.
   }
   function serverRemoval(serverId) {
     const channels = db.prepare('SELECT id FROM channels WHERE serverId=?').all(serverId).map(channel=>channel.id);

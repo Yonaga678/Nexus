@@ -1,6 +1,25 @@
 'use strict';
 
 const path = require('node:path');
+const { isIP } = require('node:net');
+
+function integerSetting(name, fallback, minimum, maximum) {
+  const value = process.env[name] === undefined || process.env[name] === '' ? fallback : Number(process.env[name]);
+  if (!Number.isSafeInteger(value) || value < minimum || value > maximum) throw new Error(`${name} must be an integer from ${minimum} to ${maximum}.`);
+  return value;
+}
+function proxySetting(value = '') {
+  value=value.trim();
+  if (!value.trim() || value === 'false') return false;
+  if (value === 'true') return true;
+  const ranges = value.split(',').map(part => part.trim());
+  if (ranges.some(range => {
+    if (['loopback','linklocal','uniquelocal'].includes(range)) return false;
+    const [address,prefix,...extra] = range.split('/'), version = isIP(address);
+    return !version || extra.length || prefix !== undefined && (!/^\d+$/.test(prefix) || Number(prefix) > (version === 4 ? 32 : 128));
+  })) throw new Error('TRUST_PROXY must be false, true, or explicit proxy IP/CIDR ranges.');
+  return ranges;
+}
 
 if (process.env.TURN_URLS?.trim() && !process.env.TURN_SHARED_SECRET?.trim() && (!process.env.TURN_USERNAME?.trim() || !process.env.TURN_CREDENTIAL?.trim())) {
   throw new Error('TURN_URLS requires TURN_SHARED_SECRET or TURN_USERNAME and TURN_CREDENTIAL from your relay provider.');
@@ -22,7 +41,7 @@ const CONFIG = Object.freeze({
   publicOrigin: (process.env.PUBLIC_ORIGIN || '').trim(),
   csrfSecret: process.env.CSRF_SECRET || '',
   csrfLifetimeMs: 2 * 60 * 60 * 1000,
-  trustProxy: process.env.TRUST_PROXY === 'true',
+  trustProxy: proxySetting(process.env.TRUST_PROXY),
   secureCookies: process.env.SECURE_COOKIES === 'true',
   registrationOpen: process.env.REGISTRATION_OPEN !== 'false',
   giphyApiKey: (process.env.GIPHY_API_KEY || '').trim(),
@@ -46,6 +65,11 @@ const CONFIG = Object.freeze({
     requestsPerMinute: 4, proofAttemptsPerMinute: 6, settingsPerMinute: 4,
   }),
   sessionDays: 14,
+  maxSessionsPerUser: integerSetting('MAX_SESSIONS_PER_USER',32,1,256),
+  authWork: Object.freeze({ concurrency: integerSetting('PASSWORD_CONCURRENCY',2,1,8), queued: integerSetting('PASSWORD_QUEUE_LIMIT',32,0,128), timeoutMs: integerSetting('PASSWORD_QUEUE_TIMEOUT_MS',10000,100,60000) }),
+  uploadMinFreeBytes: integerSetting('UPLOAD_MIN_FREE_MB',128,16,16384)*1024**2,
+  uploadWork: Object.freeze({ concurrency: integerSetting('UPLOAD_CONCURRENCY',16,1,128), perAccount: integerSetting('UPLOAD_ACCOUNT_CONCURRENCY',4,1,16), janitorBatch: 128 }),
+  http: Object.freeze({ headersTimeoutMs: 15000, requestTimeoutMs: 300000, keepAliveTimeoutMs: 5000, maxRequestsPerSocket: 1000, maxConnections: integerSetting('HTTP_MAX_CONNECTIONS',2048,32,65536), shutdownTimeoutMs: 15000 }),
   minPasswordLength: 10,
   maxPasswordLength: 128,
   maxMessageLength: 8000,
@@ -55,6 +79,7 @@ const CONFIG = Object.freeze({
   customStatusUpdatesPerMinute: 10,
   maxPins: 50, groupMentionsPerMinute: 3,
   permissionCacheEntries: 2000,
+  rateLimitEntries: integerSetting('RATE_LIMIT_MAX_KEYS',20000,100,200000),
   maxBlockedUsers: 1000,
   messagePageSize: 50,
   dmContactsPageSize: 20, // Recent DM contacts per page; global discovery requires a username.

@@ -53,7 +53,7 @@ test('preferences retain notification connection details and hide redundant soun
   const media=mediaSettingsMarkup();assert.ok(media.includes('data-audio-meter="microphone"'));assert.ok(!media.includes('media-test-microphone'));assert.ok(media.includes('Test speakers'));
 });
 test('theme options are separate from color and donation is one labelled external link in account settings',async()=>{
-  const ui=await load('ui.js'),{THEMES,themeOptionsMarkup}=await load('themes.js'),state=fixture();assert.equal(Object.keys(THEMES).length,4);const appearance=ui.appearanceMarkup({palette:'ruby',theme:'orbit'});assert.ok(appearance.includes('Interface color'));assert.ok(appearance.includes('Interface theme'));assert.ok(themeOptionsMarkup('orbit').includes('data-theme="orbit" aria-pressed="true"'));
+  const ui=await load('ui.js'),{THEMES,themeOptionsMarkup}=await load('themes.js'),state=fixture();assert.equal(Object.keys(THEMES).length,2);const appearance=ui.appearanceMarkup({palette:'ruby',theme:'orbit'});assert.ok(appearance.includes('Interface color'));assert.ok(appearance.includes('Interface theme'));assert.ok(themeOptionsMarkup('orbit').includes('data-theme="orbit" aria-pressed="true"'));
   const settings=ui.settingsMarkup(state,'profile',{palette:'coral'},state.user);assert.equal((settings.match(/href="https:\/\/revolut.me\/norbertbaricz"/g)||[]).length,1);assert.ok(settings.includes('rel="noopener noreferrer"'));assert.ok(settings.includes('Support Nexus'));
 });
 test('blocked-user search accepts @usernames and bounds result rendering for a large saved list',async()=>{
@@ -72,6 +72,20 @@ test('server overview uses the verified badge and compact Members label while pr
   server.official=false;assert.ok(!ui.homeMarkup(state).includes('Official server'));
   delete server.onlineCount;delete server.memberCount;state.users[0].status='invisible';assert.equal(ui.serverMemberStats(server,state.users).text,'0 / 1');
   server.onlineCount=9;server.memberCount=2;assert.equal(ui.serverMemberStats(server,state.users).text,'2 / 2');
+});
+
+test('overview cards distinguish all six channel types and use the configured channel glyphs',async()=>{
+  const ui=await load('ui.js'),{CHANNEL_TYPES}=await load('chat-tools.js'),state=fixture();
+  state.servers[0].channels=Object.keys(CHANNEL_TYPES).map((type,index)=>({id:`c_type_${index}`,name:`Prepared ${type}`,type,icon:type==='forum'?'help':type==='announcement'?'heart':''}));
+  const markup=ui.homeMarkup(state);
+  for(const channel of state.servers[0].channels){const card=markup.split(`data-id="${channel.id}"`)[1].split('</button>')[0];assert.ok(card.includes(ui.channelGlyph(channel,22)));assert.ok(card.includes(`<small>${channel.type==='text'?'Text channel':channel.type==='voice'?'Voice channel':CHANNEL_TYPES[channel.type]}</small>`));}
+  assert.equal((markup.match(/Text channel<\/small>/g)||[]).length,1);
+});
+
+test('empty-channel greetings resolve authorized stable references and escape owner content',async()=>{
+  const ui=await load('ui.js'),state=fixture();state.servers[0].welcomeMessage='Read <#c_general> and <#c_private>. <script>unsafe</script>';
+  const markup=ui.messagesMarkup(state);assert.ok(markup.includes('data-action="channel-link" data-id="c_general"'));assert.ok(!markup.includes('data-id="c_private"'));assert.ok(!markup.includes('<script>'));assert.ok(markup.includes('&lt;script&gt;'));
+  state.servers[0].channels[0].name='renamed-help';assert.ok(ui.messagesMarkup(state).includes('#renamed-help'));
 });
 
 test('rule readers have one close control, consistent empty joins and a mobile disclosure instead of a second fixed sidebar',async()=>{

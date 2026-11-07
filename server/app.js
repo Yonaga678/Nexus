@@ -15,7 +15,7 @@ const { notificationContent } = require('./notification-content');
 const { MessagePolicy } = require('./message-policy');
 const { installReactions } = require('./reactions');
 const { VERSION } = require('./release');
-const { COOKIE_NAME, hashPassword, checkPassword, normalizeLoginUsername, validPasswordHash, findSession, createSession } = require('./auth');
+const { COOKIE_NAME, hashPassword, checkPassword, normalizeLoginUsername, validPasswordHash, needsPasswordUpgrade, dummyPasswordHash, findSession, createSession } = require('./auth');
 const { installUploads } = require('./uploads');
 const { originalPlaybackStatus } = require('./video-playback');
 const { installLifecycle } = require('./lifecycle');
@@ -67,7 +67,7 @@ function imageType(buffer) {
 function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoStart = true } = {}) {
   const app = express();
   const db = openDatabase(config.databasePath);
-  const requestSecurity = createRequestSecurity(config);
+  const requestSecurity = createRequestSecurity(config,{isTrustedProxy:req=>Boolean(app.get('trust proxy fn')?.(req.socket?.remoteAddress,0))});
   const mailer = createMailer(config,mailTransport);
   const badges = createBadges(db, config);
   fs.mkdirSync(config.uploadPath, { recursive: true });
@@ -87,7 +87,6 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
   const voice = new Map();
   const buckets = new Map();
   let io;
-  const dummyPassword = hashPassword(randomBytes(32).toString('hex'));
   const cleanup = setInterval(() => {
     const cutoff = Date.now() - 60000;
     messagePolicy.prune();
@@ -104,7 +103,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
   }, 30000);
   cleanup.unref();
   app.disable('x-powered-by');
-  if (config.trustProxy) app.set('trust proxy', 1);
+  if (config.trustProxy) app.set('trust proxy', config.trustProxy === true ? 1 : config.trustProxy);
   app.use((req, res, next) => {
     res.set({
       'X-Content-Type-Options': 'nosniff',
@@ -116,10 +115,10 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     });
     next();
   });
-  app.use(express.json({ limit: config.jsonBodyLimit }));
   function limit(key, max) {
     let bucket = buckets.get(key);
     if (!bucket || Date.now() - bucket.since >= 60000) {
+      if(!bucket&&buckets.size>=config.rateLimitEntries){const error=new HttpError(503,'The server is busy. Please try again shortly.');error.publicCode='SERVER_BUSY';error.details={retryAfterMs:1000};throw error;}
       bucket = { since: Date.now(), count: 0 }; buckets.set(key, bucket);
     }
     if (++bucket.count > max) throw new HttpError(429, 'A little too fast. Please try again in a minute.');
@@ -162,23 +161,36 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     }
     next();
   });
+  // Reject untrusted/rate-limited API traffic before reading or inflating its body.
+  app.use(express.json({ limit: config.jsonBodyLimit }));
   const auth = (req, res, next) => {
     if (!req.userId) throw new HttpError(401, 'Sign in to continue.');
     next();
   };
-  function publicUser(row) {
+  const hot = { user: db.prepare('SELECT * FROM users WHERE id=?'), member: db.prepare('SELECT * FROM members WHERE serverId=? AND userId=?'), defaults: db.prepare('SELECT defaultPermissions FROM servers WHERE id=?'), roles: db.prepare('SELECT r.* FROM server_roles r JOIN member_roles m ON m.roleId=r.id WHERE m.serverId=? AND m.userId=?') };
+  function publicUser(row, suppliedBadges) {
     if (!row) return null;
     const user = Object.fromEntries(PUBLIC_USER_FIELDS.map(key => [key, row[key]]));
     user.avatarCrop = readCrop(row.avatarCrop); user.bannerCrop = readCrop(row.bannerCrop);
-    user.badges = badges.forUser(row.id, creatorId);
-    const activity = [...activities.values()].filter(activity=>activity.userId===row.id);
+    user.badges = Array.isArray(suppliedBadges) ? suppliedBadges : badges.forUser(row.id, creatorId);
+    const activity = [...(activeUsers.get(row.id) || [])].map(socketId=>activities.get(socketId)).filter(Boolean);
     if (user.status === 'online' && activity.length && !activity.some(item=>!item.away&&Date.now()-item.at<=config.idleAfterMs)) user.status = 'idle';
     if (user.status === 'invisible' || !activeUsers.get(user.id)?.size) user.status = 'offline';
     return user;
   }
-  const getUser = userId => publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(userId));
+  const getUser = userId => publicUser(hot.user.get(userId));
+  function publicUsers(userIds) {
+    const ids=[...userIds],earned=badges.forUsers(ids,creatorId),rows=db.prepare('SELECT * FROM users WHERE id IN (SELECT value FROM json_each(?))').all(JSON.stringify(ids)),byId=new Map(rows.map(row=>[row.id,publicUser(row,earned.get(row.id))]));
+    return ids.map(userId=>byId.get(userId)||null);
+  }
+  function expireUserSessions(userId) {
+    for(const socketId of [...(activeUsers.get(userId)||[])]) {
+      const socket=io?.sockets.sockets.get(socketId);
+      if(socket&&!db.prepare('SELECT 1 FROM sessions WHERE hash=? AND expiresAt>?').get(socket.sessionHash,Date.now())) {socket.emit('session:expired');socket.disconnect(true);}
+    }
+  }
   function member(serverId, userId) {
-    const found = db.prepare('SELECT * FROM members WHERE serverId = ? AND userId = ?').get(serverId, userId);
+    const found = hot.member.get(serverId,userId);
     if (!found) throw new HttpError(404, 'This server is not available.');
     return found;
   }
@@ -186,14 +198,13 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     if (member(serverId, userId).role !== 'owner') throw new HttpError(403, 'Only the server owner can do this.');
   }
   function rolesFor(serverId, userId) {
-    return db.prepare(`SELECT r.* FROM server_roles r JOIN member_roles m ON m.roleId = r.id
-      WHERE m.serverId = ? AND m.userId = ?`).all(serverId, userId)
+    return hot.roles.all(serverId,userId)
       .map(role => ({ ...role, permissions: JSON.parse(role.permissions), deniedPermissions: JSON.parse(role.deniedPermissions || '[]') }));
   }
   function permissionsFor(serverId, userId) {
     const key=`${serverId}:${userId}`;
     if(permissionCache.has(key))return permissionCache.get(key);
-    const membership=member(serverId,userId),server=db.prepare('SELECT defaultPermissions FROM servers WHERE id=?').get(serverId);
+    const membership=member(serverId,userId),server=hot.defaults.get(serverId);
     const resolved=resolvePermissions(JSON.parse(server.defaultPermissions || '{}'),rolesFor(serverId,userId),membership.role==='owner');
     if(permissionCache.size >= config.permissionCacheEntries)permissionCache.delete(permissionCache.keys().next().value);
     permissionCache.set(key,resolved);return resolved;
@@ -285,14 +296,21 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     const message = db.prepare('SELECT id,text,attachments,createdAt FROM messages WHERE conversationId=? ORDER BY createdAt DESC,id DESC LIMIT 1').get(conversationId);
     return message ? {...message,attachments:JSON.parse(message.attachments || '[]')} : null;
   }
-  function hydratedMessage(message, viewerId) {
-    if (!message) return null;
-    const reactions = db.prepare('SELECT emoji, userId FROM reactions WHERE messageId = ?').all(message.id).filter(row=>!viewerId || !social.pairBlocked(viewerId,row.userId));
-    const reply = message.replyTo && db.prepare('SELECT authorId FROM messages WHERE id=?').get(message.replyTo);
-    const replyCount = viewerId ? db.prepare('SELECT count(*) AS n FROM messages WHERE threadId=? AND authorId NOT IN (SELECT targetId FROM blocks WHERE ownerId=?)').get(message.id,viewerId).n : db.prepare('SELECT count(*) AS n FROM messages WHERE threadId=?').get(message.id).n;
-    const answer=message.acceptedReplyId && db.prepare('SELECT authorId FROM messages WHERE id=?').get(message.acceptedReplyId);
-    return { ...message, acceptedReplyId: viewerId && answer && social.isBlocked(viewerId,answer.authorId) ? null : message.acceptedReplyId, replyTo: viewerId && reply && social.isBlocked(viewerId,reply.authorId) ? null : message.replyTo, replyCount, attachments: JSON.parse(message.attachments), reactions, mentions: JSON.parse(message.mentions || '[]').filter(userId=>!viewerId || !social.isBlocked(viewerId,userId)), pinned: Boolean(message.pinned) };
+  function hydratedMessages(messages, viewerId) {
+    if (!messages.length) return [];
+    const ids=JSON.stringify(messages.map(message=>message.id)),blocked=new Set(viewerId?social.ids(viewerId):[]),paired=viewerId?social.pairIds(viewerId):new Set();
+    const reactions=new Map(),counts=new Map(),references=[...new Set(messages.flatMap(message=>[message.replyTo,message.acceptedReplyId]).filter(Boolean))];
+    for(const reaction of db.prepare('SELECT messageId,emoji,userId FROM reactions WHERE messageId IN (SELECT value FROM json_each(?)) ORDER BY messageId,userId,emoji').all(ids)) {
+      if(paired.has(reaction.userId))continue;
+      if(!reactions.has(reaction.messageId))reactions.set(reaction.messageId,[]);
+      reactions.get(reaction.messageId).push({emoji:reaction.emoji,userId:reaction.userId});
+    }
+    const countSQL='SELECT threadId,count(*) AS n FROM messages WHERE threadId IN (SELECT value FROM json_each(?))'+(viewerId?' AND authorId NOT IN (SELECT targetId FROM blocks WHERE ownerId=?)':'')+' GROUP BY threadId';
+    for(const row of db.prepare(countSQL).all(...(viewerId?[ids,viewerId]:[ids])))counts.set(row.threadId,row.n);
+    const authors=new Map(references.length?db.prepare('SELECT id,authorId FROM messages WHERE id IN (SELECT value FROM json_each(?))').all(JSON.stringify(references)).map(row=>[row.id,row.authorId]):[]);
+    return messages.map(message=>({...message,acceptedReplyId:blocked.has(authors.get(message.acceptedReplyId))?null:message.acceptedReplyId,replyTo:blocked.has(authors.get(message.replyTo))?null:message.replyTo,replyCount:counts.get(message.id)||0,attachments:JSON.parse(message.attachments),reactions:reactions.get(message.id)||[],mentions:JSON.parse(message.mentions||'[]').filter(userId=>!blocked.has(userId)),pinned:Boolean(message.pinned)}));
   }
+  function hydratedMessage(message, viewerId) { return message ? hydratedMessages([message],viewerId)[0] : null; }
   function messageFor(messageId, userId) {
     const message = db.prepare('SELECT * FROM messages WHERE id = ?').get(messageId);
     if (!message) throw new HttpError(404, 'Message not found.');
@@ -313,7 +331,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     const hydrate=viewerId=>({...hydratedMessage(message,viewerId),notificationPolicy,...(notification?{notification}:{})});
     for(const userId of recipients(message.conversationId)) {
       if(!activeUsers.get(userId)?.size||social.isBlocked(userId,message.authorId)||root&&social.isBlocked(userId,root.authorId))continue;
-      if(!social.ids(userId).length)plain.push(userId);else emitUsers([userId],event,hydrate(userId));
+      if(!social.pairIds(userId).size)plain.push(userId);else emitUsers([userId],event,hydrate(userId));
     }
     if(plain.length)emitUsers(plain,event,hydrate());
   }
@@ -388,7 +406,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
       .run(userId, username, displayName, passwordHash, now());
     if (username === config.creatorUsername && !creatorId) { creatorId = userId; db.prepare("INSERT OR REPLACE INTO app_settings VALUES ('creatorUserId',?)").run(creatorId); }
     badges.awardEarlyMember(userId, db.prepare('SELECT createdAt FROM users WHERE id=?').get(userId).createdAt);
-    createSession(db, res, userId, config);
+    createSession(db, res, userId, config);expireUserSessions(userId);
     res.status(201).json({ user: getUser(userId) });
   });
   app.post('/api/auth/login', async (req, res) => {
@@ -398,17 +416,23 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     if (password.length > config.maxPasswordLength) throw new HttpError(400, 'Invalid username or password.');
     const user = username ? db.prepare('SELECT * FROM users WHERE username = ?').get(username) : null;
     const usableHash = validPasswordHash(user?.passwordHash);
-    const valid = await checkPassword(password, usableHash ? user.passwordHash : await dummyPassword);
+    const valid = await checkPassword(password, usableHash ? user.passwordHash : await dummyPasswordHash());
     // A password reset can finish while scrypt is running; never create a stale session.
     const currentHash = user && db.prepare('SELECT passwordHash FROM users WHERE id=?').get(user.id)?.passwordHash;
     if (!valid || !user || !usableHash || currentHash !== user.passwordHash) throw new HttpError(401, 'Invalid username or password.');
+    if(needsPasswordUpgrade(user.passwordHash)) {
+      const upgraded=await hashPassword(password);
+      if(!db.prepare('UPDATE users SET passwordHash=? WHERE id=? AND passwordHash=?').run(upgraded,user.id,user.passwordHash).changes)throw new HttpError(401,'Invalid username or password.');
+      user.passwordHash=upgraded;
+    }
+    if(db.prepare('SELECT passwordHash FROM users WHERE id=?').get(user.id)?.passwordHash!==user.passwordHash)throw new HttpError(401,'Invalid username or password.');
     if (req.session) db.prepare('DELETE FROM sessions WHERE hash = ?').run(req.session.hash);
-    createSession(db, res, user.id, config);
+    createSession(db, res, user.id, config);expireUserSessions(user.id);
     res.json({ user: publicUser(user) });
   });
   app.post('/api/auth/logout', auth, (req, res) => {
     db.prepare('DELETE FROM sessions WHERE hash = ?').run(req.session.hash);
-    for (const socket of io?.sockets.sockets.values() || []) if (socket.sessionHash === req.session.hash) socket.disconnect(true);
+    expireUserSessions(req.userId);
     res.clearCookie(COOKIE_NAME, { path: '/', secure: config.secureCookies, httpOnly: true, sameSite: 'strict' });
     res.json({ ok: true });
   });
@@ -418,7 +442,9 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
   installLifecycle(app, { db, config, auth, HttpError, checkPassword, COOKIE_NAME, limit, owner, serverUsers, relatedUsers, updateWorkspace, refreshUserBadges, getIO: () => io, voice, leaveVoice, onCreatorDeleted: () => { creatorId = ''; }, onAccountDeleted: userId => { social.clearCache();messagePolicy.forget(userId);for(const key of recentMessages.keys())if(key.startsWith(`${userId}:`))recentMessages.delete(key); } });
   app.get('/api/bootstrap', auth, (req, res) => {
     const servers = db.prepare(`SELECT s.*, m.role FROM servers s JOIN members m ON m.serverId = s.id
-      WHERE m.userId = ? ORDER BY s.createdAt, s.id`).all(req.userId).map(server => ({
+      WHERE m.userId = ? ORDER BY s.createdAt, s.id`).all(req.userId).map(server => {
+      const assigned=new Map();for(const role of db.prepare('SELECT userId,roleId FROM member_roles WHERE serverId=? ORDER BY userId,roleId').all(server.id)){if(!assigned.has(role.userId))assigned.set(role.userId,[]);assigned.get(role.userId).push(role.roleId);}
+      return ({
         ...server, iconCrop:readCrop(server.iconCrop),bannerCrop:readCrop(server.bannerCrop),joinMessageIconCrop:readCrop(server.joinMessageIconCrop),ownerRoleDisplay:Boolean(server.ownerRoleDisplay),ownerRoleIconCrop:readCrop(server.ownerRoleIconCrop),defaultPermissions: JSON.parse(server.defaultPermissions || '{}'), official: isOfficial(server), publicListing: Boolean(server.publicListing), invite: hasPermission(server.id, req.userId, 'inviteMembers') ? server.invite : undefined,
         moderation: community.activeModeration(server.id,req.userId,'mute') || null,
         permissions: permissionsFor(server.id,req.userId),
@@ -427,8 +453,8 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
         channels: db.prepare('SELECT * FROM channels WHERE serverId = ? ORDER BY position, id').all(server.id)
           .filter(c => canView(c, req.userId)).map(c => ({...publicChannel(c, req.userId),pins:pins.state(c.id,req.userId)})),
         ...serverMemberCounts(server.id),
-        members: db.prepare('SELECT userId, role FROM members WHERE serverId = ? ORDER BY joinedAt').all(server.id).filter(m=>!social.isBlocked(req.userId,m.userId)).map(m => ({ ...m, roleIds: rolesFor(server.id, m.userId).map(role => role.id) })),
-      }));
+        members: db.prepare('SELECT userId, role FROM members WHERE serverId = ? ORDER BY joinedAt').all(server.id).filter(m=>!social.isBlocked(req.userId,m.userId)).map(m => ({ ...m, roleIds: assigned.get(m.userId)||[] })),
+      });});
     const dms = db.prepare(`SELECT c.*, p.userId AS peerId FROM conversations c
       JOIN participants p ON p.conversationId = c.id AND p.userId != ?
       WHERE c.id IN (SELECT conversationId FROM participants WHERE userId = ?)
@@ -436,7 +462,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
       .filter(dm=>!social.pairBlocked(req.userId,dm.peerId)).map(dm => ({ ...dm, pins:pins.state(dm.id,req.userId), unread: unread(dm.id, req.userId), lastMessage: lastMessage(dm.id) }));
     const userIds = new Set([req.userId, ...servers.flatMap(s => s.members.map(m => m.userId)), ...dms.map(d => d.peerId)]);
     res.json({ user: { ...getUser(req.userId), preferredStatus: db.prepare('SELECT status FROM users WHERE id = ?').get(req.userId).status },
-      accountPreferences:accountPreferences.snapshot(req.userId), blockedIds: social.ids(req.userId), servers, dms, users: [...userIds].map(getUser), voice: [...voice.values()].filter(v => {
+      accountPreferences:accountPreferences.snapshot(req.userId), blockedIds: social.ids(req.userId), servers, dms, users: publicUsers(userIds), voice: [...voice.values()].filter(v => {
         if(social.pairBlocked(req.userId,v.userId))return false;
         try { access(v.conversationId, req.userId); return true; } catch { return false; }
       }) });
@@ -807,11 +833,11 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
       rows.push(...db.prepare(`SELECT * FROM messages WHERE ${where} AND id>@anchor ORDER BY id LIMIT ?`).all(around,Math.floor(config.messagePageSize/2)));
       const hasMore = Boolean(rows.length && db.prepare(`SELECT 1 FROM messages WHERE ${where} AND id<@anchor LIMIT 1`).get({...around,anchor:rows[0].id}));
       const hasNewer = Boolean(rows.length && db.prepare(`SELECT 1 FROM messages WHERE ${where} AND id>@anchor LIMIT 1`).get({...around,anchor:rows.at(-1).id}));
-      return res.json({messages:rows.map(row=>hydratedMessage(row,req.userId)),hasMore,hasNewer,messagePolicy:messagePolicy.snapshot(conversation,req.userId)});
+      return res.json({messages:hydratedMessages(rows,req.userId),hasMore,hasNewer,messagePolicy:messagePolicy.snapshot(conversation,req.userId)});
     }
     args.before = typeof req.query.before === 'string' ? req.query.before : '\uffff';
-    args.pattern = `%${search.replace(/[!%_]/g, '!$&')}%`;
-    let where = `${visible} AND id<@before AND (text LIKE @pattern ESCAPE '!' OR EXISTS (SELECT 1 FROM json_each(messages.attachments) file WHERE json_extract(file.value,'$.name') LIKE @pattern ESCAPE '!'))`;
+    let where = `${visible} AND id<@before`;
+    if(search) {args.pattern=`%${search.replace(/[!%_]/g, '!$&')}%`;where+=" AND (text LIKE @pattern ESCAPE '!' OR EXISTS (SELECT 1 FROM json_each(messages.attachments) file WHERE json_extract(file.value,'$.name') LIKE @pattern ESCAPE '!'))";}
     if (isForum(conversation) && !search && req.query.pinned !== 'true') {
       where += threadId ? ' AND threadId=@thread' : ' AND threadId IS NULL';
       if (threadId) args.thread=threadId;
@@ -821,7 +847,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     const messages = db.prepare(`SELECT * FROM messages WHERE ${where} ORDER BY id DESC LIMIT ?`).all(args,config.messagePageSize+1);
     const hasMore = messages.length > config.messagePageSize;
     if (hasMore) messages.pop();
-    res.json({ messages: messages.reverse().map(row=>hydratedMessage(row,req.userId)), hasMore, messagePolicy:messagePolicy.snapshot(conversation,req.userId) });
+    res.json({ messages: hydratedMessages(messages.reverse(),req.userId), hasMore, messagePolicy:messagePolicy.snapshot(conversation,req.userId) });
   });
   app.get('/api/messages/:id', auth, (req,res) => res.json({message:hydratedMessage(messageFor(req.params.id,req.userId),req.userId)}));
   app.post('/api/conversations/:id/read', auth, (req, res) => {
@@ -1005,7 +1031,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     // Failed private image responses must never become a cached broken avatar.
     res.set('Cache-Control', 'no-store');
     const status = error instanceof multer.MulterError ? 400 : error.status || 500;
-    if (status >= 500) console.error('[Nexus]', error);
+    if (status >= 500 && !['SERVER_BUSY','UPLOAD_BUSY','STORAGE_FULL'].includes(error.publicCode)) console.error('[Nexus]', error);
     const message = error instanceof multer.MulterError ? `Upload failed: ${error.code === 'LIMIT_FILE_SIZE' ? `the file exceeds ${Math.round(config.maxUploadBytes / 1024 ** 3)} GB` : 'too many files or fields'}.` : status >= 500 ? 'Something went wrong. Please try again.' : error.message;
     if(error.details?.retryAfterMs)res.set('Retry-After',String(Math.ceil(error.details.retryAfterMs/1000)));
     res.status(status).json({ error: message, ...(error.publicCode ? { code: error.publicCode } : {}), ...(error.details || {}) });
@@ -1022,8 +1048,11 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     publishVoice(previous.conversationId);
   }
   function attachRealtime(server) {
-    io = new Server(server, { maxHttpBufferSize: 65536, cors: undefined,
-      allowRequest: (req, callback) => callback(null, requestSecurity.canBeginHandshake(req)) });
+    io = new Server(server, { maxHttpBufferSize: 65536, connectTimeout:15000, cors: undefined,
+      allowRequest: (req, callback) => {
+        // Reject anonymous Engine.IO allocations before their transport/session is created.
+        try { const session=findSession(db,req.headers.cookie);if(!session||!requestSecurity.canBeginHandshake(req))return callback(null,false);limit(`handshake:${session.userId}`,config.connectionsPerMinute);callback(null,true); }catch {callback(null,false);}
+      } });
     io.use((socket, next) => {
       const session = findSession(db, socket.request.headers.cookie);
       if (!session) return next(new Error('Sign in to connect.'));
@@ -1050,7 +1079,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
         socket.on(event, async (payload = {}, ack = () => {}) => {
           try {
             if (typeof ack !== 'function') ack = () => {};
-            if (!payload || typeof payload !== 'object') throw new HttpError(400, 'Invalid event.');
+            if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new HttpError(400, 'Invalid event.');
             if (!db.prepare('SELECT 1 FROM sessions WHERE hash = ? AND expiresAt > ?').get(socket.sessionHash, Date.now())) throw new HttpError(401, 'Session expired.');
             limit(`socket:${socket.userId}`, config.socketEventsPerMinute);
             const result = await action(payload); ack({ ok: true, ...result });

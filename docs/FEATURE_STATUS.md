@@ -1,4 +1,8 @@
-# Request coverage · Nexus 2.57.0
+# Request coverage · Nexus 2.58.2
+
+Explicit community setup can now recreate a deleted bound import. BAT/SH include `--recreate`; direct CLI invocation opts in, and an existing server is never reset.
+
+The optional Skypixel Framework setup now supports Windows and POSIX shell launchers, a fully configured revision-3 community, safe legacy refresh and automatic database snapshots. See [community setup](COMMUNITY_SETUP.md).
 
 | Area | Current behavior |
 | --- | --- |

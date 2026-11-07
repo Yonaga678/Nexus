@@ -108,3 +108,13 @@ The UI discards late replies after an account, message, emoji or dialog change. 
 Installation remains browser-owned and requires its consent and a secure public origin. Root worker registration is independent of notification permission, does not enroll push and does not cache private application data. The existing worker account/session binding remains authoritative.
 
 Floating-call documents are native same-origin picture-in-picture windows, never arbitrary navigated popups. They use bundled styles/font, escaped text via DOM textContent and fixed local controls. A video preview contains only a borrowed video track and stays muted; existing receive-audio gates remain in the opener. Closing the view never calls stop on borrowed tracks. Sources are restricted to the current room, published live tracks and allowed participants. Account/call generation checks discard late windows, and media-session handlers are removed after the call. Browser capability/permission checks fail closed without acquiring another device or bypassing normal channel/stage call permissions. The picture-in-picture Permissions-Policy is limited to self.
+
+## Production resource and privacy hardening · 2.59.0
+
+New scrypt hashes are versioned and use the OWASP N=32768, r=8, p=3 profile. Successful legacy sign-ins upgrade their hash atomically without changing the password; failed checks and concurrent resets cannot create stale sessions. Expensive password work has bounded concurrency, queue length and waiting time. New sessions enforce an account retention limit and immediately disconnect sockets belonging to removed sessions.
+
+Upload work is admitted globally and per account before body buffers are allocated. A per-upload lock covers receipt and disk writing, not only the final write. Disk checks retain a configurable reserve before accepting chunks/streams; backpressure and low-space responses leave acknowledged upload offsets intact. These guards do not replace a persistent quota, external disk monitoring or edge abuse controls.
+
+Only configured proxy peers can supply trusted forwarded target headers. API source/rate checks run before JSON inflation. Engine.IO verifies a current session before allocating a transport; namespace source proofs and event access checks still apply. Reactions are filtered against incoming and outgoing blocks for both history and live updates, without returning incoming block identities.
+
+Run `npm run preflight` before public deployment and read [the production review](PRODUCTION_AUDIT.md) for measured improvements, configuration, backup/update steps and limits. It does not publish this private installation, send notifications or certify global capacity.

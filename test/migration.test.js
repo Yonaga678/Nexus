@@ -18,7 +18,7 @@ test('schema fifteen gains community customization without changing existing acc
  initial.prepare('INSERT INTO messages(id,conversationId,authorId,text,createdAt) VALUES (?,?,?,?,?)').run('m_community_keep','c_community_keep','u_community_keep','**Saved message** #general',created);
  initial.prepare('INSERT INTO user_preferences VALUES (?,?,?,?)').run('u_community_keep','{"palette":"ocean","motion":false}',7,created);
  const addedServer=['joinMessageIconCrop','joinMessageIcon','welcomeChannelId','joinMessage','ownerRoleName','ownerRoleColor','ownerRoleIcon','ownerRoleIconCrop'];
- initial.exec('DROP TABLE server_join_receipts; DROP TABLE welcome_posts;');for(const name of addedServer)initial.exec('ALTER TABLE servers DROP COLUMN '+name);for(const name of ['systemKind','systemData'])initial.exec('ALTER TABLE messages DROP COLUMN '+name);initial.exec('PRAGMA user_version=15;');
+ initial.exec('DROP INDEX welcome_icon_reference; DROP TABLE server_join_receipts; DROP TABLE welcome_posts;');for(const name of addedServer)initial.exec('ALTER TABLE servers DROP COLUMN '+name);for(const name of ['systemKind','systemData'])initial.exec('ALTER TABLE messages DROP COLUMN '+name);initial.exec('PRAGMA user_version=15;');
  const before={user:initial.prepare('SELECT * FROM users').get(),server:{...initial.prepare('SELECT * FROM servers').get()},message:{...initial.prepare('SELECT * FROM messages').get()},preferences:initial.prepare('SELECT * FROM user_preferences').get()};initial.close();
  const upgraded=openDatabase(filename);assert.equal(upgraded.prepare('PRAGMA user_version').get().user_version,18);assert.deepEqual(upgraded.prepare('SELECT * FROM users').get(),before.user);assert.deepEqual(upgraded.prepare('SELECT * FROM user_preferences').get(),before.preferences);
  const server={...upgraded.prepare('SELECT * FROM servers').get()},message={...upgraded.prepare('SELECT * FROM messages').get()};assert.equal(server.welcomeChannelId,'');assert.equal(server.ownerRoleName,'Server owner');assert.equal(message.systemKind,'');for(const name of addedServer)delete server[name];delete message.systemKind;delete message.systemData;assert.deepEqual(server,before.server);assert.deepEqual(message,before.message);
@@ -128,6 +128,7 @@ test('version-six upgrade keeps pins, roles and messages while adding account pr
     INSERT INTO conversations VALUES ('d_previous','previous-pair','2026-01-01');
     INSERT INTO participants VALUES ('d_previous','u_previous');
     INSERT INTO messages (id,conversationId,authorId,text,pinned,createdAt) VALUES ('m_pinned','d_previous','u_previous','Keep this pinned message',1,'2026-01-01');
+    DROP INDEX message_pins;
     ALTER TABLE messages DROP COLUMN pinRevision;
     DROP TABLE user_preferences; DROP TABLE pin_counters; DROP TABLE pin_reads;
     PRAGMA user_version=6;

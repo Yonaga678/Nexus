@@ -1,22 +1,22 @@
 {
-  "version": "2.57.0",
-  "summary": "Better touch controls, easier posting and clearer server details.",
+  "version": "2.59.0",
+  "summary": "Faster conversations and stronger safeguards for a growing Nexus.",
   "items": [
     {
-      "title": "Touch controls that respond",
-      "body": "Swipe supported dialog headers to close them, and hold profile details for member actions."
+      "title": "Faster message history",
+      "body": "Conversations open with fewer database queries, and member lists load more efficiently in larger communities."
     },
     {
-      "title": "Post from your phone",
-      "body": "Create forum posts and publish media or files using the same buttons on every device."
+      "title": "More reliable uploads",
+      "body": "Simultaneous uploads share server capacity more fairly, recover safely after interruptions, and stop before storage becomes critically low."
     },
     {
-      "title": "Cleaner server details",
-      "body": "Official badges stay beside server names, and server menus only show useful separators."
+      "title": "Stronger account protection",
+      "body": "Successful sign-ins gradually upgrade existing password protection without changing your password, with bounded authentication work during busy periods."
     },
     {
-      "title": "A quick look at each update",
-      "body": "See new features once per version. You can turn update announcements off in Preferences."
+      "title": "Consistent blocking privacy",
+      "body": "Reaction visibility now respects blocks in both directions, including live updates."
     }
   ]
 }

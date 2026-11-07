@@ -8,8 +8,10 @@ const {isoMediaType}=require('../server/uploads');
 
 // Exercise original bytes and access rules, including older client's terminal API.
 const MEDIA_TEST_CONFIG=Object.freeze({payloadBytes:256*1024,parallelFiles:6});
+// Give the original-byte stress fixture its declared six writer slots;
+// default admission, backpressure and retry safety have separate regressions.
 async function host(t){
- const root=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-original-media-')),config={...CONFIG,databasePath:path.join(root,'nexus.sqlite'),uploadPath:path.join(root,'uploads'),authAttemptsPerMinute:1000,requestsPerMinute:5000,mutationsPerMinute:5000,mail:{},push:{...CONFIG.push,enabled:false}};
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-original-media-')),config={...CONFIG,databasePath:path.join(root,'nexus.sqlite'),uploadPath:path.join(root,'uploads'),authAttemptsPerMinute:1000,requestsPerMinute:5000,mutationsPerMinute:5000,uploadWork:{...CONFIG.uploadWork,perAccount:MEDIA_TEST_CONFIG.parallelFiles},mail:{},push:{...CONFIG.push,enabled:false}};
  let conversions=0;const app=createApp(config,{videoRunner:async()=>{conversions++;throw new Error('Media conversion must never run.');}}),server=http.createServer(app.app);server.listen(0,'127.0.0.1');await once(server,'listening');const base='http://127.0.0.1:'+server.address().port;
  t.after(async()=>{await new Promise(resolve=>server.close(resolve));app.close();fs.rmSync(root,{recursive:true,force:true});});
  const api=async(route,cookie,body,method=body?'POST':'GET')=>{const response=await fetch(base+route,{method,headers:{Origin:base,...(cookie?{Cookie:cookie}:{}),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});return {status:response.status,data:await response.json(),cookie:response.headers.get('set-cookie')?.split(';')[0]};};

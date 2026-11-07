@@ -33,7 +33,7 @@ function normalizeOrigin(value, allowPath = false) {
 }
 function firstHeaderValue(value) { return value.split(',')[0].trim(); }
 
-function createRequestSecurity(config) {
+function createRequestSecurity(config,{isTrustedProxy=()=>false}={}) {
   const secret = config.csrfSecret || randomBytes(32);
   const lifetimeMs = config.csrfLifetimeMs;
   const sign = (nonce, expiry, sessionHash) => createHmac('sha256', secret)
@@ -63,7 +63,7 @@ function createRequestSecurity(config) {
   function targetOrigins(req) {
     const protocol = req.protocol || (req.socket?.encrypted ? 'https' : 'http');
     const targets = [normalizeOrigin(config.publicOrigin), normalizeOrigin(`${protocol}://${header(req, 'host')}`)];
-    if (config.trustProxy) {
+    if (config.trustProxy && isTrustedProxy(req)) {
       const forwardedHost = firstHeaderValue(header(req, 'x-forwarded-host')) || header(req, 'host');
       const forwardedProtocol = firstHeaderValue(header(req, 'x-forwarded-proto')) || protocol;
       targets.push(normalizeOrigin(`${forwardedProtocol}://${forwardedHost}`));

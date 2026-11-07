@@ -2,6 +2,24 @@
 
 A website for communities, direct messages and WebRTC calls, with one persistent Node.js backend. This archive contains the website and its server; application trials and their build files are excluded.
 
+## Production performance and security · 2.59.0
+
+Message history and member hydration now use indexed, batched reads. Password hashing is stronger and bounded, uploads reserve capacity before buffering, disk space is checked before accepting bytes, proxy trust is restricted to configured peers, and live reactions respect blocks in both directions. New hashes are versioned; existing passwords upgrade after a successful sign-in. Run `npm run preflight` before public deployment. See [the audit, measurements and deployment checklist](docs/PRODUCTION_AUDIT.md).
+
+This supplied private package retains your original `data/` bytes and changes only `TRUST_PROXY=loopback` and `SECURE_COOKIES=true` in the existing HTTPS configuration. Keep it private. Stop the old process, back up the complete installation, apply this complete release, retain the intended persistent paths, install dependencies with `npm ci --omit=dev`, run preflight and restart. Additive indexes are created automatically; no account reset, media conversion or historical-data rewrite is required.
+
+## Server overview alignment · 2.58.2
+
+The live online/total member indicator now sits at the far right of the server identity row, aligned with the banner and channel grid. It wraps below the identity on narrow content panels while keeping its right alignment and existing accessible live count.
+
+## Recreate a deleted community · 2.58.1
+
+After deleting your prepared Skypixel Framework server, stop Nexus and run **setup-community.bat** or **setup-community.sh** again. The launchers explicitly enable recreation of a missing earlier import, building a fresh server with all 19 channels, 6 roles and 15 starting posts. Existing imported servers are never reset by this option. Direct npm/Node commands can opt in with `--recreate`; `--dry-run` previews the rebuild. A database snapshot precedes changes. Ordinary Nexus startup never recreates a deleted server. See [community setup](docs/COMMUNITY_SETUP.md).
+
+## Skypixel Framework community setup · 2.58.0
+
+The optional community setup now includes Windows and Linux/macOS launchers, 19 purposeful channels, 6 custom roles, 15 pinned guides, original gallery assets, forum covers and automatic member welcomes. Existing community IDs, conversations and custom edits are retained. Setup validates before applying, offers `--dry-run`, and creates a database snapshot before changes. Run it explicitly while Nexus is stopped; ordinary startup never provisions a personal community. See [community setup](docs/COMMUNITY_SETUP.md).
+
 ## Touch publishing and update announcements · 2.57.0
 
 Explicit **Create post**, **Publish** and Send buttons now work independently of the device's Enter-key behavior. Phones/tablets keep multiline Enter input while forum posts, replies and media/file posts use the same authorized submission path as desktop. Existing posting, attachment, slowmode and account safeguards remain active.
@@ -279,7 +297,7 @@ Live room updates are retained if an older workspace request completes later. Th
 
 ## Skypixel Framework recovery
 
-**setup-community.bat**, its importer and the complete editable `setup/` bundle remain included. Run the script against your real installation while Nexus is stopped. It imports the prepared personal server for the verified creator account, including artwork, rules, roles and channels. Normal startup never automatically imports personal content.
+**setup-community.bat** and **setup-community.sh**, their importer and the complete editable `setup/` bundle remain included. Run the script against your real installation while Nexus is stopped. It imports the prepared personal server for the verified creator account, including artwork, rules, roles and channels. Normal startup never automatically imports personal content.
 
 See [community setup](docs/COMMUNITY_SETUP.md) and [creator identity](docs/CREATOR_SETUP.md). No account database, password or claim token is shipped.
 
@@ -291,7 +309,7 @@ See [community setup](docs/COMMUNITY_SETUP.md) and [creator identity](docs/CREAT
 | `server/`, `server.js` | API, database, permissions, storage and signaling |
 | `scripts/` | Release checks, runtime diagnostics, host-only account recovery and community importer |
 | `recover-account.bat`, `recover-account.sh` | Host-assisted recovery after independently verifying ownership |
-| `setup/`, `setup-community.bat` | Personal community recovery |
+| `setup/`, `setup-community.bat`, `setup-community.sh` | Personal community recovery |
 | `deploy/` | HTTPS proxy and systemd examples |
 | `test/` | Disposable product regression tests |
 | `docs/` | Current setup, feature, security and validation guides |

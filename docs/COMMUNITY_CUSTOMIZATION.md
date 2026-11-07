@@ -44,7 +44,7 @@ The account-settings sidebar contains **Support Nexus**, an optional external do
 
 ## Updating
 
-Apply the complete archive, preserve `.env` and persistent storage, restart the backend and reload clients. Schema 18 adds welcome-icon crop metadata after schema 17’s icon column, retaining the existing community tables without clearing existing accounts, servers, messages or files. Existing servers default to no automated welcome; existing accounts keep the original Nexus theme and visible scrollbars until changed. `setup-community.bat` and the editable community bundle remain included.
+Apply the complete archive, preserve `.env` and persistent storage, restart the backend and reload clients. Schema 18 adds welcome-icon crop metadata after schema 17’s icon column, retaining the existing community tables without clearing existing accounts, servers, messages or files. Existing servers default to no automated welcome; existing accounts keep the original Nexus theme and visible scrollbars until changed. `setup-community.bat`, `setup-community.sh` and the editable revision-3 community bundle remain included. See [community setup](COMMUNITY_SETUP.md) for previews, backups and safe refresh behavior.
 
 ## Overview and profile consistency
 
@@ -52,7 +52,7 @@ Apply the complete archive, preserve `.env` and persistent storage, restart the 
 
 Shared sidebar geometry is configured near the top of `public/styles.css`: settings allow 1440 × 920 px and a 248–320 px sidebar; rules/join readers allow 1320 × 900 px and a 280–380 px sidebar. Matching column insets align identity/description/section links and heading/document. The reader heading and banner use a shared 112 px header size where text fits, and grow naturally if translation wraps. All sizes remain viewport-bounded. Phone drawers, mobile outline, safe areas and continuous short-height scrolling remain available.
 
-Server overview shows a compact **Members** indicator. The first number remains online members and the second the total; hover or an assistive reader gives that explanation. Presence events update the existing number and its accessible label in place. A verified official badge appears beside the server name when supplied by the backend, using the same renderer as discovery cards.
+Server overview shows a compact **Members** indicator. It sits at the far right of the server identity row, aligned with the banner and channel grid; narrow content panels move it below the identity while retaining right alignment. The first number remains online members and the second the total; hover or an assistive reader gives that explanation. Presence events update the existing number and its accessible label in place. A verified official badge appears beside the server name when supplied by the backend, using the same renderer as discovery cards.
 
 The profile editor preview, View profile and DM profile panel share the same custom-status bubble. It grows only as needed, stays vertically centered beside the avatar, wraps long plain text and hides when empty. Changes received while editing do not overwrite the unsaved preview. Saving/resetting still uses the existing profile flow.
 

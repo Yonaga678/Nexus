@@ -1,3 +1,31 @@
+# Nexus 2.59.0 · production performance and security
+
+- Add eight idempotent SQLite indexes and batched message/roster reads while retaining schema 18 and all record formats. Reuse hot prepared lookups and per-user activity sets.
+- Version stronger scrypt hashes, upgrade valid legacy passwords after login and bound password work/session retention. Keep reset-race checks and immediately revoke sockets for removed sessions.
+- Admit upload work and lock resumable chunks before buffering; preserve original bytes and 5 GiB per-file support. Check free disk space, release capacity on failure/abort, bound cleanup batches and fix delegated artwork resume permissions.
+- Authenticate Engine.IO before transport allocation, restrict forwarded headers to configured proxy peers, validate realtime payload shape and bound live rate-limit keys and apply HTTP connection/time budgets with draining shutdown.
+- Respect bilateral blocks for live reaction broadcasts and invalidate both caches on block changes. Add redacted read-only preflight, safe tuning examples and detailed deployment evidence.
+- Preserve every original `data/` file in the supplied private package. Change only `TRUST_PROXY=loopback` and `SECURE_COOKIES=true` in its existing HTTPS environment. Keep all secrets and private data out of release metadata/docs. See [review](PRODUCTION_AUDIT.md) and [validation](VALIDATION.md).
+
+# Nexus 2.58.2 · right-aligned overview member counts
+
+- Place the existing online/total member indicator at the trailing edge of the server identity row, aligned with the banner and channel grid. Wrap it below the identity when the available content width is narrow, retaining readable names/descriptions and both interface themes.
+- Keep count values, presence updates, accessibility, community setup/recreation, original media, dependency/runtime pins and schema 18 unchanged. Update current-version localized release notes. See [validation](VALIDATION.md).
+
+# Nexus 2.58.1 · recreate a deleted prepared community
+
+- Add explicit `--recreate` support to community planning, CLI and atomic installation. BAT/SH launchers enable it so rerunning setup after deleting the prepared server builds a complete fresh community instead of stopping at the deletion marker.
+- Rebuild only a missing bound import, using entirely new server/channel/role/file IDs and all starting guides. Ignore stale managed-post state and replace the binding only on commit. Keep dry-run read-only, create a database snapshot first, roll back failed recreation and retain unrelated communities and official bindings.
+- Never reset an existing imported server or bypass ownership checks. Keep ordinary startup/deletion protection, same-revision idempotency, the revision-3 bundle, original artwork, schema 18, dependency/runtime pins and previous web features. Update English documentation and localized current-version notes. See [validation](VALIDATION.md).
+
+# Nexus 2.58.0 · automatic community refresh
+
+- Add an executable POSIX shell launcher beside the Windows batch launcher. Both locate their installation, retain Node checks, read `.env`, accept optional manifests and forward `--dry-run`/`--help`.
+- Refresh the optional Skypixel Framework bundle to revision 3: 5 categories, 19 channels, 6 roles, 15 real pinned guides, original forum covers/gallery assets, public read-only arrivals with server-icon welcomes, sensible slowmode/capacity and private tester/staff workspaces. Reserve stage speaking for owner, authorized staff and Stage host. Keep recognition roles free of moderation powers.
+- Validate the entire bundle and legacy binding before mutation; snapshot the real SQLite database before opening it for writes. Update known supplied values with saved baselines, preserve custom edits, stable IDs, history and role assignments, refresh untouched guides in place and retain monotonic pin counters. Repeated revisions and deleted-server markers remain inert. Roll back failed imports and newly copied setup files together.
+- Show configured channel glyphs and actual forum/media/stage types on Overview cards. Resolve authorized stable channel links in empty-channel greetings through the existing safe server Markdown renderer.
+- Keep schema 18, dependency pins, runtime range, original icon/banner bytes, production audio and previous application features. Update the member-facing release notes and setup documentation. See [validation](VALIDATION.md).
+
 # Nexus 2.57.0 · touch publishing, profile gestures and update announcements
 
 - Honor every explicit composer submit button on phones/tablets, including forum Create post and media Publish, while retaining device-specific Enter/newline and IME behavior. Keep the existing conversation, reply, attachment, posting-permission, slowmode and account-rate checks.

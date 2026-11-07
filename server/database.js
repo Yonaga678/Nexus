@@ -298,6 +298,15 @@ function openDatabase(filename) {
     addColumns('servers', { joinMessageIconCrop:"TEXT NOT NULL DEFAULT '{}'" });
     db.exec('PRAGMA user_version = 18;');
   });
+  // Additive access-path improvements; account/message tables and schema 18 stay intact.
+  db.exec(`CREATE INDEX IF NOT EXISTS message_cursor ON messages(conversationId,id DESC);
+    CREATE INDEX IF NOT EXISTS message_replies ON messages(threadId,authorId);
+    CREATE INDEX IF NOT EXISTS message_pins ON messages(conversationId,pinRevision,authorId) WHERE pinned=1;
+    CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expiresAt);
+    CREATE INDEX IF NOT EXISTS upload_owner_active ON upload_sessions(ownerId,expiresAt) WHERE completedFileId IS NULL;
+    CREATE INDEX IF NOT EXISTS upload_expiry ON upload_sessions(expiresAt);
+    CREATE INDEX IF NOT EXISTS files_orphan_age ON files(createdAt) WHERE conversationId IS NULL;
+    CREATE INDEX IF NOT EXISTS welcome_icon_reference ON messages(json_extract(CASE WHEN json_valid(systemData) THEN systemData ELSE '{}' END,'$.icon')) WHERE systemKind='member-joined';`);
   return db;
 }
 

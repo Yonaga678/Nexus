@@ -4,15 +4,25 @@ const { CONFIG } = require('./server/config');
 const { VERSION, ROOT, verifyRelease } = require('./server/release');
 const { assertSupportedNode } = require('./scripts/require-node');
 // Diagnostics identify the exact process/folder being updated.
-const START_CONFIG = Object.freeze({ occupiedPortTimeoutMs: 2000 });
+const START_CONFIG = Object.freeze({ occupiedPortTimeoutMs:2000 });
 function start(config=CONFIG) {
   const { createApp } = require('./server/app');
-  const instance=createApp(config),{app,attachRealtime,close}=instance,server=http.createServer(app),io=attachRealtime(server);let closing=false;
+  const instance=createApp(config),{app,attachRealtime,close}=instance,server=http.createServer({headersTimeout:config.http.headersTimeoutMs,requestTimeout:config.http.requestTimeoutMs,keepAliveTimeout:config.http.keepAliveTimeoutMs},app),io=attachRealtime(server);let closing;
+  server.maxRequestsPerSocket=config.http.maxRequestsPerSocket;server.maxConnections=config.http.maxConnections;
   server.listen(config.port,config.host,()=>{
     console.info(`[Nexus] Website ${VERSION}`);console.info('[Nexus] Installation:',ROOT);console.info('[Nexus] Database:',config.databasePath);console.info('[Nexus] Uploads:',config.uploadPath);console.info('[Nexus] Client build:',instance.buildId);console.info('[Nexus] Account recovery:',instance.mailer.available?'recovery codes and configured email delivery':'recovery codes; email delivery is not configured');
     console.info('[Nexus] Storage and upload service ready.',{maxFileGB:config.maxUploadBytes/1024**3,relayConfigured:config.iceServers.some(item=>[].concat(item.urls).some(url=>/^turns?:/i.test(url)))});console.log(`Nexus is ready at http://${config.host}:${server.address().port}`);
   });
-  function shutdown(){if(closing)return;closing=true;io.close();if(server.listening)server.close(()=>close());else close();}
+  function shutdown(){
+    if(closing)return closing;
+    closing=new Promise(resolve=>{
+      const deadline=setTimeout(()=>server.closeAllConnections(),config.http.shutdownTimeoutMs);deadline.unref();
+      // Socket.IO closes upgraded transports and drains its HTTP server. Keep the
+      // database available until requests finish, including active upload writes.
+      io.close(()=>{clearTimeout(deadline);close();resolve();});
+    });
+    return closing;
+  }
   server.on('error',async error=>{
     shutdown();process.exitCode=1;
     if(error.code==='EADDRINUSE'){

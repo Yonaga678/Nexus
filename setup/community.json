@@ -1,9 +1,15 @@
 {
   "key": "skypixel-framework",
+  "revision": 3,
   "name": "Skypixel Framework",
-  "description": "MaxUltimat3's personal community for Skypixel Framework updates, testing, support and shared creations.",
+  "description": "MaxUltimat3's community for Skypixel Framework: project updates, practical support, shared creations and thoughtful testing.",
   "publicListing": true,
-  "welcomeMessage": "Welcome to **Skypixel Framework**! Follow project updates, join a test session, ask for help or share what you are building.",
+  "defaultNotifications": "mentions",
+  "defaultPermissions": {},
+  "welcomeMessage": "Welcome to **Skypixel Framework**. Start with {{channel:start-here}}, meet the community in {{channel:introductions}}, and find help in {{channel:support}}. Open **Rules** above the channel list before posting.",
+  "welcomeChannel": "arrivals",
+  "joinMessage": "Welcome {user} to **{server}**! Make yourself at home. You are member **{memberCount}**.",
+  "joinMessageIcon": "server",
   "icon": "assets/icon.png",
   "banner": "assets/banner.gif",
   "iconCrop": {
@@ -16,7 +22,15 @@
     "y": 50,
     "zoom": 1
   },
+  "ownerRole": {
+    "name": "Founder",
+    "color": "#e6bf70",
+    "icon": "crown",
+    "displayMembers": true
+  },
   "rulesFile": "rules.md",
+  "legacyFile": "legacy-v2.json",
+  "replaceExistingContent": false,
   "categories": [
     "START HERE",
     "COMMUNITY",
@@ -41,7 +55,8 @@
         "mentionEveryone",
         "viewAuditLog"
       ],
-      "displayMembers": true
+      "displayMembers": true,
+      "deniedPermissions": []
     },
     {
       "key": "moderator",
@@ -55,9 +70,22 @@
         "timeoutMembers",
         "disconnectMembers",
         "inviteMembers",
-        "viewAuditLog"
+        "viewAuditLog",
+        "speakOnStage"
       ],
-      "displayMembers": true
+      "displayMembers": true,
+      "deniedPermissions": []
+    },
+    {
+      "key": "stage-host",
+      "name": "Stage host",
+      "color": "#edb66e",
+      "icon": "mic",
+      "permissions": [
+        "speakOnStage"
+      ],
+      "displayMembers": true,
+      "deniedPermissions": []
     },
     {
       "key": "tester",
@@ -65,7 +93,8 @@
       "color": "#89bafa",
       "icon": "code",
       "permissions": [],
-      "displayMembers": true
+      "displayMembers": true,
+      "deniedPermissions": []
     },
     {
       "key": "contributor",
@@ -73,7 +102,8 @@
       "color": "#db9bc2",
       "icon": "sparkle",
       "permissions": [],
-      "displayMembers": true
+      "displayMembers": true,
+      "deniedPermissions": []
     },
     {
       "key": "member",
@@ -81,147 +111,356 @@
       "color": "#aab4c8",
       "icon": "heart",
       "permissions": [],
-      "displayMembers": false
+      "displayMembers": false,
+      "deniedPermissions": []
     }
   ],
   "channels": [
     {
-      "name": "welcome",
+      "key": "start-here",
+      "name": "start-here",
       "type": "announcement",
       "category": "START HERE",
-      "topic": "Start here: your guide to the community.",
       "icon": "heart",
-      "post": "posts/welcome.md"
+      "topic": "Welcome to Skypixel Framework. Read the community map, introduce yourself, and choose a place to build, test or ask for help.",
+      "aliases": [
+        "welcome"
+      ],
+      "allowAttachments": false,
+      "posts": [
+        {
+          "key": "guide",
+          "file": "posts/start-here.md",
+          "pinned": true
+        }
+      ]
     },
     {
-      "name": "rules",
+      "key": "community-guide",
+      "name": "community-guide",
       "type": "announcement",
       "category": "START HERE",
-      "topic": "Our shared guidelines. Please read before posting.",
       "icon": "book",
-      "post": "posts/rules.md"
+      "topic": "How to use this community: forums, media, profiles, settings, notifications and live rooms. Open the dedicated Rules entry above for the current rulebook.",
+      "aliases": [
+        "rules"
+      ],
+      "allowAttachments": false,
+      "posts": [
+        {
+          "key": "guide",
+          "file": "posts/community-guide.md",
+          "pinned": true
+        }
+      ]
     },
     {
+      "key": "updates",
       "name": "updates",
       "type": "announcement",
       "category": "START HERE",
-      "topic": "Official releases, testing sessions and project news.",
       "icon": "megaphone",
-      "post": "posts/updates.md"
+      "topic": "Verified project releases and community announcements from staff. Discuss them in general; report problems in support or bug-reports.",
+      "posts": [
+        {
+          "key": "guide",
+          "file": "posts/updates.md",
+          "pinned": true
+        }
+      ]
     },
     {
+      "key": "arrivals",
+      "name": "arrivals",
+      "type": "text",
+      "category": "START HERE",
+      "icon": "flag",
+      "topic": "Automatic member welcomes, including returning members. Start a conversation in general or introduce yourself in introductions.",
+      "readOnly": true,
+      "allowAttachments": false,
+      "allowMedia": false,
+      "posts": [
+        {
+          "key": "guide",
+          "file": "posts/arrivals.md",
+          "pinned": true
+        }
+      ]
+    },
+    {
+      "key": "general",
       "name": "general",
       "type": "text",
       "category": "COMMUNITY",
-      "topic": "Meet the community and talk about what you are building.",
-      "icon": "chat"
+      "icon": "chat",
+      "topic": "The community living room. Talk about Skypixel Framework, ask quick questions and share what you are working on. Use forums for questions that need a lasting answer.",
+      "slowmodeSeconds": 2,
+      "posts": [
+        {
+          "key": "guide",
+          "file": "posts/general.md",
+          "pinned": true
+        }
+      ]
     },
     {
+      "key": "introductions",
       "name": "introductions",
       "type": "text",
       "category": "COMMUNITY",
-      "topic": "Say hello and tell us a little about yourself.",
-      "icon": "heart"
+      "icon": "heart",
+      "topic": "Tell us what you like building, what brought you here and how you would like to help. Sharing personal details is optional. Keep introductions text-only.",
+      "slowmodeSeconds": 10,
+      "allowAttachments": false,
+      "allowMedia": false,
+      "posts": [
+        {
+          "key": "guide",
+          "file": "posts/introductions.md",
+          "pinned": true
+        }
+      ]
     },
     {
+      "key": "showcase",
       "name": "showcase",
       "type": "media",
       "category": "COMMUNITY",
-      "topic": "Share creations, screenshots, videos, audio and useful documents.",
-      "icon": "image"
+      "icon": "image",
+      "topic": "A gallery for finished work and progress: images, video, audio and documents. Give each upload a helpful caption and explain what feedback you want.",
+      "slowmodeSeconds": 5,
+      "posts": [
+        {
+          "key": "guide",
+          "file": "posts/showcase.md",
+          "pinned": true,
+          "attachments": [
+            "assets/icon.png",
+            "assets/banner.gif"
+          ]
+        }
+      ]
     },
     {
+      "key": "support",
       "name": "support",
       "type": "forum",
       "category": "BUILD & TEST",
-      "topic": "One topic per question. Include context and what you have tried.",
-      "icon": "help"
+      "icon": "help",
+      "topic": "Need help? Create one clear post per question. Include your goal, platform, relevant version, steps already tried and a safe screenshot or log.",
+      "slowmodeSeconds": 10,
+      "posts": [
+        {
+          "key": "guide",
+          "file": "posts/support.md",
+          "pinned": true
+        }
+      ],
+      "cover": "assets/banner.gif",
+      "coverCrop": {
+        "x": 50,
+        "y": 50,
+        "zoom": 1
+      }
     },
     {
+      "key": "bug-reports",
       "name": "bug-reports",
       "type": "forum",
       "category": "BUILD & TEST",
-      "topic": "One issue per post: device, browser, steps, expected and actual result.",
-      "icon": "code"
+      "icon": "code",
+      "topic": "Reproducible issues only: one bug per post, exact steps, expected and actual behavior, device, browser and Nexus version. Remove secrets from every attachment.",
+      "slowmodeSeconds": 15,
+      "posts": [
+        {
+          "key": "guide",
+          "file": "posts/bug-reports.md",
+          "pinned": true
+        }
+      ],
+      "cover": "assets/banner.gif",
+      "coverCrop": {
+        "x": 50,
+        "y": 50,
+        "zoom": 1
+      }
     },
     {
+      "key": "ideas",
       "name": "ideas",
       "type": "forum",
       "category": "BUILD & TEST",
-      "topic": "Propose improvements and discuss the details together.",
-      "icon": "sparkle"
+      "icon": "sparkle",
+      "topic": "Propose a useful improvement. Explain the problem, who it affects and a concrete example. Search existing posts first and build on related ideas.",
+      "slowmodeSeconds": 10,
+      "posts": [
+        {
+          "key": "guide",
+          "file": "posts/ideas.md",
+          "pinned": true
+        }
+      ],
+      "cover": "assets/banner.gif",
+      "coverCrop": {
+        "x": 50,
+        "y": 50,
+        "zoom": 1
+      }
     },
     {
+      "key": "testing-chat",
       "name": "testing-chat",
       "type": "text",
       "category": "BUILD & TEST",
-      "topic": "Coordinate tests and share progress.",
-      "icon": "code"
+      "icon": "code",
+      "topic": "Coordinate quick test sessions, share progress and compare results. Keep actionable bugs in bug-reports; the private testing-lab is for assigned testers.",
+      "slowmodeSeconds": 2,
+      "posts": [
+        {
+          "key": "guide",
+          "file": "posts/testing-chat.md",
+          "pinned": true
+        }
+      ]
     },
     {
+      "key": "projects",
+      "name": "projects",
+      "type": "forum",
+      "category": "BUILD & TEST",
+      "icon": "folder",
+      "topic": "One discussion per community project. Introduce its purpose, link a public repository or demo you can share, describe its status and request specific feedback.",
+      "slowmodeSeconds": 10,
+      "posts": [
+        {
+          "key": "guide",
+          "file": "posts/projects.md",
+          "pinned": true
+        }
+      ],
+      "cover": "assets/banner.gif",
+      "coverCrop": {
+        "x": 50,
+        "y": 50,
+        "zoom": 1
+      }
+    },
+    {
+      "key": "testing-lab",
+      "name": "testing-lab",
+      "type": "forum",
+      "category": "BUILD & TEST",
+      "icon": "code",
+      "topic": "Private reproduction notes and release checks for assigned Testers, Moderators and Admins. Publish confirmed public issues in bug-reports after removing private details.",
+      "roles": [
+        "admin",
+        "moderator",
+        "tester"
+      ],
+      "slowmodeSeconds": 5,
+      "posts": [
+        {
+          "key": "guide",
+          "file": "posts/testing-lab.md",
+          "pinned": true
+        }
+      ],
+      "cover": "assets/banner.gif",
+      "coverCrop": {
+        "x": 50,
+        "y": 50,
+        "zoom": 1
+      }
+    },
+    {
+      "key": "lounge",
       "name": "The lounge",
       "type": "voice",
       "category": "LIVE ROOMS",
-      "topic": "A relaxed place for conversations.",
-      "icon": "voice"
+      "icon": "voice",
+      "topic": "Casual conversations for up to 8 people. Camera and screen sharing are available; ask before sharing anything private or recording.",
+      "userLimit": 8
     },
     {
+      "key": "co-working",
       "name": "Co-working",
       "type": "voice",
       "category": "LIVE ROOMS",
-      "topic": "Build together, share a screen and help one another.",
-      "icon": "code"
+      "icon": "code",
+      "topic": "A focused working room for up to 6 people. Share a screen, walk through code and take turns helping. Keep background noise low.",
+      "userLimit": 6
     },
     {
+      "key": "community-stage",
       "name": "Community stage",
       "type": "stage",
       "category": "LIVE ROOMS",
-      "topic": "Hosted project updates and community discussions.",
-      "icon": "mic"
+      "icon": "mic",
+      "topic": "Hosted demos and community discussions. Members join as listeners; the owner, authorized staff and Stage hosts can speak. Check updates for announced sessions.",
+      "userLimit": 0
     },
     {
+      "key": "staff-chat",
       "name": "staff-chat",
       "type": "text",
       "category": "TEAM",
-      "topic": "Private coordination for the community team.",
       "icon": "shield",
+      "topic": "Private day-to-day coordination for Admins and Moderators. Record decisions in staff-notes and use the server activity log to verify administrative changes.",
       "roles": [
         "admin",
         "moderator"
+      ],
+      "posts": [
+        {
+          "key": "guide",
+          "file": "posts/staff-chat.md",
+          "pinned": true
+        }
       ]
     },
     {
+      "key": "staff-room",
       "name": "Staff room",
       "type": "voice",
       "category": "TEAM",
-      "topic": "Private staff voice room.",
       "icon": "shield",
+      "topic": "Private staff voice for up to 4 people. Use it for moderation coordination and release discussions; document outcomes in staff-notes.",
       "roles": [
         "admin",
         "moderator"
-      ]
+      ],
+      "userLimit": 4
+    },
+    {
+      "key": "staff-notes",
+      "name": "staff-notes",
+      "type": "forum",
+      "category": "TEAM",
+      "icon": "book",
+      "topic": "Private, searchable moderation decisions and operational notes. Use one post per case, minimal necessary details and a clear outcome.",
+      "roles": [
+        "admin",
+        "moderator"
+      ],
+      "posts": [
+        {
+          "key": "guide",
+          "file": "posts/staff-notes.md",
+          "pinned": true
+        }
+      ],
+      "cover": "assets/banner.gif",
+      "coverCrop": {
+        "x": 50,
+        "y": 50,
+        "zoom": 1
+      }
     }
   ],
-  "replaceExistingContent": true,
-  "revision": 2,
   "retireRoles": [
     {
       "name": "Best Tester",
       "replacement": "tester"
-    }
-  ],
-  "textReplacements": [
-    {
-      "from": "**Best Tester**, ",
-      "to": ""
-    },
-    {
-      "from": "Build, test and connect with the Skypixel Framework community. Official updates, friendly support and a place for your creations.",
-      "to": "MaxUltimat3's personal community for Skypixel Framework updates, testing, support and shared creations."
-    },
-    {
-      "from": "Welcome to **Skypixel Framework**! Say hello, share your ideas and help us build what comes next.",
-      "to": "Welcome to **Skypixel Framework**! Follow project updates, join a test session, ask for help or share what you are building."
     }
   ]
 }

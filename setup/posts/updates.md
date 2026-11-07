@@ -1,4 +1,8 @@
-# Project updates
-Official Skypixel Framework announcements will appear here. Enable mentions if you want a quieter notification experience.
+# Project updates and community news
+This is the staff announcement feed for Skypixel Framework.
 
-Staff will share release notes, testing sessions and community events in this channel. Please discuss updates in **#general** or start a support post when you need help.
+Future announcements should state what changed, who it affects, any action needed, and links to a verified release or discussion. Testing sessions and hosted events need a clear date, time zone and joining instructions when they are actually scheduled.
+
+This guide does not announce a release or promise an event. Discuss published news in {{channel:general}}, ask questions in {{channel:support}}, and report reproducible regressions in {{channel:bug-reports}}.
+
+The community starts with mentions-only notifications. Adjust your own channel or server alerts to suit you. Nexus also offers an optional once-per-version update dialog in **Settings → Preferences → Updates**.

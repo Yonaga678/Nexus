@@ -38,6 +38,13 @@ function createBadges(db, config, clock = Date.now) {
       ...stored.filter(badge => !['creator', 'community-owner'].includes(badge)),
     ])];
   }
-  return { awardEarlyMember, forUser };
+  function forUsers(userIds,creatorId) {
+    userIds=[...userIds];
+    const ids=JSON.stringify(userIds),owned=new Set(db.prepare('SELECT DISTINCT ownerId FROM servers WHERE ownerId IN (SELECT value FROM json_each(?))').all(ids).map(row=>row.ownerId));
+    const earned=new Map([...userIds].map(userId=>[userId,new Set([...(userId===creatorId?['creator']:[]),...(owned.has(userId)?['community-owner']:[])])]));
+    for(const row of db.prepare('SELECT userId,badge FROM user_badges WHERE userId IN (SELECT value FROM json_each(?))').all(ids))if(!['creator','community-owner'].includes(row.badge))earned.get(row.userId)?.add(row.badge);
+    return new Map([...earned].map(([id,badges])=>[id,[...badges]]));
+  }
+  return { awardEarlyMember, forUser, forUsers };
 }
 module.exports = { createBadges };
