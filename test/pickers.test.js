@@ -43,13 +43,16 @@ test('GIF trending, provider failure, empty results and cancellation are explici
   await assert.rejects(searchGiphy({key:'key',fetcher:async()=>new Response('',{status:429})}),/busy/);
   await assert.rejects(searchGiphy({key:'key',fetcher:async()=>{throw new DOMException('Cancelled','AbortError');}}),{name:'AbortError'});
 });
-test('appearance palettes keep dark surface lightness and update all shared tokens',async()=>{
-  const {PALETTES,paletteTokens,applyPalette}=await import(moduleURL('appearance.js'));
-  assert.equal(Object.keys(PALETTES).length,5);
-  for(const key of Object.keys(PALETTES)){
-    const tokens=paletteTokens(key);assert.match(tokens['--bg'],/7%/);assert.match(tokens['--surface'],/14%/);assert.ok(tokens['--accent-text']);assert.ok(tokens['--input']);assert.ok(tokens['--elevated']);
-  }
-  const properties=new Map(),root={dataset:{},style:{setProperty:(key,value)=>properties.set(key,value)}};
-  applyPalette('teal',root);assert.equal(root.dataset.palette,'green');assert.equal(properties.get('--accent'),PALETTES.green.accent);
-  applyPalette('invalid',root);assert.equal(root.dataset.palette,'coral');
+test('appearance mode updates the page and browser chrome with a Dark fallback',async()=>{
+  const {COLOR_MODES,applyColorMode}=await import(moduleURL('appearance.js'));
+  const metadata=new Map();
+  const root={dataset:{},ownerDocument:{querySelector:key=>({getAttribute:()=>metadata.get(key),setAttribute:(name,value)=>metadata.set(key,value)})}};
+  applyColorMode('light',root);
+  assert.equal(root.dataset.colorMode,'light');
+  assert.equal(metadata.get('meta[name="theme-color"]'),COLOR_MODES.light.background);
+  assert.equal(metadata.get('meta[name="color-scheme"]'),'light');
+  applyColorMode('invalid',root);
+  assert.equal(root.dataset.colorMode,'dark');
+  assert.equal(metadata.get('meta[name="theme-color"]'),COLOR_MODES.dark.background);
+  assert.equal(metadata.get('meta[name="color-scheme"]'),'dark');
 });

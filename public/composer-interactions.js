@@ -3,9 +3,9 @@ import { icon } from './icons.js';
 
 // These actions do not require leaving an active message editor.
 export const COMPOSER_INTERACTION_CONFIG = Object.freeze({
-  editors: '#message-input,#gif-search,#emoji-search',
-  picker: '#popover-root .attachment-menu,#popover-root .emoji-picker,#popover-root .gif-picker',
-  retainFocus: '#composer button[type="submit"],#composer [data-action="attach"],#composer [data-action="gif"],#composer [data-action="emoji"],#composer [data-action="remove-attachment"],#composer [data-action="toggle-attachment-spoiler"],#composer [data-action="cancel-reply"],#popover-root .attachment-menu button,#popover-root .emoji-picker button,#popover-root .gif-picker button',
+  editors: '#message-input,#gif-search,#emoji-search,#sticker-search',
+  picker: '#popover-root .expression-picker,#popover-root .attachment-menu,#popover-root .emoji-picker,#popover-root .gif-picker',
+  retainFocus: '#composer button[type="submit"],#composer [data-action="attach"],#composer [data-action="emoji"],#composer [data-action="remove-attachment"],#composer [data-action="toggle-attachment-spoiler"],#composer [data-action="cancel-reply"],#popover-root .expression-picker button,#popover-root .attachment-menu button,#popover-root .emoji-picker button,#popover-root .gif-picker button',
 });
 
 // Picker choices stay explicit; capture is requested only by a camera action.

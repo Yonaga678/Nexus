@@ -2,6 +2,53 @@
 
 A website for communities, direct messages and WebRTC calls, with one persistent Node.js backend. This archive contains the website and its server; application trials and their build files are excluded.
 
+## Roomier expression browsing and shortcut search · 2.63.2
+
+Open **Server settings → Emoji & stickers** with Manage server permission. Upload PNG, JPG, WebP or GIF, choose a name of 2–32 ASCII letters, numbers or underscores, and choose Emoji or Sticker. A server can keep 500 active emoji (up to 8 MiB each) and 200 active stickers (up to 32 MiB each). The adjustable server constants are at the top of `server/expressions.js`.
+
+The composer smile button opens one picker with Emoji, Stickers and GIFs. Custom emoji and stickers from all servers you currently belong to work in DMs and other server conversations. Use the scrollable server icons to filter the picker; arrows, wheel navigation, touch scrolling and keyboard navigation reach additional servers. Built-in categories and Custom use a compact icon strip with arrows, wheel/touch scrolling and keyboard navigation. The current category stays named above the results. The taller picker uses available viewport height and prioritizes results when a touch keyboard reduces space. Recipients can see sent artwork without gaining access to its origin library. Emoji also work as reactions. Custom status has an independent native/custom emoji selector, including animated emoji. Selecting a sticker or GIF sends that item immediately in the active conversation/thread, preserving unfinished composer text and uploads. Emoji insert into the text as usual. The server still accepts up to four different stickers per message within its attachment and permission rules. GIPHY continues to use the configured browser-visible API key; built-in emoji are served locally. Removing an expression prevents new use while retaining its artwork in existing messages. A community ownership transfer also transfers its registered expression files.
+
+Video attachments show a preview inside chat, media galleries and forum covers. Tap or click to open the existing large viewer. Only nearby previews read metadata and a frame, with three simultaneous preview loads. Originals remain unchanged: no server FFmpeg, conversion queue or thumbnail job is added. The redesigned viewer uses a native video element with themed play, pause, seek, volume and fullscreen controls. Click/tap the video, or use Space/Enter while it is focused, to play or pause. The file-kind icon, Download and Close use matching 44-pixel boxes. Header and media edges share equal insets; long filenames shorten visually while retaining their full title. Video volume and mute follow the account through navigation, reloads, offline sync and other signed-in tabs; notification sounds remain separate. Browser codecs determine playback support. Emoji, stickers and provider GIFs stay inline; documents and audio keep their download action. The compatibility player and its vendor/source bundles are removed. See [original playback behavior](docs/VIDEO_PLAYBACK.md).
+
+Schema 20 adds a separate status emoji field after the existing expression migration. Startup performs the additive migration. This archive excludes `.env` and `data/`; keep your existing copies on the host. This update was developed and tested exclusively with disposable accounts and storage. Back up the installation and replace its release files as usual. Third-party emoji artwork is credited in `THIRD_PARTY_NOTICES.md` and the bundled license directory.
+
+## Keyboard shortcuts and navigation
+
+**Settings → Shortcuts** supports account-synced bindings for search, settings,
+messages/servers, composer focus, emoji, pins, sidebars, channel navigation and
+call controls. Select an action and press a modified chord; Backspace disables
+it, Escape cancels, and each row or the whole list can restore defaults. `Mod`
+means Control on Windows/Linux and Command on macOS. Bindings run while Nexus is
+focused, respect composition and dialogs, and do not replace browser/OS reserved
+shortcuts. Plain typing keys are not intercepted. Existing shortcut hints follow
+custom assignments. Search this section by action name or assigned keys; the filter survives binding edits and preference refreshes. Clear it with its button or Escape. Recording help is expandable. Settings search also finds the section.
+
+Selecting a channel, including a `#channel` mention, expands its collapsed
+category and scrolls the channel into its own sidebar. Presence updates do not
+continually move that scroll position.
+
+## Startup resource controls · 2.60.1
+
+Run `start.bat` on Windows or `bash start.sh` on Linux/macOS. Both launchers use an automatic V8 old-space ceiling of up to 3072 MiB. Automatic sizing uses 60% of detected host memory, including a process memory constraint when Node reports one. It rounds down in 64 MiB steps and uses a minimum of 128 MiB. A detected 1 GiB memory budget produces a 576 MiB old-space ceiling.
+
+Set optional overrides in your existing `.env` file.
+
+```dotenv
+NEXUS_HEAP_MB=3072
+UV_THREADPOOL_SIZE=8
+NEXUS_CPU_PRIORITY=above-normal
+```
+
+`NEXUS_HEAP_MB=auto` restores automatic sizing. Explicit values range from 128 to 32768 MiB. Node uses memory as needed, and buffers, native allocations, SQLite and the young generation contribute to the total process memory. The console shows the selected old-space ceiling and actual V8 heap limit.
+
+Omit `UV_THREADPOOL_SIZE` for 4 to 8 asynchronous workers based on the CPUs reported by Node. An explicit value can range from 1 to 32. The pool serves work such as filesystem operations and asynchronous password hashing. Choose `normal`, `above-normal`, or `below-normal` for `NEXUS_CPU_PRIORITY`. Priority affects scheduling when processes compete for CPU time. If the operating system declines a priority change, Nexus reports it and continues with the existing priority. Both launchers apply the resource settings to a single server process.
+
+## Dark and Light appearance · 2.60.0
+
+Open **Settings → Appearance** and choose **Dark mode** or **Light mode**. Dark is the default. Both modes use the original coral accent and work with the Nexus and Orbit layouts. The mode follows your account, including offline edits when the connection returns. Existing palette selections use Dark until you choose Light.
+
+Conversation and collection headers keep their controls beside the title as the available panel width changes. Long names and topics shorten on screen. Open the channel title to read its full topic. Narrow DM headers keep additional actions in the conversation menu.
+
 ## Production performance and security · 2.59.0
 
 Message history and member hydration now use indexed, batched reads. Password hashing is stronger and bounded, uploads reserve capacity before buffering, disk space is checked before accepting bytes, proxy trust is restricted to configured peers, and live reactions respect blocks in both directions. New hashes are versioned; existing passwords upgrade after a successful sign-in. Run `npm run preflight` before public deployment. See [the audit, measurements and deployment checklist](docs/PRODUCTION_AUDIT.md).
@@ -48,7 +95,7 @@ Apply the full archive, preserve `.env`, `data/` and external data paths, restar
 
 Account, server and channel settings, Server rules and Before you join use wider, taller sidebar layouts when space permits. Phones and short windows retain contained drawers and scrolling. Appearance now offers **Original, Ocean, Violet, Forest and Graphite**, with Original first, and only **Nexus** and **Orbit**. Removed theme/color choices map to supported choices without clearing other preferences.
 
-Uploads stay exactly as sent. The server stores original files on disk and only metadata/access records in SQLite. There is no FFmpeg dependency, conversion worker, historical scan, derivative generation or viewer readiness polling. Native browser decoding handles playback; an unsupported original has an explanation and an original-download action where permitted. Disk space, upload/download bandwidth and ordinary metadata writes still apply. See [original media behavior](docs/VIDEO_PLAYBACK.md).
+Uploads stay exactly as sent. The server stores original files on disk and only metadata/access records in SQLite. There is no FFmpeg dependency, conversion worker, historical scan, derivative generation or viewer readiness polling. Native browser decoding handles playback, with an original-download action where permitted when a codec is unavailable. Disk space, upload/download bandwidth and ordinary metadata writes still apply. See [original media behavior](docs/VIDEO_PLAYBACK.md).
 
 Apply the complete archive, preserve `.env`, `data/` and any external data paths, restart Nexus and reload clients. Schema 18, dependency pins, supported Node versions, production sounds and all original community setup assets are retained. Legacy conversion rows/caches are left untouched and inactive. See [validation](docs/VALIDATION.md).
 

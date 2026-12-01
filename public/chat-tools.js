@@ -26,7 +26,7 @@ export function groupMessage(previous, current) {
 }
 const delay = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 export async function uploadFile(file, { request, config, purpose = 'attachment', serverId, onProgress = () => {}, wait = delay, signal }) {
-  const max = purpose === 'profile' ? config.maxProfileBytes : ['server','channel','role'].includes(purpose) ? config.maxServerImageBytes : config.maxUploadBytes;
+  const max = purpose === 'expression' ? config.expressionLimits?.stickerBytes || 8*1024**2 : purpose === 'profile' ? config.maxProfileBytes : ['server','channel','role'].includes(purpose) ? config.maxServerImageBytes : config.maxUploadBytes;
   if (file.size > max) throw new Error(t('Files can be up to 5 GB each.'));
   const pause=async milliseconds=>{if(!signal)return wait(milliseconds);if(signal.aborted)throw new DOMException(t('Upload cancelled.'),'AbortError');return new Promise((resolve,reject)=>{const abort=()=>reject(new DOMException(t('Upload cancelled.'),'AbortError'));signal.addEventListener('abort',abort,{once:true});wait(milliseconds).then(()=>{signal.removeEventListener('abort',abort);resolve();},error=>{signal.removeEventListener('abort',abort);reject(error);});});};
   const query = new URLSearchParams({ purpose, ...(serverId ? { serverId } : {}) });

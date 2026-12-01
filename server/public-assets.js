@@ -8,14 +8,14 @@ const { VERSION } = require('./release');
 const { socialPreview, PREVIEW } = require('./social-preview');
 
 // Keep each page's stylesheet and complete module graph on the same client build.
-const ASSET_SETTINGS = Object.freeze({ prefix: '/client', worker: 'service-worker.js', hashLength: 20, maxAgeSeconds: 31536000, compressMinBytes: 1024, compressionMinSaving: 32, brotliQuality: 4, gzipLevel: 6 });
+const ASSET_SETTINGS = Object.freeze({ prefix: '/client', worker: 'service-worker.js', hashLength: 20, maxAgeSeconds: 31536000, retiredDirectories:Object.freeze(['compatibility-player']), compressMinBytes: 1024, compressionMinSaving: 32, brotliQuality: 4, gzipLevel: 6 });
 const MIME_TYPES = Object.freeze({ '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' });
 
 function installPublicAssets(app, directory, { version = VERSION, publicOrigin = '' } = {}) {
   const assets = new Map();
   function collect(folder, relative = '') {
     for (const entry of fs.readdirSync(folder, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-      if (entry.name.startsWith('.')) continue;
+      if (entry.name.startsWith('.') || !relative && ASSET_SETTINGS.retiredDirectories.includes(entry.name)) continue;
       const name = relative + entry.name, filename = path.join(folder, entry.name);
       if (name === ASSET_SETTINGS.worker) continue;
       if (entry.isDirectory()) collect(filename, name + '/');

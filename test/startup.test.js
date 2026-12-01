@@ -79,3 +79,25 @@ test('JSON tolerance does not bypass mixed executable source checks', t => {
   const fixture = releaseFixture(t); fs.writeFileSync(path.join(fixture.root, 'public/app.js'), 'old UI');
   assert.throws(() => verifyRelease(fixture.root), /mixed-version files: public\/app\.js/);
 });
+
+test('automatic launcher resources leave host memory headroom and bound the worker pool', () => {
+  const { launchResources } = require('../scripts/runtime-options');
+  const smallHost = launchResources({}, { memoryMiB: 1024, parallelism: 1 });
+  assert.equal(smallHost.heapMiB, 576);
+  assert.equal(smallHost.workers, 4);
+  assert.equal(smallHost.priority, 'normal');
+  const desktop = launchResources({}, { memoryMiB: 16384, parallelism: 16 });
+  assert.equal(desktop.heapMiB, 3072);
+  assert.equal(desktop.workers, 8);
+});
+
+test('launcher resource settings accept exact overrides and reject malformed values', () => {
+  const { launchResources } = require('../scripts/runtime-options');
+  const host = { memoryMiB: 8192, parallelism: 4 };
+  assert.deepEqual(launchResources({ NEXUS_HEAP_MB: '768', UV_THREADPOOL_SIZE: '6', NEXUS_CPU_PRIORITY: 'below-normal' }, host),
+    { heapMiB: 768, workers: 6, priority: 'below-normal' });
+  assert.throws(() => launchResources({ NEXUS_HEAP_MB: '3 GB' }, host), /NEXUS_HEAP_MB/);
+  assert.throws(() => launchResources({ NEXUS_HEAP_MB: '0' }, host), /NEXUS_HEAP_MB/);
+  assert.throws(() => launchResources({ UV_THREADPOOL_SIZE: '33' }, host), /UV_THREADPOOL_SIZE/);
+  assert.throws(() => launchResources({ NEXUS_CPU_PRIORITY: 'realtime' }, host), /NEXUS_CPU_PRIORITY/);
+});

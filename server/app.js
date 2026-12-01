@@ -17,6 +17,8 @@ const { installReactions } = require('./reactions');
 const { VERSION } = require('./release');
 const { COOKIE_NAME, hashPassword, checkPassword, normalizeLoginUsername, validPasswordHash, needsPasswordUpgrade, dummyPasswordHash, findSession, createSession } = require('./auth');
 const { installUploads } = require('./uploads');
+const { installExpressions, EXPRESSION_LIMITS } = require('./expressions');
+const { STATUS_USER_SELECT, publicStatusEmoji }=require('./status-emoji');
 const { originalPlaybackStatus } = require('./video-playback');
 const { installLifecycle } = require('./lifecycle');
 const { createMailer } = require('./mailer');
@@ -37,7 +39,6 @@ const { createRequestSecurity, SOURCE_ERROR_CODE, SOURCE_ERROR_MESSAGE } = requi
 
 // Product-wide validation. Runtime limits and hosting settings are in config.js.
 const STATUSES = new Set(['online', 'idle', 'dnd', 'invisible']);
-const REACTIONS = new Set(['❤️', '🔥', '🙌', '👀', '😂', '✨', '👍', '🚀']);
 const PUBLIC_USER_FIELDS = ['id', 'username', 'displayName', 'avatar', 'banner', 'bio', 'pronouns', 'customStatus', 'accent', 'status', 'createdAt', 'avatarCrop', 'bannerCrop'];
 const SERVER_PERMISSIONS = PERMISSION_KEYS;
 const PROFILE_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
@@ -90,6 +91,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
   const cleanup = setInterval(() => {
     const cutoff = Date.now() - 60000;
     messagePolicy.prune();
+    expressions.prune();
     for (const [key, item] of recentMessages) if (item.at < cutoff) recentMessages.delete(key);
     for (const [key, bucket] of buckets) if (bucket.since < cutoff) buckets.delete(key);
     db.prepare('DELETE FROM sessions WHERE expiresAt < ?').run(Date.now());
@@ -167,10 +169,11 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     if (!req.userId) throw new HttpError(401, 'Sign in to continue.');
     next();
   };
-  const hot = { user: db.prepare('SELECT * FROM users WHERE id=?'), member: db.prepare('SELECT * FROM members WHERE serverId=? AND userId=?'), defaults: db.prepare('SELECT defaultPermissions FROM servers WHERE id=?'), roles: db.prepare('SELECT r.* FROM server_roles r JOIN member_roles m ON m.roleId=r.id WHERE m.serverId=? AND m.userId=?') };
+  const hot = { user: db.prepare(STATUS_USER_SELECT+' WHERE u.id=?'), member: db.prepare('SELECT * FROM members WHERE serverId=? AND userId=?'), defaults: db.prepare('SELECT defaultPermissions FROM servers WHERE id=?'), roles: db.prepare('SELECT r.* FROM server_roles r JOIN member_roles m ON m.roleId=r.id WHERE m.serverId=? AND m.userId=?') };
   function publicUser(row, suppliedBadges) {
     if (!row) return null;
     const user = Object.fromEntries(PUBLIC_USER_FIELDS.map(key => [key, row[key]]));
+    Object.assign(user,publicStatusEmoji(row));
     user.avatarCrop = readCrop(row.avatarCrop); user.bannerCrop = readCrop(row.bannerCrop);
     user.badges = Array.isArray(suppliedBadges) ? suppliedBadges : badges.forUser(row.id, creatorId);
     const activity = [...(activeUsers.get(row.id) || [])].map(socketId=>activities.get(socketId)).filter(Boolean);
@@ -180,7 +183,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
   }
   const getUser = userId => publicUser(hot.user.get(userId));
   function publicUsers(userIds) {
-    const ids=[...userIds],earned=badges.forUsers(ids,creatorId),rows=db.prepare('SELECT * FROM users WHERE id IN (SELECT value FROM json_each(?))').all(JSON.stringify(ids)),byId=new Map(rows.map(row=>[row.id,publicUser(row,earned.get(row.id))]));
+    const ids=[...userIds],earned=badges.forUsers(ids,creatorId),rows=db.prepare(STATUS_USER_SELECT+' WHERE u.id IN (SELECT value FROM json_each(?))').all(JSON.stringify(ids)),byId=new Map(rows.map(row=>[row.id,publicUser(row,earned.get(row.id))]));
     return ids.map(userId=>byId.get(userId)||null);
   }
   function expireUserSessions(userId) {
@@ -299,6 +302,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
   function hydratedMessages(messages, viewerId) {
     if (!messages.length) return [];
     const ids=JSON.stringify(messages.map(message=>message.id)),blocked=new Set(viewerId?social.ids(viewerId):[]),paired=viewerId?social.pairIds(viewerId):new Set();
+    const expressionMedia=expressions.forMessages(messages.map(message=>message.id),viewerId);
     const reactions=new Map(),counts=new Map(),references=[...new Set(messages.flatMap(message=>[message.replyTo,message.acceptedReplyId]).filter(Boolean))];
     for(const reaction of db.prepare('SELECT messageId,emoji,userId FROM reactions WHERE messageId IN (SELECT value FROM json_each(?)) ORDER BY messageId,userId,emoji').all(ids)) {
       if(paired.has(reaction.userId))continue;
@@ -308,7 +312,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     const countSQL='SELECT threadId,count(*) AS n FROM messages WHERE threadId IN (SELECT value FROM json_each(?))'+(viewerId?' AND authorId NOT IN (SELECT targetId FROM blocks WHERE ownerId=?)':'')+' GROUP BY threadId';
     for(const row of db.prepare(countSQL).all(...(viewerId?[ids,viewerId]:[ids])))counts.set(row.threadId,row.n);
     const authors=new Map(references.length?db.prepare('SELECT id,authorId FROM messages WHERE id IN (SELECT value FROM json_each(?))').all(JSON.stringify(references)).map(row=>[row.id,row.authorId]):[]);
-    return messages.map(message=>({...message,acceptedReplyId:blocked.has(authors.get(message.acceptedReplyId))?null:message.acceptedReplyId,replyTo:blocked.has(authors.get(message.replyTo))?null:message.replyTo,replyCount:counts.get(message.id)||0,attachments:JSON.parse(message.attachments),reactions:reactions.get(message.id)||[],mentions:JSON.parse(message.mentions||'[]').filter(userId=>!blocked.has(userId)),pinned:Boolean(message.pinned)}));
+    return messages.map(message=>({...message,expressions:expressionMedia.get(message.id)||[],acceptedReplyId:blocked.has(authors.get(message.acceptedReplyId))?null:message.acceptedReplyId,replyTo:blocked.has(authors.get(message.replyTo))?null:message.replyTo,replyCount:counts.get(message.id)||0,attachments:JSON.parse(message.attachments).map(file=>file.expressionId?{...file,url:expressionMedia.get(message.id)?.find(item=>item.id===file.expressionId)?.url||file.url}:file),reactions:reactions.get(message.id)||[],mentions:JSON.parse(message.mentions||'[]').filter(userId=>!blocked.has(userId)),pinned:Boolean(message.pinned)}));
   }
   function hydratedMessage(message, viewerId) { return message ? hydratedMessages([message],viewerId)[0] : null; }
   function messageFor(messageId, userId) {
@@ -376,7 +380,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     webPush: req.userId ? push.status() : { configured: false },
     registrationOpen: config.registrationOpen, minPasswordLength: config.minPasswordLength, maxMessageLength: config.maxMessageLength,
     maxCustomStatusLength: config.maxCustomStatusLength,maxChannelTopicLength:config.maxChannelTopicLength,maxJoinMessageLength:config.maxJoinMessageLength,
-    maxUploadBytes: config.maxUploadBytes, maxProfileBytes: config.maxProfileBytes, maxServerImageBytes: config.maxServerImageBytes,
+    expressionLimits:EXPRESSION_LIMITS, maxUploadBytes: config.maxUploadBytes, maxProfileBytes: config.maxProfileBytes, maxServerImageBytes: config.maxServerImageBytes,
     uploadChunkBytes: config.uploadChunkBytes, idleAfterMs: config.idleAfterMs, creatorUsername: config.creatorUsername, creatorClaimAvailable: !creatorId && Boolean(config.creatorClaimToken),
     permissionDefinitions: PERMISSION_DEFINITIONS,
     giphyApiKey: req.userId ? config.giphyApiKey : '',
@@ -440,6 +444,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     revokeSessions(userId) { for (const socket of io?.sockets.sockets.values() || []) if (socket.userId===userId) { socket.emit('session:expired');socket.disconnect(true); } },
   });
   installLifecycle(app, { db, config, auth, HttpError, checkPassword, COOKIE_NAME, limit, owner, serverUsers, relatedUsers, updateWorkspace, refreshUserBadges, getIO: () => io, voice, leaveVoice, onCreatorDeleted: () => { creatorId = ''; }, onAccountDeleted: userId => { social.clearCache();messagePolicy.forget(userId);for(const key of recentMessages.keys())if(key.startsWith(`${userId}:`))recentMessages.delete(key); } });
+  const expressions=installExpressions(app,{db,config,auth,member,permission,HttpError,id,now,limit,serverUsers,updateWorkspace,audit:community.audit});
   app.get('/api/bootstrap', auth, (req, res) => {
     const servers = db.prepare(`SELECT s.*, m.role FROM servers s JOIN members m ON m.serverId = s.id
       WHERE m.userId = ? ORDER BY s.createdAt, s.id`).all(req.userId).map(server => {
@@ -447,7 +452,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
       return ({
         ...server, iconCrop:readCrop(server.iconCrop),bannerCrop:readCrop(server.bannerCrop),joinMessageIconCrop:readCrop(server.joinMessageIconCrop),ownerRoleDisplay:Boolean(server.ownerRoleDisplay),ownerRoleIconCrop:readCrop(server.ownerRoleIconCrop),defaultPermissions: JSON.parse(server.defaultPermissions || '{}'), official: isOfficial(server), publicListing: Boolean(server.publicListing), invite: hasPermission(server.id, req.userId, 'inviteMembers') ? server.invite : undefined,
         moderation: community.activeModeration(server.id,req.userId,'mute') || null,
-        permissions: permissionsFor(server.id,req.userId),
+        permissions: permissionsFor(server.id,req.userId), expressions:expressions.forServer(server.id),
         roles: db.prepare('SELECT * FROM server_roles WHERE serverId = ? ORDER BY position,name,id').all(server.id).map(role => ({ ...role, iconCrop:readCrop(role.iconCrop),displayMembers:Boolean(role.displayMembers),permissions: JSON.parse(role.permissions), deniedPermissions: JSON.parse(role.deniedPermissions || '[]') })),
         categories: db.prepare('SELECT * FROM categories WHERE serverId=? ORDER BY position,id').all(server.id),
         channels: db.prepare('SELECT * FROM channels WHERE serverId = ? ORDER BY position, id').all(server.id)
@@ -483,7 +488,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
       status: req.body.status ?? current.status,
       avatar: req.body.avatar ?? current.avatar, banner: req.body.banner ?? current.banner,
       avatarCrop: cropValue(req.body.avatarCrop, current.avatarCrop), bannerCrop: cropValue(req.body.bannerCrop, current.bannerCrop),
-      customStatus,
+      customStatus,customStatusEmoji:'customStatusEmoji' in req.body?expressions.statusEmoji(req.body.customStatusEmoji,req.userId):current.customStatusEmoji,
     };
     if (!/^#[0-9a-f]{6}$/i.test(values.accent) || !STATUSES.has(values.status)) throw new HttpError(400, 'Choose a valid accent color and status.');
     for (const key of ['avatar', 'banner']) {
@@ -494,8 +499,8 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
         if (!file) throw new HttpError(400, 'Upload your profile image again.');
       } else if (value && value !== current[key]) throw new HttpError(400, 'Upload an image from your device.');
     }
-    if (customStatus !== current.customStatus) limit(`custom-status:${req.userId}`, config.customStatusUpdatesPerMinute);
-    db.prepare(`UPDATE users SET displayName=?, bio=?, pronouns=?, accent=?, status=?, avatar=?, banner=?, avatarCrop=?, bannerCrop=?, customStatus=? WHERE id=?`)
+    if (customStatus !== current.customStatus || values.customStatusEmoji!==current.customStatusEmoji) limit(`custom-status:${req.userId}`, config.customStatusUpdatesPerMinute);
+    db.prepare(`UPDATE users SET displayName=?, bio=?, pronouns=?, accent=?, status=?, avatar=?, banner=?, avatarCrop=?, bannerCrop=?, customStatus=?, customStatusEmoji=? WHERE id=?`)
       .run(...Object.values(values), req.userId);
     const user = getUser(req.userId);
     emitUsers(relatedUsers(req.userId), 'user:updated', user);
@@ -872,6 +877,8 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     if(isForum(conversation))permission(conversation.serverId,req.userId,req.body.threadId?'replyToTopics':'createTopics');
     if (isVoice(conversation)) throw new HttpError(400, 'Choose a text channel to send a message.');
     const body = text(req.body.text || '', config.maxMessageLength, 'Message');
+    const emojiIds=expressions.validateText(body,req.userId);
+    const stickers=expressions.stickers(req.body.stickers??[],req.userId);
     const fingerprint = messagePolicy.check(conversation, req.userId, body);
     const recentKey=`${req.userId}:${conversation.id}`,recent=recentMessages.get(recentKey);
     if(body && recent?.text===body && Date.now()-recent.at<8000)messagePolicy.reject(conversation,req.userId,recent.at+8000,'MESSAGE_RATE_LIMIT','Wait before sending the same message again.');
@@ -886,15 +893,15 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     const providerGifs = externalGifs.map(providerGif);
     if (providerGifs.some(gif=>!gif)) throw new HttpError(400, 'Choose a valid GIF from the picker.');
     if (!Array.isArray(gifIds) || gifIds.length > config.maxAttachments || gifIds.some(gifId => !GIFS.some(gif => gif.id === gifId))) throw new HttpError(400, 'Choose a GIF from the picker.');
-    if (conversation.serverId && !conversation.allowAttachments && (attachmentIds.length || gifIds.length || providerGifs.length) && !hasPermission(conversation.serverId, req.userId, 'bypassAttachmentRestrictions')) throw new HttpError(403, 'Attachments are disabled in this channel.');
-    if (!Array.isArray(attachmentIds) || attachmentIds.length + gifIds.length + providerGifs.length > config.maxAttachments || new Set(attachmentIds).size !== attachmentIds.length) throw new HttpError(400, 'Too many attachments.');
+    if (conversation.serverId && !conversation.allowAttachments && (attachmentIds.length || gifIds.length || providerGifs.length || stickers.length) && !hasPermission(conversation.serverId, req.userId, 'bypassAttachmentRestrictions')) throw new HttpError(403, 'Attachments are disabled in this channel.');
+    if (!Array.isArray(attachmentIds) || attachmentIds.length + gifIds.length + providerGifs.length + stickers.length > config.maxAttachments || new Set(attachmentIds).size !== attachmentIds.length) throw new HttpError(400, 'Too many attachments.');
     const attachments = attachmentIds.map(fileId => {
       const file = db.prepare('SELECT * FROM files WHERE id = ? AND ownerId = ? AND purpose = ? AND conversationId IS NULL').get(String(fileId), req.userId, 'attachment');
       if (!file) throw new HttpError(400, 'This attachment is not available.');
       return { id: file.id, name: file.name, type: file.mime, size: file.size, url: `/files/${file.id}` };
     });
     attachments.push(...gifIds.map(gifId => { const gif = GIFS.find(item => item.id === gifId); return { ...gif, type: 'image/gif', name: gif.title, size: 0 }; }));
-    attachments.push(...providerGifs);
+    attachments.push(...providerGifs,...stickers);
     if(conversation.serverId && attachments.length)permission(conversation.serverId,req.userId,'attachFiles');
     if (!body && !attachments.length) throw new HttpError(400, 'Write a message or attach a file.');
     const threadId = req.body.threadId || null;
@@ -912,7 +919,8 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
       db.prepare('INSERT INTO messages (id, conversationId, authorId, text, attachments, replyTo, createdAt,mentions,threadId) VALUES (?, ?, ?, ?, ?, ?, ?,?,?)')
         .run(messageId, req.params.id, req.userId, body, JSON.stringify(storedAttachments), replyTo, createdAt, JSON.stringify(mentions), threadId);
       if (conversation.type === 'dm') dmContacts.record(conversation.id, createdAt);
-      for (const attachment of attachments) db.prepare('UPDATE files SET conversationId = ? WHERE id = ?').run(req.params.id, attachment.id);
+      for (const attachment of attachments) if(!attachment.expressionId)db.prepare('UPDATE files SET conversationId = ? WHERE id = ?').run(req.params.id, attachment.id);
+      expressions.record(messageId,emojiIds,storedAttachments);
       push.enqueue(db.prepare('SELECT * FROM messages WHERE id=?').get(messageId));
     });
     const row = db.prepare('SELECT * FROM messages WHERE id = ?').get(messageId);
@@ -932,7 +940,8 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     if(channel.serverId)permission(channel.serverId,req.userId,'editOwnMessages');
     const body = text(req.body.text, config.maxMessageLength, 'Message', JSON.parse(message.attachments).length ? 0 : 1);
     const mentions=messageMentions(body,access(message.conversationId,req.userId),req.userId),editedAt=now();
-    db.prepare('UPDATE messages SET text = ?, editedAt = ?, mentions = ? WHERE id = ?').run(body,editedAt,JSON.stringify(mentions),message.id);
+    const emojiIds=expressions.validateText(body,req.userId,message.id);
+    transaction(db,()=>{db.prepare('UPDATE messages SET text = ?, editedAt = ?, mentions = ? WHERE id = ?').run(body,editedAt,JSON.stringify(mentions),message.id);expressions.record(message.id,emojiIds,JSON.parse(message.attachments));});
     broadcastMessage(message.id); res.json({ message: hydratedMessage({ ...message,text:body,editedAt,mentions:JSON.stringify(mentions) },req.userId) });
   });
   app.delete('/api/messages/:id', auth, (req, res) => {
@@ -949,6 +958,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     transaction(db, () => {
       db.prepare('DELETE FROM messages WHERE id = ?').run(message.id);
       for (const attachment of deletedAttachments) {
+        if(attachment.expressionId)continue;
         db.prepare('DELETE FROM files WHERE id = ?').run(attachment.id);
         fs.rmSync(path.join(config.uploadPath,attachment.id),{force:true});
       }
@@ -957,7 +967,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     pins.notify(message.conversationId);
     res.json({ ok: true });
   });
-  installReactions(app,{auth,HttpError,db,limit,messageFor,access,permission,getUser,broadcastMessage,hydratedMessage});
+  installReactions(app,{auth,HttpError,db,limit,messageFor,access,permission,getUser,broadcastMessage,hydratedMessage,expressions});
   app.post('/api/messages/:id/pin', auth, (req, res) => {
     const message = messageFor(req.params.id, req.userId);
     const conversation = access(message.conversationId, req.userId);
@@ -988,10 +998,23 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     if (!file) throw new HttpError(404, 'File not found.');
     const directoryRead = req.query.directory ? directoryAvatarAccess(req, file, session.userId) : false;
     if (req.query.directory && (!directoryRead || req.query.info || req.query.variant || req.query.download)) throw new HttpError(404, 'File not found.');
-    if (!directoryRead && !['server','channel','role'].includes(file.purpose) && social.isBlocked(session.userId,file.ownerId)) throw new HttpError(404, 'File not found.');
+    if (!directoryRead && !['server','channel','role','expression'].includes(file.purpose) && social.isBlocked(session.userId,file.ownerId)) throw new HttpError(404, 'File not found.');
     const download=req.query.download==='1';
     if(download && file.purpose!=='attachment')throw new HttpError(403,'Profile and community images have no download action.');
-    if(file.purpose==='role'){if(db.prepare('SELECT 1 FROM server_roles WHERE icon=? AND serverId=?').get(`/files/${file.id}`,file.serverId))member(file.serverId,session.userId);else if(file.ownerId!==session.userId)throw new HttpError(404,'File not found.');}
+    if(file.purpose==='expression'){
+      const expression=db.prepare('SELECT * FROM server_expressions WHERE fileId=?').get(file.id);
+      let allowed=Boolean(hot.member.get(file.serverId,session.userId)&&(expression||file.ownerId===session.userId));
+      if(!allowed&&expression&&typeof req.query.message==='string'&&req.query.message.length<=100){
+        const shared=db.prepare("SELECT 1 FROM message_expressions WHERE messageId=? AND expressionId=? UNION ALL SELECT 1 FROM reactions WHERE messageId=? AND emoji=? LIMIT 1").get(req.query.message,expression.id,req.query.message,'custom:'+expression.id);
+        if(shared){messageFor(req.query.message,session.userId);allowed=true;}
+      }
+      if(!allowed&&expression&&!expression.deletedAt&&expression.kind==='emoji'&&typeof req.query.status==='string'){
+        const subject=db.prepare("SELECT 1 FROM users u JOIN members m ON m.userId=u.id AND m.serverId=? WHERE u.id=? AND u.customStatusEmoji=?").get(expression.serverId,req.query.status,'custom:'+expression.id);
+        allowed=Boolean(subject&&!social.pairBlocked(session.userId,req.query.status));
+      }
+      if(!allowed)throw new HttpError(404,'File not found.');
+    }
+    else if(file.purpose==='role'){if(db.prepare('SELECT 1 FROM server_roles WHERE icon=? AND serverId=?').get(`/files/${file.id}`,file.serverId))member(file.serverId,session.userId);else if(file.ownerId!==session.userId)throw new HttpError(404,'File not found.');}
     else if(file.purpose==='channel'){const channel=db.prepare('SELECT * FROM channels WHERE cover=?').get(`/files/${file.id}`);if(channel){access(channel.id,session.userId);}else if(file.ownerId!==session.userId)throw new HttpError(404,'File not found.');}
     else if (file.purpose === 'server') {
       const server = db.prepare('SELECT * FROM servers WHERE id = ?').get(file.serverId);
@@ -1023,7 +1046,9 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
   });
   app.use('/api', (req, res) => res.status(404).json({ error: 'Endpoint not found.' }));
   const publicDirectory = path.join(__dirname, '../public');
+  app.use('/compatibility-player',(req,res)=>res.status(404).set('Cache-Control','no-store').type('text/plain').send('This player has been removed.'));
   const publicAssets = installPublicAssets(app, publicDirectory, { publicOrigin: config.publicOrigin });
+  app.use('/assets/emoji/twemoji-17.0.3',express.static(path.join(publicDirectory,'assets/emoji/twemoji-17.0.3'),{maxAge:'1y',immutable:true,index:false,dotfiles:'deny'}));
   app.use(express.static(publicDirectory, { index: false, maxAge: 0, dotfiles: 'deny' }));
   app.get('/{*path}', publicAssets.sendIndex);
   app.use((error, req, res, next) => {

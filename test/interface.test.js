@@ -7,13 +7,11 @@ const {normalizeCrop}=require('../server/artwork');
 
 // Import the actual browser helpers without bundling or a second implementation.
 const MODULE_ROOT=path.join(__dirname,'../public');
-const sourceUrls=new Map();
-function sourceUrl(name){
- if(sourceUrls.has(name))return sourceUrls.get(name);
- let source=readFileSync(path.join(MODULE_ROOT,name),'utf8');
- const imports=[...new Set([...source.matchAll(/['"](.\/[^'"\n]+\.js)['"]/g)].map(match=>match[1]))];
- for(const relative of imports){const target=path.posix.normalize(path.posix.join(path.posix.dirname(name),relative));source=source.split(`'${relative}'`).join(JSON.stringify(sourceUrl(target))).split(`"${relative}"`).join(JSON.stringify(sourceUrl(target)));}
- const url='data:text/javascript;base64,'+Buffer.from(source+'\n//# sourceURL=nexus-public/'+name).toString('base64');sourceUrls.set(name,url);return url;
+function sourceUrl(name) {
+ // The shared browser-test hook copies modules once and preserves real ESM identity.
+ const directory=process.env.NEXUS_TEST_BROWSER_MODULES;
+ if(!directory)throw new Error('Run browser module tests with npm test.');
+ return require('node:url').pathToFileURL(path.join(directory,name)).href;
 }
 const browserModule=name=>import(sourceUrl(name));
 function globalValue(t,key,value){const descriptor=Object.getOwnPropertyDescriptor(globalThis,key);Object.defineProperty(globalThis,key,{value,writable:true,configurable:true});t.after(()=>descriptor?Object.defineProperty(globalThis,key,descriptor):delete globalThis[key]);}
@@ -278,10 +276,16 @@ test('a tall notice stack does not overlap dialog actions through an insufficien
  globalValue(t,'window',{innerWidth:320,innerHeight:480});globalValue(t,'document',{querySelector:selector=>selector==='#modal-root .modal'?modal:null});
  const root={children:[{}],style:{},getBoundingClientRect:()=>({height:140})},notices=Object.create(Notices.prototype);notices.root=root;notices.resize();assert.ok(parseFloat(root.style.top)+140<320);
 });
-test('all interface palettes are accepted by account sync and retain readable dark surfaces',async()=>{
- const {PALETTES,paletteTokens}=await browserModule('appearance.js'),ui=await browserModule('ui.js'),{normalizePreferences}=require('../server/preferences');assert.equal(Object.keys(PALETTES).length,5);
- const luminance=hex=>{const rgb=hex.match(/[\da-f]{2}/gi).map(part=>parseInt(part,16)/255).map(value=>value<=.04045?value/12.92:((value+.055)/1.055)**2.4);return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722;};
- for(const [key,palette] of Object.entries(PALETTES)){assert.equal(normalizePreferences({palette:key}).palette,key);const tokens=paletteTokens(key);assert.match(tokens['--bg'],/13% 7%/);assert.ok((luminance(palette.accent)+.05)/(luminance(tokens['--accent-ink'])+.05)>7);assert.ok(ui.appearanceMarkup({palette:key}).includes(`data-palette="${key}" aria-pressed="true"`));}
+test('Appearance renders two labeled modes and selects Dark for a legacy preference',async()=>{
+ const ui=await browserModule('ui.js');
+ const legacy=ui.appearanceMarkup({palette:'slate',theme:'orbit'});
+ assert.equal((legacy.match(/data-action="set-color-mode"/g)||[]).length,2);
+ assert.match(legacy,/data-color-mode="dark" aria-pressed="true"/);
+ assert.match(legacy,/data-theme="orbit" aria-pressed="true"/);
+ assert.doesNotMatch(legacy,/set-palette|Graphite|Ocean/);
+ const light=ui.appearanceMarkup({colorMode:'light',theme:'nexus'});
+ assert.match(light,/data-color-mode="light" aria-pressed="true"/);
+ assert.match(light,/data-theme="nexus" aria-pressed="true"/);
 });
 test('status avatars use shared descriptions and standalone profiles support keyboard focus',async()=>{
  const ui=await browserModule('ui.js'),state=fixture();state.user.displayName='A < B';state.user.status='dnd';
@@ -329,11 +333,11 @@ test('video retains automatic containment through metadata and resizing, and clo
 });
 
 test('switching media pauses playback and keeps one close action with no empty footer',async t=>{
- const f=viewerFixture(t,{type:'audio/wav'}),{ImageViewer}=await browserModule('image-viewer.js'),viewer=new ImageViewer(f.options);
- f.state.messages[0].text='';f.state.messages[0].attachments.push({url:'/files/second',name:'Second',type:'audio/wav'});
+ const f=viewerFixture(t,{type:'video/mp4'}),{ImageViewer}=await browserModule('image-viewer.js'),viewer=new ImageViewer(f.options);
+ f.state.messages[0].text='';f.state.messages[0].attachments.push({url:'/files/second',name:'Second',type:'video/mp4'});
  viewer.open('m_viewer');assert.equal((f.markup.match(/data-action="close-modal"/g)||[]).length,1);assert.ok(f.markup.includes('aria-label="Media navigation"'));
  viewer.navigate(1);assert.equal(viewer.index,1);assert.equal(f.paused,1);assert.equal(f.renders,2);
- f.state.messages[0].attachments.pop();viewer.open('m_viewer');assert.ok(!f.markup.includes('viewer-footer'));assert.ok(!f.markup.includes('viewer-download'));
+ f.state.messages[0].attachments.pop();viewer.open('m_viewer');assert.ok(!f.markup.includes('viewer-navigation'));assert.ok(f.markup.includes('viewer-playback'));assert.ok(!f.markup.includes('viewer-download'));
 });
 
 test('each server restores its last channel across every supported channel type',async()=>{

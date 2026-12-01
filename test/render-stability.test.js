@@ -53,11 +53,11 @@ test('parent reconciliation cannot leave an old message/typing cache that skips 
 test('retired compact settings are ignored without losing existing account preferences',()=>{
  const {normalizePreferences,installPreferences,PREFERENCE_DEFAULTS}=require('../server/preferences');
  assert.equal(Object.hasOwn(PREFERENCE_DEFAULTS,'compact'),false);
- assert.deepEqual(normalizePreferences({compact:true,palette:'gold',motion:false}),{palette:'coral',motion:false});
+ assert.deepEqual(normalizePreferences({compact:true,palette:'gold',motion:false}),{motion:false});
  assert.throws(()=>normalizePreferences({compact:'yes'}),/valid account/);
  const row={preferences:JSON.stringify({compact:true,palette:'mint',soundVolume:31,motion:false}),revision:8,updatedAt:'2026-10-29'};
  const {snapshot}=installPreferences({get(){},patch(){}},{db:{prepare:()=>({get:()=>row})},auth(){},HttpError:Error,emitUsers(){}});
- const result=snapshot('u_qa');assert.equal(result.preferences.palette,'green');assert.equal(result.preferences.soundVolume,100);assert.equal(result.preferences.motion,false);assert.equal(result.revision,8);assert.equal(Object.hasOwn(result.preferences,'compact'),false);
+ const result=snapshot('u_qa');assert.equal(result.preferences.colorMode,'dark');assert.equal(result.preferences.soundVolume,100);assert.equal(result.preferences.motion,false);assert.equal(result.revision,8);assert.equal(Object.hasOwn(result.preferences,'compact'),false);
 });
 
 test('custom-status updates patch existing labels and bubbles without replacing avatars or chat nodes',()=>{

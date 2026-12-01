@@ -5,16 +5,23 @@ const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const load = () => import('data:text/javascript;base64,' + Buffer.from(readFileSync(path.join(__dirname, '../public/animated-media.js'))).toString('base64'));
 const tick = () => new Promise(resolve => setImmediate(resolve));
-async function until(predicate) { for (let count = 0; count < 100; count++) { if (predicate()) return; await tick(); } assert.ok(predicate(), 'asynchronous media operation completes'); }
+async function until(predicate) {
+  const deadline = performance.now() + 1000;
+  while (!predicate() && performance.now() < deadline) {
+    // Let real timers run even when the check phase is unusually fast.
+    await new Promise(resolve => setTimeout(resolve, 1));
+  }
+  assert.ok(predicate(), 'asynchronous media operation completes');
+}
 
-test('reduced motion is a still frame by default; deliberate interaction can play but background/offscreen media cannot', async () => {
+test('reduced motion is a still frame by default; hover and focus never bypass disabled motion or the system preference', async () => {
   const { mediaCanPlay } = await load();
   assert.equal(mediaCanPlay({}), true);
   assert.equal(mediaCanPlay({ motion: false }), false);
   assert.equal(mediaCanPlay({ systemReduced: true }), false);
   for (const key of ['hovered', 'focused', 'pressed']) {
-    assert.equal(mediaCanPlay({ motion: false, [key]: true }), true);
-    assert.equal(mediaCanPlay({ systemReduced: true, [key]: true }), true);
+    assert.equal(mediaCanPlay({ motion: false, [key]: true }), false);
+    assert.equal(mediaCanPlay({ systemReduced: true, [key]: true }), false);
     assert.equal(mediaCanPlay({ hidden: true, [key]: true }), false);
     assert.equal(mediaCanPlay({ visible: false, [key]: true }), false);
   }
@@ -65,7 +72,7 @@ test('the controller deduplicates frame work, restores interaction playback and 
   manager.setMotion(true); gates[0](poster); await until(() => manager.pending.size === 0);
   assert.equal(one.getAttribute('src'), '/files/avatar');
   manager.setMotion(false); assert.equal(one.getAttribute('src'), poster); assert.equal(two.getAttribute('src'), poster);
-  const record = manager.records.get(one); record.hovered = true; manager.update(record); assert.equal(one.getAttribute('src'), '/files/avatar');
+  const record = manager.records.get(one); record.hovered = true; manager.update(record); assert.equal(one.getAttribute('src'), poster);
   record.hovered = false; manager.update(record); assert.equal(one.getAttribute('src'), poster); assert.equal(captures, 1);
   env.doc.hidden = true; record.hovered = true; manager.updateAll(); assert.equal(one.getAttribute('src'), poster);
   one.isConnected = false; manager.prune(); assert.equal(manager.records.has(one), false); manager.destroy();
@@ -104,8 +111,26 @@ test('resuming a tab keeps the current image until its replacement decodes and i
   const poster = 'data:image/webp;base64,prepared', node = new Element('/files/resume', env.doc);
   const manager = new AnimatedMedia({ ...env, motion: false, snapshot: async () => poster }); manager.register(node);
   await until(() => decoding.length === 1); assert.equal(node.getAttribute('src'), '/files/resume'); decoding.shift().onload(); await until(() => node.getAttribute('src') === poster);
-  const record = manager.records.get(node); record.hovered = true; manager.update(record); assert.equal(node.getAttribute('src'), poster);
-  record.hovered = false; manager.update(record); decoding.shift().onload(); await tick(); assert.equal(node.getAttribute('src'), poster);
-  record.hovered = true; manager.update(record); decoding.shift().onload(); await until(() => node.getAttribute('src') === '/files/resume');
-  record.hovered = false; manager.update(record); const pending = decoding.shift(); manager.reset(); pending.onload(); await tick(); assert.equal(node.getAttribute('src'), '/files/resume'); manager.destroy();
+  const record = manager.records.get(node); manager.setMotion(true); assert.equal(node.getAttribute('src'), poster);
+  manager.setMotion(false); decoding.shift().onload(); await tick(); assert.equal(node.getAttribute('src'), poster);
+  manager.setMotion(true); decoding.shift().onload(); await until(() => node.getAttribute('src') === '/files/resume');
+  manager.setMotion(false); const pending = decoding.shift(); manager.reset(); pending.onload(); await tick(); assert.equal(node.getAttribute('src'), '/files/resume'); manager.destroy();
+});
+
+test('provider stills with different dimensions retain the original layout through source changes and reconciliation',async()=>{
+ const {AnimatedMedia,preserveMotionSource}=await load(),env=environment(),source='https://media.giphy.com/media/ABC/200.gif',still='https://media.giphy.com/media/ABC/200_s.gif';
+ const node=new Element(source,env.doc);node.naturalWidth=100;node.naturalHeight=60;node.classList={contains:name=>name==='message-image'};env.win.getComputedStyle=()=>({maxHeight:'400px'});
+ const manager=new AnimatedMedia({...env,motion:true,providerStill:async()=>still});manager.register(node);assert.equal(node.style.getPropertyValue('--motion-aspect'),'100/60');
+ manager.setMotion(false);await until(()=>node.getAttribute('src')===still);node.naturalWidth=400;node.naturalHeight=300;manager.update(manager.records.get(node));
+ assert.equal(node.style.getPropertyValue('--motion-aspect'),'100/60');assert.equal(node.style.getPropertyValue('--motion-width'),'320px');
+ const desired=new Element(source,env.doc);preserveMotionSource(node,desired);assert.equal(desired.style.getPropertyValue('--motion-aspect'),'100/60');assert.equal(desired.getAttribute('src'),still);
+ manager.setMotion(true);assert.equal(node.getAttribute('src'),source);assert.equal(node.style.getPropertyValue('--motion-aspect'),'100/60');manager.destroy();
+});
+test('a failed source decode preserves the displayed still rather than flashing a broken image',async()=>{
+ const {AnimatedMedia}=await load(),env=environment(),decoding=[],poster='data:image/webp;base64,prepared';
+ env.win.setTimeout=setTimeout;env.win.clearTimeout=clearTimeout;env.win.Image=class{set src(value){this.source=value;decoding.push(this);}decode(){return Promise.resolve();}};
+ const node=new Element('/files/decode_failure',env.doc),manager=new AnimatedMedia({...env,motion:false,snapshot:async()=>poster});manager.register(node);
+ await until(()=>decoding.length===1);decoding.shift().onload();await until(()=>node.getAttribute('src')===poster);
+ manager.setMotion(true);await until(()=>decoding.length===1);decoding.shift().onerror();await until(()=>manager.sourceRunning===0);assert.equal(node.getAttribute('src'),poster);
+ manager.update(manager.records.get(node));await until(()=>decoding.length===1);decoding.shift().onload();await until(()=>node.getAttribute('src')==='/files/decode_failure');manager.destroy();
 });

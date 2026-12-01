@@ -1,3 +1,5 @@
+import { nativeEmojiAt, emojiArtwork, customEmojiArtwork } from './emoji-artwork.js';
+
 // A bounded Markdown subset. Raw HTML and executable URL schemes stay plain text.
 export const FORMAT_CONFIG = Object.freeze({ maxLength: 8000, maxDocumentLength:32000, maxNesting: 5, maxLanguageLength: 24, maxEmojiOnlyLength: 64 });
 export const escapeText = value => String(value ?? '').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -7,7 +9,7 @@ function safeLink(value) {
   try { const url=new URL(value);return ['http:','https:'].includes(url.protocol)&&!url.username&&!url.password?url.href:null; } catch { return null; }
 }
 export function inlineMarkdown(value,options={},depth=0) {
-  const {resolveMention,resolveChannel,interactive=true}=options;
+  const {resolveMention,resolveChannel,resolveEmoji,interactive=true}=options;
   const maximum=Math.min(FORMAT_CONFIG.maxDocumentLength,Math.max(FORMAT_CONFIG.maxLength,Number(options.maxLength)||0));
   const text=String(value).slice(0,maximum);let html='',index=0;
   while(index<text.length) {
@@ -17,7 +19,9 @@ export function inlineMarkdown(value,options={},depth=0) {
       const end=text.indexOf('`',index+1);
       if(end>index+1){html+=`<code>${escapeText(text.slice(index+1,end))}</code>`;index=end+1;continue;}
     }
-    if(char===':'){const match=/^:([a-z0-9_+-]{1,32}):/i.exec(rest),emoji=match&&EMOJI_SHORTCODES[match[1].toLowerCase()];if(emoji){html+=emoji;index+=match[0].length;continue;}}
+    if(char==='<'){const match=/^<:([a-z0-9_]{2,32}):(x_[a-f0-9-]{36})>/.exec(rest);if(match){html+=customEmojiArtwork(resolveEmoji?.(match[2]),match[1]);index+=match[0].length;continue;}}
+    const native=nativeEmojiAt(rest);if(native){html+=emojiArtwork(native);index+=native.length;continue;}
+    if(char===':'){const match=/^:([a-z0-9_+-]{1,32}):/i.exec(rest),emoji=match&&EMOJI_SHORTCODES[match[1].toLowerCase()];if(emoji){html+=emojiArtwork(emoji);index+=match[0].length;continue;}}
     if(char==='['&&depth<FORMAT_CONFIG.maxNesting) {
       const labelEnd=text.indexOf('](',index+1),urlEnd=labelEnd>=0?text.indexOf(')',labelEnd+2):-1;
       if(labelEnd>=0&&urlEnd>labelEnd+2) {
@@ -52,7 +56,7 @@ export function inlineMarkdown(value,options={},depth=0) {
   return html;
 }
 export function markdown(value,options={}) {
-  const raw=String(value??'').trim();if(raw&&raw.length<=FORMAT_CONFIG.maxEmojiOnlyLength&&/^[\p{Extended_Pictographic}\p{Regional_Indicator}\s\uFE0F\u200D\u{1F3FB}-\u{1F3FF}]+$/u.test(raw))return `<p><span class="emoji-message">${escapeText(raw)}</span></p>`;
+  const raw=String(value??'').trim(),emojiOnly=raw.replace(/<:[a-z0-9_]{2,32}:x_[a-f0-9-]{36}>/g,'😀');if(raw&&emojiOnly.length<=FORMAT_CONFIG.maxEmojiOnlyLength&&/^[\p{Extended_Pictographic}\p{Regional_Indicator}\s\uFE0F\u200D\u{1F3FB}-\u{1F3FF}]+$/u.test(emojiOnly))return `<p><span class="emoji-message">${inlineMarkdown(raw,options)}</span></p>`;
   const maximum=Math.min(FORMAT_CONFIG.maxDocumentLength,Math.max(FORMAT_CONFIG.maxLength,Number(options.maxLength)||0));
   const lines=String(value ?? '').slice(0,maximum).replace(/\r\n?/g,'\n').split('\n');
   let html='',paragraph=[],list=null,code=null,language='';

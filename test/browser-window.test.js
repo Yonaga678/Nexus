@@ -1,6 +1,11 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const urls=new Map();function sourceUrl(name){if(urls.has(name))return urls.get(name);let s=fs.readFileSync(path.join(__dirname,'../public',name),'utf8');for(const relative of new Set([...s.matchAll(/['"](.\/[^'"\n]+\.js)['"]/g)].map(m=>m[1]))){const target=path.posix.normalize(path.posix.join(path.posix.dirname(name),relative));s=s.split("'"+relative+"'").join(JSON.stringify(sourceUrl(target))).split('"'+relative+'"').join(JSON.stringify(sourceUrl(target)));}const url='data:text/javascript;base64,'+Buffer.from(s+'\n//# sourceURL='+name).toString('base64');urls.set(name,url);return url;}
+function sourceUrl(name) {
+ // The shared browser-test hook copies modules once and preserves real ESM identity.
+ const directory=process.env.NEXUS_TEST_BROWSER_MODULES;
+ if(!directory)throw new Error('Run browser module tests with npm test.');
+ return require('node:url').pathToFileURL(path.join(directory,name)).href;
+}
 const load=name=>import(sourceUrl(name));
 function installFixture(){const win=new EventTarget(),display=new EventTarget(),calls=[];display.matches=false;Object.assign(win,{isSecureContext:true,matchMedia:()=>display});const nav={platform:'Linux',serviceWorker:{register(...args){calls.push(args);return Promise.resolve({scope:'/'});}}},changes=[];return {win,display,nav,calls,changes,options:{win,nav,onChange:value=>changes.push(value)}};}
 function installEvent(prompt,userChoice=Promise.resolve({outcome:'accepted'})){const event=new Event('beforeinstallprompt',{cancelable:true});event.prompt=prompt;event.userChoice=userChoice;return event;}

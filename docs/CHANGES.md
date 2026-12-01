@@ -1,3 +1,61 @@
+# Nexus 2.63.2 · roomier expressions and searchable shortcuts
+
+- Return status emoji clear buttons to a compact corner overlay in both editors. Keep the selector at 48 px with and without an emoji; override the profile form’s inherited minimum button height so the clear control stays circular. Shorten the profile Save label for narrow screens.
+- Add local shortcut search by English/localized action names and current key combinations. Preserve the query through recording, resets and account preference refreshes; expose empty/count feedback, clear/Escape and expandable recording help. Search does not change bindings.
+- Use one compact category strip with visible arrows when it overflows, wheel/touch scrolling, keyboard reveal and a named active category. Expand the responsive picker’s result area without adding dropdowns. Prioritize results when a short visual viewport and focused editor leave less space.
+- Align the viewer’s 44 px file-kind icon, filename block and toolbar. Give header/media edges equal insets, contain long names with their full title retained, and remove redundant inner-stage padding. Preserve native decoding, click/tap controls, saved video volume and existing media permissions.
+- Retain schema 20, dependency pins, existing optional translations and source-only delivery. Do not read, compare, change or package private `.env` or `data/`.
+
+# Nexus 2.63.1 · direct picker navigation and reliable native controls
+
+- Replace the Shortcuts command glyph with a universal keyboard icon.
+- Replace composer server/category dropdowns with a scrollable server icon rail and eight visible category buttons. Support arrows, mouse wheel, keyboard and touch navigation; retain filtering, bounded custom pages, membership and reduced-motion behavior. Default native emoji to Faces.
+- Toggle native video play/pause directly from its surface, including touch and focused Space/Enter. Prevent duplicate document shortcut handling and retain gesture cancellation.
+- Give viewer Download and Close identical 44 × 44 geometry, padding, radius and centered icons in picture/video layouts.
+- Store video volume and mute as independent account preferences. Restore them across media navigation, close/reopen, reload and other signed-in tabs; keep notification sounds separate and suppress sync echoes from programmatic restores. Validate API values and preserve the requested level on volume-locked browsers.
+- Update all four optional translations and current release announcements. Retain schema 20, dependency pins, native-only playback and source-only delivery without opening or including original `.env` or `data/`.
+
+# Nexus 2.63.0 · native media and faster expression workflows
+
+- Replace clipped emoji tabs with a complete themed category selector and bounded load-more pages for large custom libraries. Increase server limits to 500 emoji/200 stickers and 8 MiB/32 MiB original files. Keep per-server membership, manager upload permissions and storage admission rules.
+- Send picked stickers and GIFs immediately as separate messages. Preserve composer text, pending uploads, thread context and reply context; retain connection, cooldown, permission and duplicate-click guards. Emoji continue to insert into draft text.
+- Keep expressions inline and restrict the viewer to uploaded pictures/videos. Remove the compatibility program, vendor codecs and source archives, and prevent retained old installations from serving or indexing the retired directory. Redesign native video/image controls without server processing or native decoding changes.
+- Resume animation source swaps after successful image load instead of waiting for animated Image.decode promises that can stall in some browsers. Keep GIF geometry stable and readable, refresh on focus/pageshow, and preserve reduced-motion and disabled-animation behavior.
+- Render custom reaction artwork in the selector and its menu. Separate status clear controls from the emoji image, improve inline emoji size and keep picker focus targets clear.
+- Add account-synced configurable keyboard shortcuts, duplicate/reserved-chord validation, per-action/all resets, modifier/platform handling, modal/IME/repeat guards, and settings search. Equivalent preference maps do not create repeated sync writes.
+- Reveal selected channels in their own sidebar, expanding collapsed categories when needed. Routine presence refreshes retain manual sidebar position.
+- Continue source-only packaging without opening, comparing or including the private `.env` or `data/`.
+
+# Nexus 2.62.0 · expressions across conversations and stable media
+
+- Allow active source-server members to use custom emoji/stickers in DMs and other servers. Protect raw libraries with membership, and allow recipients to read only artwork actually referenced by messages they can access. Leaving a source server stops new use while preserving received history and existing edit/reaction removal rules.
+- Add an independent, optional native/custom status emoji with an additive schema 20 field. Validate one native emoji or an active source-server asset; clear unavailable assignments from public output. Keep text separate and split a legacy leading emoji only when the user edits and saves.
+- Aggregate joined expression libraries with a server filter. Keep the picker and its containing popover mounted through tab/filter changes. Preserve themed select behavior and composer state on touch.
+- Pin GIF geometry across differently sized original/still renditions, decode alternates before swapping, retain good frames on failed swaps, and honor disabled/reduced motion without hover overrides.
+- Wait for actual video frames rather than failing on zero-dimension metadata. Keep failed previews compact and stable across scrolling. Add an explicitly selected, standalone browser compatibility player with local decoder modules, authenticated original range reads and complete component sources/licenses. No server media conversion, encoder, CDN dependency or global CSP relaxation is introduced.
+- Package source and assets only. Exclude the private `.env`, `data/`, installed dependencies and QA files without opening or comparing the originals.
+
+# Nexus 2.61.0 · server expressions and inline video
+
+- Add server-managed emoji and stickers with scoped upload, naming, quotas, renaming and removal. Enforce membership and origin-server scope in uploads, text, reactions, stickers and file reads. Keep custom emoji out of DMs and other servers.
+- Preserve historical artwork after removal. Keep shared sticker uploads independent of individual messages, prune retired assets without references, and transfer registered community media with server ownership.
+- Combine emoji, stickers and GIPHY in one touch and keyboard accessible picker. Retain composer focus during touch selection and keep search and result scrolling independent.
+- Bundle pinned Twemoji 17.0.3 artwork with complete license notices. Use local images for picker emoji, messages and reactions; cache versioned public artwork independently of private uploads.
+- Display lazy video previews in chat, galleries and forum covers. Limit simultaneous preview reads, retain live media nodes during updates and open originals in the existing large viewer. Do not transcode or introduce FFmpeg.
+- Remove the separate GIF opener/control, its obsolete styles and an unused reaction constant. Reuse the cached ESM test harness instead of embedding shared module graphs repeatedly.
+- Upgrade SQLite additively to schema 19 for expression metadata and message references. Keep existing records and private files unchanged in the archive.
+
+# Nexus 2.60.1 · startup resource controls
+
+- Apply configurable V8 old-space sizing and libuv worker counts in the Windows and Unix launchers. Default to an automatic heap ceiling up to 3072 MiB, with lower targets on memory-constrained hosts.
+- Offer normal, above-normal, and below-normal CPU priority. Report the effective startup settings and continue when the OS declines a requested priority change.
+
+# Nexus 2.60.0 · color modes and compact conversation headers
+
+- Replace interface palettes with account-synced Dark and Light modes. Use Dark by default and the original coral accent in both modes. Apply the chosen mode across Nexus and Orbit, browser colors, overlays, and floating calls.
+- Keep conversation, discovery, inbox, and collection actions beside their titles. Size controls to the available panel width, shorten visible descriptions, and retain full topics and accessible action names.
+- Normalize legacy palette preferences to Dark while retaining the layout and other saved settings. Ignore retired palette edits from older clients so they cannot override a current mode.
+
 # Nexus 2.59.0 · production performance and security
 
 - Add eight idempotent SQLite indexes and batched message/roster reads while retaining schema 18 and all record formats. Reuse hot prepared lookups and per-user activity sets.

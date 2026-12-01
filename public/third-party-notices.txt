@@ -2984,3 +2984,13 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+
+
+Twemoji SVG artwork 17.0.3
+Copyright Twitter, Inc. and other contributors.
+Artwork is redistributed unchanged under CC BY 4.0:
+https://creativecommons.org/licenses/by/4.0/
+Source: https://github.com/jdecked/twemoji/tree/v17.0.3/assets/svg
+Complete license: /assets/emoji/twemoji-17.0.3/LICENSE-GRAPHICS
+Attribution: /assets/emoji/twemoji-17.0.3/ATTRIBUTION.md
+

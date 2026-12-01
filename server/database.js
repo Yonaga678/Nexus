@@ -307,6 +307,25 @@ function openDatabase(filename) {
     CREATE INDEX IF NOT EXISTS upload_expiry ON upload_sessions(expiresAt);
     CREATE INDEX IF NOT EXISTS files_orphan_age ON files(createdAt) WHERE conversationId IS NULL;
     CREATE INDEX IF NOT EXISTS welcome_icon_reference ON messages(json_extract(CASE WHEN json_valid(systemData) THEN systemData ELSE '{}' END,'$.icon')) WHERE systemKind='member-joined';`);
+  transaction(db, () => {
+    db.exec(`CREATE TABLE IF NOT EXISTS server_expressions (
+      id TEXT PRIMARY KEY, serverId TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+      fileId TEXT NOT NULL UNIQUE REFERENCES files(id) ON DELETE CASCADE,
+      name TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('emoji','sticker')),
+      creatorId TEXT REFERENCES users(id) ON DELETE SET NULL, createdAt TEXT NOT NULL, deletedAt TEXT
+    ); CREATE UNIQUE INDEX IF NOT EXISTS expression_active_name ON server_expressions(serverId,kind,name) WHERE deletedAt IS NULL;
+    CREATE TABLE IF NOT EXISTS message_expressions (
+      messageId TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+      expressionId TEXT NOT NULL REFERENCES server_expressions(id) ON DELETE CASCADE,
+      PRIMARY KEY(messageId,expressionId)
+    ); CREATE INDEX IF NOT EXISTS expression_history ON message_expressions(expressionId);
+    CREATE INDEX IF NOT EXISTS reaction_expression ON reactions(emoji) WHERE emoji LIKE 'custom:%';
+    PRAGMA user_version = 19;`);
+  });
+  transaction(db,()=>{
+    addColumns('users',{customStatusEmoji:"TEXT NOT NULL DEFAULT ''"});
+    db.exec('PRAGMA user_version=20;');
+  });
   return db;
 }
 

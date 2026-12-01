@@ -1,3 +1,4 @@
+import { isViewerAttachment } from './media-attachments.js';
 import { html as uiHTML, t } from './i18n.js';
 import {icon} from './icons.js';
 import * as UI from './ui.js';
@@ -101,7 +102,7 @@ export function contextMenuModel(state,target,{call={},profileDraft,serverDraft}
    if(hidden)items.push(item('reveal',t('Reveal spoiler'),'eyeOff','reveal-image',{id:message.id,index:target.index}));
    else{
     title=file.name;
-    if(/^(image|video|audio)\//.test(file.type||''))items.push(item('view',t('Open attachment'),'expand','view-image',{id:message.id,index:target.index}));
+    if(isViewerAttachment(file))items.push(item('view',t('Open attachment'),'expand','view-image',{id:message.id,index:target.index}));
     if(UI.canDownload(state,file))items.push(item('download',t('Download file'),'download','download-file',{id:message.id,index:target.index}));
     items.push(copy('filename',t('Copy file name'),file.name));
    }

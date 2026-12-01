@@ -81,9 +81,9 @@ test('attachment menu, preview and reply actions retain focus only while the mem
 test('GIF and emoji buttons preserve the active composer or picker search without blocking search focus and scrolling',async t=>{
  const {installComposerInteractions}=await load('composer-interactions.js'),f=environment(),form=element(['#composer']),editor=element(['#message-input'],form);
  t.after(installComposerInteractions({document:f.doc}));f.doc.activeElement=editor;
- for(const action of ['gif','emoji'])assert.equal(f.fire('pointerdown',element([`#composer [data-action="${action}"]`],form),{button:0}).defaultPrevented,true);
- for(const type of ['emoji','gif']){
-  const picker=element([`#popover-root .${type}-picker`]),search=element([`#${type}-search`],picker),button=element([`#popover-root .${type}-picker button`],picker);
+ for(const action of ['emoji'])assert.equal(f.fire('pointerdown',element([`#composer [data-action="${action}"]`],form),{button:0}).defaultPrevented,true);
+ for(const type of ['emoji','gif','expression']){
+  const picker=element([`#popover-root .${type}-picker`]),search=element([`#${type==='expression'?'sticker':type}-search`],picker),button=element([`#popover-root .${type}-picker button`],picker);
   assert.equal(f.fire('pointerdown',button,{button:0,pointerType:'touch'}).defaultPrevented,true);
   assert.equal(f.fire('pointerdown',search,{button:0,pointerType:'touch'}).defaultPrevented,false);
   f.doc.activeElement=search;assert.equal(f.fire('pointerdown',button,{button:0,pointerType:'touch'}).defaultPrevented,true);
@@ -91,17 +91,17 @@ test('GIF and emoji buttons preserve the active composer or picker search withou
   assert.equal(f.fire('pointerdown',button,{button:2}).defaultPrevented,false);f.doc.activeElement=editor;
  }
 });
-test('the real configured GIF opener keeps a touch editor focused and only focuses search deliberately',async()=>{
- const source=fs.readFileSync(path.join(__dirname,'../public/app.js'),'utf8'),start=source.indexOf('function showGifPicker('),end=source.indexOf('async function loadGifResults(',start);let searches=0,loads=0,markup='';
- const editor={},doc={activeElement:null},search={focus(options){assert.equal(options.preventScroll,true);searches++;doc.activeElement=search;}};doc.activeElement=editor;
- const context=vm.createContext({t:value=>value,uiHTML:(parts,...values)=>String.raw({raw:parts},...values),state:{config:{giphyApiKey:'disposable-web-key'}},navigator:{maxTouchPoints:1},gifCatalog:[],gifPage:{},$:()=>search,popover:html=>{markup=html;},loadGifResults:()=>loads++});vm.runInContext(source.slice(start,end),context);
- context.showGifPicker({});assert.equal(searches,0);assert.equal(doc.activeElement,editor);assert.equal(loads,1);assert.ok(markup.includes('Search GIPHY'));assert.ok(!markup.includes('autofocus'));
- context.showGifPicker({},{keyboard:true});assert.equal(searches,1);assert.equal(doc.activeElement,search);
- context.navigator.maxTouchPoints=0;context.showGifPicker({});assert.equal(searches,2);
+test('the unified GIF tab keeps a touch editor focused and focuses search only deliberately',async()=>{
+ const source=fs.readFileSync(path.join(__dirname,'../public/app.js'),'utf8'),start=source.indexOf('function showExpressionPicker('),end=source.indexOf('async function uploadExpression(',start);let searches=0,loads=0,markup='';
+ const editor={},doc={activeElement:null},search={dataset:{},focus(options){assert.equal(options.preventScroll,true);searches++;doc.activeElement=search;}};doc.activeElement=editor;
+ const context=vm.createContext({CONFIG:{expressionPickerWidth:420},clearTimeout(){},gifSearchTimer:null,gifRequest:null,gifRevision:0,expressionLibrary:()=>({expressions:[]}),positionPopover(){},updateExpressionRail(){},syncMarkup:(node,html)=>{markup=html;},state:{config:{giphyApiKey:'disposable-web-key'}},navigator:{maxTouchPoints:1},UI:{canWrite:()=>true,currentServer:()=>null},canAttachExpressions:()=>true,expressionPicker:()=>'<input placeholder="Search GIPHY">',gifCatalog:[],gifPage:{},$:query=>query==='#expression-server'||query==='#popover-root .expression-picker'?null:search,popover:html=>{markup=html;},loadGifResults:()=>loads++});vm.runInContext(source.slice(start,end),context);
+ context.showExpressionPicker({},{tab:'gifs'});assert.equal(searches,0);assert.equal(doc.activeElement,editor);assert.equal(loads,1);assert.ok(markup.includes('Search GIPHY'));assert.ok(!markup.includes('autofocus'));
+ context.showExpressionPicker({},{tab:'gifs',keyboard:true});assert.equal(searches,1);assert.equal(doc.activeElement,search);
+ context.navigator.maxTouchPoints=0;context.showExpressionPicker({},{tab:'gifs'});assert.equal(searches,2);
 });
 test('a delayed real attachment upload cannot steal focus or reopen the keyboard after the member moves elsewhere', async () => {
   // Exercise the private app handler itself without starting network/media UI.
-  const source=fs.readFileSync(path.join(__dirname,'../public/app.js'),'utf8'),start=source.indexOf('async function queueAttachments('),end=source.indexOf('\nfunction showGifPicker(',start);
+  const source=fs.readFileSync(path.join(__dirname,'../public/app.js'),'utf8'),start=source.indexOf('async function queueAttachments('),end=source.indexOf('\nfunction canAttachExpressions(',start);
   assert.ok(start>=0&&end>start);let finish,focusCalls=0,progress;const uploaded=new Promise(resolve=>{finish=resolve;});
   const editor={disabled:false,focus(){focusCalls++;doc.activeElement=editor;}},elsewhere={},doc={activeElement:editor};
   const state={activeConv:'dm_upload',pending:[],config:{maxAttachments:4,maxUploadBytes:1024}},input={name:'owned-fixture.txt',type:'text/plain',size:3};

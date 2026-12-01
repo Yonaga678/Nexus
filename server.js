@@ -3,6 +3,7 @@ const http = require('node:http');
 const { CONFIG } = require('./server/config');
 const { VERSION, ROOT, verifyRelease } = require('./server/release');
 const { assertSupportedNode } = require('./scripts/require-node');
+const { configureRuntime } = require('./scripts/runtime-options');
 // Diagnostics identify the exact process/folder being updated.
 const START_CONFIG = Object.freeze({ occupiedPortTimeoutMs:2000 });
 function start(config=CONFIG) {
@@ -33,5 +34,5 @@ function start(config=CONFIG) {
   });
   return {server,io,shutdown};
 }
-if(require.main===module){process.on('uncaughtExceptionMonitor',error=>console.error('[Nexus fatal]',error.stack));process.on('warning',warning=>console.warn('[Nexus runtime]',warning.name,warning.message));try{assertSupportedNode();if(!process.argv.includes('--development'))verifyRelease();const running=start();process.once('SIGTERM',running.shutdown);process.once('SIGINT',running.shutdown);}catch(error){console.error('[Nexus startup]',error.message);process.exitCode=1;}}
+if(require.main===module){process.on('uncaughtExceptionMonitor',error=>console.error('[Nexus fatal]',error.stack));process.on('warning',warning=>console.warn('[Nexus runtime]',warning.name,warning.message));try{assertSupportedNode();if(!process.argv.includes('--development'))verifyRelease();configureRuntime();const running=start();process.once('SIGTERM',running.shutdown);process.once('SIGINT',running.shutdown);}catch(error){console.error('[Nexus startup]',error.message);process.exitCode=1;}}
 module.exports={start};

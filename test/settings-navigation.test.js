@@ -5,19 +5,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 // Import the delivered browser modules, including their shared navigation.
-const PUBLIC = path.join(__dirname, '../public');
-const modules = new Map();
 function sourceURL(name) {
-  if (modules.has(name)) return modules.get(name);
-  let source = fs.readFileSync(path.join(PUBLIC, name), 'utf8');
-  const imports = [...new Set([...source.matchAll(/['"](.\/[^'"\n]+\.js)['"]/g)].map(match => match[1]))];
-  for (const relative of imports) {
-    const target = path.posix.normalize(path.posix.join(path.posix.dirname(name), relative));
-    const url = JSON.stringify(sourceURL(target));
-    source = source.split("'" + relative + "'").join(url).split('"' + relative + '"').join(url);
-  }
-  const url = 'data:text/javascript;base64,' + Buffer.from(source).toString('base64');
-  modules.set(name, url); return url;
+ // The shared browser-test hook copies modules once and preserves real ESM identity.
+ const directory=process.env.NEXUS_TEST_BROWSER_MODULES;
+ if(!directory)throw new Error('Run browser module tests with npm test.');
+ return require('node:url').pathToFileURL(path.join(directory,name)).href;
 }
 const browserModule = name => import(sourceURL(name));
 function fixture() {
@@ -31,16 +23,16 @@ test('account sections use one vertical sidebar with labelled panels and button-
   const html = ui.settingsMarkup(state,'profile',{},state.user);
   assert.match(html,/class="settings-sidebar"/);
   assert.match(html,/role="tablist" aria-orientation="vertical"/);
-  assert.equal((html.match(/data-action="settings-tab"/g)||[]).length,6);
+  assert.equal((html.match(/data-action="settings-tab"/g)||[]).length,7);
   assert.match(html,/id="settings-page"[^>]*role="tabpanel"[^>]*aria-labelledby="settings-page-tab-profile"/);
-  assert.equal((html.match(/type="button" id="settings-page-tab-/g)||[]).length,6);
+  assert.equal((html.match(/type="button" id="settings-page-tab-/g)||[]).length,7);
   assert.ok(!html.includes('account-tabs'));
   assert.match(html,/aria-controls="settings-page-navigation" aria-expanded="false"/);
 });
 test('server navigation keeps permission-filtered sections and stable page identities', async () => {
   const community = await browserModule('community-ui.js'), state = fixture(), server = state.servers[0];
   const owner = community.serverAdminMarkup(state,server,server,'general',null,null);
-  assert.equal((owner.match(/data-action="server-tab"/g)||[]).length,8);
+  assert.equal((owner.match(/data-action="server-tab"/g)||[]).length,9);
   assert.match(owner,/id="server-settings-page"/);
   const moderator = { ...server, role:'member', permissions:{manageChannels:true} };
   const limited = community.serverAdminMarkup(state,moderator,moderator,'general',null,null);

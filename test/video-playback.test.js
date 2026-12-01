@@ -57,3 +57,16 @@ test('images and documents preserve their uploaded bytes and do not enter a medi
  for(const [bytes,type,name]of [[png,'image/png','original.png'],[pdf,'application/pdf','original.pdf']]){const file=await h.upload(bytes,type,name);assert.deepEqual(fs.readFileSync(path.join(h.config.uploadPath,file.id)),bytes);const response=await fetch(h.base+file.url+'?download=1',{headers:{Cookie:h.owner.cookie}});assert.equal(response.status,200);assert.deepEqual(Buffer.from(await response.arrayBuffer()),bytes);}
  assert.equal(h.app.db.prepare('SELECT COUNT(*) AS count FROM video_jobs').get().count,0);assert.equal(h.conversions(),0);
 });
+
+test('the main app retains native media policy without Wasm assets or a compatibility program',async t=>{
+ const h=await host(t),main=await fetch(h.base+'/');assert.equal(main.status,200);assert.doesNotMatch(main.headers.get('content-security-policy'),/wasm-unsafe-eval|script-src[^;]*blob:/);
+ assert.equal(fs.existsSync(path.join(__dirname,'../public/compatibility-player')),false);assert.equal((await fetch(h.base+'/compatibility-player/index.html')).status,404);
+ assert.equal((await fetch(h.base+'/api/files/f_unknown/playback')).status,401);assert.equal(h.conversions(),0);
+});
+
+test('native video volume persists in account preferences independently from notifications and other users',async t=>{
+ const h=await host(t);const saved=await h.api('/api/preferences',h.owner.cookie,{preferences:{videoVolume:.25,videoMuted:true}},'PATCH');assert.equal(saved.status,200);assert.equal(saved.data.preferences.videoVolume,.25);assert.equal(saved.data.preferences.videoMuted,true);assert.equal(saved.data.preferences.soundVolume,100);
+ const loaded=await h.api('/api/preferences',h.owner.cookie);assert.equal(loaded.data.preferences.videoVolume,.25);const repeated=await h.api('/api/preferences',h.owner.cookie,{preferences:{videoVolume:.25,videoMuted:true}},'PATCH');assert.equal(repeated.data.revision,saved.data.revision);
+ const other=await h.api('/api/preferences',h.member.cookie);assert.equal(other.data.preferences.videoVolume,1);assert.equal(other.data.preferences.videoMuted,false);
+ for(const value of [-1,1.1,null,'0.25',{}])assert.equal((await h.api('/api/preferences',h.owner.cookie,{preferences:{videoVolume:value}},'PATCH')).status,400);
+});

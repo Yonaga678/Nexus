@@ -26,11 +26,13 @@ const OPTIONS = Object.freeze({
       ['Mark new uploads as spoilers','[data-key=spoilerUploads]','attachments privacy files'],['Animations','[data-action=pref-motion]','motion gif'],
       ['Show scrollbars','[data-key=showScrollbars]','scrolling'],['Media gallery layout','#pref-mediaLayout','grid list files'],['Forum layout','#pref-forumLayout','grid list posts'],
     ],
-    appearance: [['Interface theme','.interface-theme-options','Nexus Orbit layout'],['Color palette','.palette-options','accent colour theme colors']],
+    shortcuts: [['Keyboard shortcuts','#shortcut-settings','keybind keyboard hotkey keys mute deafen camera screen navigation shortcuts']],
+    appearance: [['Interface theme','.interface-theme-options','Nexus Orbit layout'],['Color mode','.color-mode-options','dark light mode appearance theme colors']],
     blocked: [['Blocked users','#blocked-users','privacy block unblock']],
     account: [['Account ID','#account-id','copy identity'],['Recovery email','#account-security-panel','security password login recovery codes email sessions']],
   },
   'server-settings': {
+    expressions: [['Emoji & stickers','#expression-name','custom emoji emote sticker upload image gif community']],
     general: [
       ['Server name','#server-edit-name','community title'],['Description','#server-edit-description','community about'],['Server icon','[data-action=artwork-menu][data-purpose=server][data-kind=icon]','image photo avatar pfp'],
       ['Server banner','[data-action=artwork-menu][data-purpose=server][data-kind=banner]','image cover'],['Server rules','#server-rules','guidelines markdown'],['Empty channel message','#server-welcome','welcome greeting'],

@@ -1,3 +1,6 @@
+import {shortcutBindings,shortcutLabel} from './shortcut-model.js';
+import {KeyboardShortcuts,shortcutSettingsContent} from './shortcuts.js';
+import { revealSidebarSelection } from './navigation.js';
 import { configureLocale, html as uiHTML, t, normalizeLanguage, normalizeTimeFormat } from './i18n.js';
 import { createSettingsSearch } from './settings-search.js';
 import { formatDateTime } from './date-time.js';
@@ -39,8 +42,11 @@ import { finishStartup } from './startup.js';
 import { NAVIGATION_CONFIG, validChannelHistory, lastServerChannel, readNavigation, saveNavigation } from './navigation.js';
 import { VoiceSnapshots } from './voice-state.js';
 import { ImageViewer } from './image-viewer.js';
-import { applyPalette } from './appearance.js';
-import { emojiPicker, emojiGrid, searchEmoji, EMOJI_CATEGORIES, searchGiphy, lookupGiphyStill } from './pickers.js';
+import { applyColorMode, normalizeColorMode } from './appearance.js';
+import { statusEmojiMarkup } from './status-emoji.js';
+import { expressionPicker, expressionLibrary, serverEmoji, stickerGrid,updateExpressionRail,revealPickerSelection } from './expressions.js';
+import { InlineVideoPreviews } from './inline-video.js';
+import { EMOJI_SEARCH_CONFIG, emojiPicker, emojiGrid, searchEmoji, emojiCategories, searchGiphy, lookupGiphyStill } from './pickers.js';
 import { icon, nexusLogo } from './icons.js';
 import { NexusCall } from './rtc.js';
 import { MediaPreferences, MEDIA_DEFAULTS, mediaError } from './media-devices.js';
@@ -179,13 +185,13 @@ const panels=new SidebarResize({getPreferences:()=>preferences,onSave:()=>savePr
 const joinRuleReader=new JoinRuleReader(()=>$('#modal-root .rules-dialog'));
 let joinPreview=null;
 const reactionDirectory=new ReactionDirectory({request,getAccountId:()=>state.user?.id,isOpen:()=>modalType==='reactions',
-  onResult:(result,view)=>{for(const user of result.users){const index=state.users.findIndex(item=>item.id===user.id);if(index<0)state.users.push(user);else state.users[index]={...state.users[index],...user};}const root=$('#reaction-people');if(root){const key=view.emoji+'/'+view.offset,reset=root.dataset.reactionPage!==key;syncMarkup(root,reactionPeopleMarkup(result));if(reset)root.querySelector('.reaction-person-list')?.scrollTo(0,0);root.dataset.reactionPage=key;}const filter=$('#reaction-emoji-filter');if(filter){syncMarkup(filter,reactionOptionsMarkup(messageForUI(view.messageId),view.emoji));filter.value=view.emoji;selectMenus.sync(filter);}},
+  onResult:(result,view)=>{for(const user of result.users){const index=state.users.findIndex(item=>item.id===user.id);if(index<0)state.users.push(user);else state.users[index]={...state.users[index],...user};}const root=$('#reaction-people');if(root){const key=view.emoji+'/'+view.offset,reset=root.dataset.reactionPage!==key;syncMarkup(root,reactionPeopleMarkup(result));if(reset)root.querySelector('.reaction-person-list')?.scrollTo(0,0);root.dataset.reactionPage=key;}const filter=$('#reaction-emoji-filter');if(filter){const message=messageForUI(view.messageId),holder=filter.closest('[data-reaction-expressions]');if(holder)holder.dataset.reactionExpressions=JSON.stringify(message?.expressions||[]);syncMarkup(filter,reactionOptionsMarkup(message,view.emoji));filter.value=view.emoji;selectMenus.sync(filter);}},
   onLoading:busy=>{const root=$('#reaction-people');if(root){root.setAttribute('aria-busy',String(busy));for(const button of root.querySelectorAll('[data-action=reaction-page]')){if(busy){button.dataset.wasDisabled=String(button.disabled);button.disabled=true;}else if(button.dataset.wasDisabled!==undefined){button.disabled=button.dataset.wasDisabled==='true';delete button.dataset.wasDisabled;}}}},
   onError:error=>{const root=$('#reaction-people');if(root)syncMarkup(root,uiHTML`<p class="field-hint" role="alert">${e(error.message||t('Could not load reactions.'))}</p><button class="button-secondary" data-action="retry-reactions">Try again</button>`);}
 });
 function showReactions(messageId,emoji) {const message=messageForUI(messageId);emoji ||= message?.reactions?.[0]?.emoji;if(!message||!emoji)return false;showModal(reactionDialogMarkup(message,emoji),{type:'reactions'});reactionDirectory.open(messageId,emoji);return true;}
 
-const imageViewer=new ImageViewer({getState:()=>state,showModal,request,toast,escape:e,canDownload:file=>UI.canDownload(state,file)});
+const imageViewer=new ImageViewer({getState:()=>state,showModal,request,toast,escape:e,canDownload:file=>UI.canDownload(state,file),getVideoPreferences:()=>({volume:preferences.videoVolume,muted:preferences.videoMuted}),onVideoPreferences:value=>{preferences.videoVolume=value.volume;preferences.videoMuted=value.muted;persistLocalPreferences();preferenceSync.queue({videoVolume:value.volume,videoMuted:value.muted});}});
 const messageCooldowns=new MessageCooldowns({onChange:()=>updateComposerLimit()});
 const notices=new Notices($('#toasts'));
 const browserNotifications=new BrowserNotifications({request,getPreferences:()=>preferences,isQuiet:()=>state.user?.preferredStatus==='dnd'||state.user?.status==='dnd',
@@ -199,8 +205,9 @@ const clientUpdates = new ClientUpdates({ onUpdate: () => {
 } });
 function canRefreshClient() { return !document.hidden && Boolean(state.user) && !call.active && !call.joining && !modalType && !state.sending && !state.pending.length && !imageUploads && document.activeElement?.id !== 'message-input' && !($('#message-input')?.value || ''); }
 const artworkEditor=new ArtworkEditor();
-const selectMenus=new SelectMenus($('#modal-root'));
+const selectMenus=new SelectMenus($('#modal-root'),{extraRoots:[$('#popover-root')]});
 const tooltips=new Tooltips();
+const inlineVideos=new InlineVideoPreviews();
 const animatedMedia=new AnimatedMedia({motion:preferences.motion!==false,providerStill:source=>lookupGiphyStill({key:state.config.giphyApiKey,source})});
 const discoverySearch=new DiscoverySearch({request,onChange:()=>{if(modalType==='search:discovery')syncMarkup($('#search-results'),UI.discoverySearchMarkup(discoverySearch));}});
 const chatScroll=new ChatScroll({getFollow:()=>followChat,setFollow:value=>{followChat=value;if(value)unreadBelow=0;},getHistory:()=>state.historyWindow,motion:()=>preferences.motion!==false&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches,onChange:()=>{updateScrollButton();if(UI.activeConversation(state)?.unread)markRead(state.activeConv);}});
@@ -213,6 +220,14 @@ const releaseAnnouncements=new ReleaseAnnouncements({
   show:notes=>{showModal(releaseNotesMarkup(notes),{type:'release-notes'});return true;},
   markSeen:version=>{preferences.seenReleaseVersion=version;savePreferences();preferenceSync.flush();},
 });
+const keyboardShortcuts=new KeyboardShortcuts({getOverrides:()=>preferences.shortcuts||{},canRun:()=>Boolean(state.user&&!modalType&&!$('#app').inert),onChange:values=>{if(values!==null){preferences.shortcuts=values;savePreferences();}if($('#shortcut-settings'))syncMarkup($('#shortcut-settings'),shortcutSettingsContent(preferences.shortcuts,$('#shortcut-search')?.value||''));},run:async action=>{
+ const click=key=>{const button=[...document.querySelectorAll('[data-action='+key+']')].find(item=>!item.disabled&&item.getClientRects().length);button?.click();};
+ if(action==='search'){showSearch();return;}if(action==='settings'){showSettings();return;}if(action==='shortcuts'){showSettings('shortcuts');return;}
+ if(action==='composer'){$('#message-input')?.focus();return;}
+ if(action==='messages'){state.homeTab='inbox';selectHome();return;}if(action==='servers'){state.homeTab='spaces';selectHome();return;}
+ if(action==='previousChannel'||action==='nextChannel'){const channels=UI.currentServer(state)?.channels||state.dms,at=channels.findIndex(channel=>channel.id===state.activeConv),next=channels[(at+(action==='nextChannel'?1:-1)+channels.length)%channels.length];if(next)await selectConversation(next.id,{autoJoin:false});return;}
+ const actions={emoji:'emoji',latest:'scroll-bottom',pins:'pinned',sidebar:'toggle-sidebar',members:'toggle-members',microphone:'mute',deafen:'deafen',camera:'toggle-video',screen:'toggle-screen',returnCall:'return-to-call',disconnect:'leave-voice',newMessage:'new-dm'};if(actions[action])click(actions[action]);
+}});
 window.addEventListener('focus',()=>releaseAnnouncements.check());
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)releaseAnnouncements.check();});
 
@@ -254,13 +269,15 @@ function refreshLocaleUI() {
   refreshSettingsControls();
 }
 function applyPreferences() {
+  imageViewer.videoControls?.setPreferences({volume:preferences.videoVolume,muted:preferences.videoMuted});
+  state.shortcuts=preferences.shortcuts;const searchHint=$('.navigation-search kbd');if(searchHint){const label=shortcutLabel(shortcutBindings(preferences.shortcuts).search);searchHint.textContent=label;searchHint.hidden=!label;}
   if(configureLocale(preferences)&&!localeRefreshQueued){localeRefreshQueued=true;queueMicrotask(refreshLocaleUI);}
   applyTheme(preferences.theme);applyScrollbarVisibility(preferences.showScrollbars);
-  Object.assign(preferences,enforcePreferences(preferences),{notifications:true});
+  preferences=enforcePreferences({...preferences,notifications:true});
   document.body.classList.toggle('hide-message-times',preferences.showMessageTimestamps===false);
   const composerInput=$('#message-input');if(composerInput)composerInput.spellcheck=preferences.spellcheck!==false;
   renderTyping();
-  if(document.documentElement.dataset.palette!==preferences.palette)applyPalette(preferences.palette);
+  if(document.documentElement.dataset.colorMode!==preferences.colorMode)applyColorMode(preferences.colorMode);
   document.body.classList.toggle('reduce-motion', preferences.motion === false);
   document.body.classList.toggle('gestures-enabled',preferences.gestures!==false);
   animatedMedia.setMotion(preferences.motion!==false);
@@ -275,6 +292,7 @@ function applyPreferences() {
   browserNotifications.quiet();
 }
 function refreshSettingsControls() {
+  if($('#shortcut-settings')&&!keyboardShortcuts.recording)syncMarkup($('#shortcut-settings'),shortcutSettingsContent(preferences.shortcuts,$('#shortcut-search')?.value||''));
   if(modalType!=='settings')return;
   for(const [key,action] of Object.entries({motion:'pref-motion'})){
     const node=$(`#modal-root [data-action=${action}]`);if(node){node.classList.toggle('on',Boolean(preferences[key]));node.setAttribute('aria-checked',String(Boolean(preferences[key])));}
@@ -283,7 +301,7 @@ function refreshSettingsControls() {
   for(const node of document.querySelectorAll('[data-preference-locale]')){node.value=preferences[node.dataset.preferenceLocale];selectMenus.sync(node);}
   for(const node of document.querySelectorAll('[data-preference-layout]')){node.value=preferences[node.dataset.preferenceLayout];selectMenus.sync(node);}
   for(const node of document.querySelectorAll('#modal-root [data-action=set-theme]')){const selected=node.dataset.theme===preferences.theme;node.classList.toggle('selected',selected);node.setAttribute('aria-pressed',String(selected));const indicator=node.querySelector('.theme-selection');if(indicator)indicator.textContent=selected?'✓':'';}
-  for(const node of document.querySelectorAll('#modal-root [data-action=set-palette]')){const selected=node.dataset.palette===preferences.palette;node.classList.toggle('selected',selected);node.setAttribute('aria-pressed',String(selected));}
+  for(const node of document.querySelectorAll('#modal-root [data-action=set-color-mode]')){const selected=node.dataset.colorMode===preferences.colorMode;node.classList.toggle('selected',selected);node.setAttribute('aria-pressed',String(selected));}
   const notifications=$('#notification-preferences');if(notifications)syncMarkup(notifications,UI.notificationPreferencesMarkup(preferences,state.notificationSettings));
 
 }
@@ -322,6 +340,7 @@ function renderChrome() {
   setMarkup($('#user-bar'), UI.userBarMarkup(state, getCall()));
   setMarkup($('#members'), UI.renderMembers(state));
   applyPreferences();
+  const selection=state.activeServer+':'+(state.activeConv||state.view);if(renderChrome.lastSelection!==selection){renderChrome.lastSelection=selection;revealSidebarSelection($('#sidebar-content'),state.activeConv,state.view==='home'&&Boolean(state.activeServer));}
   const unread = UI.totalUnreadCount(state);
   browserNotifications.badge(unread);
   document.title = `${unread ? `(${unread}) ` : ''}${state.activeConv ? `${UI.conversationName(state)} · ` : ''}Nexus`;
@@ -391,6 +410,9 @@ function refreshWorkspace() {
       result={...result,voice:voiceSnapshots.merge(ticket,result.voice,state.voice,allowed)};
     } finally { voiceSnapshots.finish(ticket); }
     Object.assign(state,result);
+    // Rebuild message proof URLs when a source-server membership changes.
+    const joined=new Set(state.servers.map(server=>server.id));
+    for(const message of state.messages||[]){for(const item of message.expressions||[])item.url=item.url.split('?')[0]+(joined.has(item.serverId)?'':'?message='+encodeURIComponent(message.id));for(const file of message.attachments||[])if(file.expressionId){const item=message.expressions?.find(item=>item.id===file.expressionId);if(item)file.url=item.url;}}
     messageCooldowns.attach(state.user.id);for(const server of state.servers)for(const channel of server.channels)messageCooldowns.accept(channel.id,channel.messagePolicy,false);messageCooldowns.update();
     const history = validChannelHistory(state.servers, state.lastChannels);
     const historyChanged = Object.keys(state.lastChannels).some(id => history[id] !== state.lastChannels[id]);
@@ -569,9 +591,10 @@ async function markRead(conversationId) {
 async function selectConversation(conversationId, {autoJoin=true} = {}) {
   const channel = state.servers.flatMap(s => s.channels).find(c => c.id === conversationId);
   const dm = state.dms.find(d => d.id === conversationId);
+  if(channel){const category=state.servers.find(item=>item.id===channel.serverId)?.categories?.find(item=>item.name===channel.category);if(category&&preferences.collapsedCategories[category.id]){delete preferences.collapsedCategories[category.id];state.collapsedCategories=preferences.collapsedCategories;persistLocalPreferences();}}
   if (!channel && !dm) return;
   if(state.activeConv===conversationId&&state.view==='chat'&&!state.activeThread&&$('#main').dataset.viewKey===JSON.stringify([state.user.id,state.view,state.activeConv,state.activeServer,state.homeTab,undefined])){
-    $('#app').classList.remove('sidebar-open','show-members');closePopover();return;
+    renderChrome();revealSidebarSelection($('#sidebar-content'),conversationId);$('#app').classList.remove('sidebar-open','show-members');closePopover();return;
   }
   ++messageRevision;
   state.activeConv = conversationId; state.activeServer = channel?.serverId || null;
@@ -583,7 +606,7 @@ async function selectConversation(conversationId, {autoJoin=true} = {}) {
   state.loadingMessages = state.view === 'chat';
   $('#app').classList.remove('sidebar-open', 'show-members');
   $('#attachment-input').accept='';
-  rememberView(); closePopover(); renderAll({ bottom: true });
+  rememberView(); closePopover(); renderAll({ bottom: true });revealSidebarSelection($('#sidebar-content'),conversationId);
   if (state.view === 'chat') { await Promise.all([loadMessages(conversationId), loadPins(conversationId)]); markRead(conversationId); }
   else if (autoJoin && call.active?.conversationId !== conversationId) await joinVoice(false, false);
 }
@@ -665,6 +688,22 @@ function renderPending() {
   }
   updateComposerLimit();
 }
+// Picking media sends that item alone; unfinished text/uploads remain untouched.
+async function sendPickedExpression(file) {
+ const input=$('#message-input'),conversationId=state.activeConv,threadId=state.activeThread?.id||null;
+ if(!input||input.disabled||state.sending||state.loadingMessages||!UI.canWrite(state)||!canAttachExpressions())return;
+ if(file.provider&&UI.currentServer(state)&&!UI.hasServerPermission(UI.currentServer(state),'useExternalGifs'))return;
+ if(!state.connected){toast(t('Wait for your connection to return before sending.'),true);return;}
+ if(messageCooldowns.remaining(conversationId).milliseconds>0){updateComposerLimit();return;}
+ state.sending=true;updateComposerLimit();closePopover(true);
+ try{
+  const body={text:'',attachments:[],stickers:file.expressionId?[file.expressionId]:[],gifs:file.gifId?[file.gifId]:[],providerGifs:file.provider?[Object.fromEntries(['provider','providerId','url','title','still'].filter(key=>file[key]!==undefined).map(key=>[key,file[key]]))]:[],replyTo:state.replyTo,threadId};
+  const result=await request(`/api/conversations/${encodeURIComponent(conversationId)}/messages${threadId?'?threadId='+encodeURIComponent(threadId):''}`,{method:'POST',body});
+  messageCooldowns.accept(conversationId,result.messagePolicy);sounds.play('sent');
+  if(conversationId===state.activeConv&&threadId===(state.activeThread?.id||null)){if(!state.messages.some(message=>message.id===result.message.id))state.messages.push(result.message);renderMessages(true,result.message.id);markRead(conversationId);}
+ }catch(error){if(error.messagePolicy)messageCooldowns.accept(conversationId,error.messagePolicy);toast(error.message,true);}
+ finally{state.sending=false;updateComposerLimit();}
+}
 async function sendMessage() {
   const input = $('#message-input');
   if (!input || input.disabled || state.sending || state.loadingMessages) return;
@@ -678,7 +717,7 @@ async function sendMessage() {
   const submit=$('#composer button[type="submit"]');submit.disabled = true;
   try {
     const result = await request(`/api/conversations/${encodeURIComponent(conversationId)}/messages${state.activeThread ? `?threadId=${encodeURIComponent(state.activeThread.id)}` : ''}`, { method: 'POST', body: {
-      text:body,attachmentCrops:Object.fromEntries(state.pending.filter(file=>file.previewCrop).map(file=>[attachmentKey(file),file.previewCrop])),spoilers:state.pending.filter(file=>file.spoiler).map(attachmentKey), attachments: state.pending.filter(f => !f.gifId && !f.provider).map(f => f.id), gifs: state.pending.filter(f => f.gifId).map(f => f.gifId), providerGifs: state.pending.filter(f=>f.provider).map(({provider,providerId,url,title,still})=>({provider,providerId,url,title,still})), replyTo: state.replyTo, threadId: state.activeThread?.id || null,
+      text:body,attachmentCrops:Object.fromEntries(state.pending.filter(file=>file.previewCrop).map(file=>[attachmentKey(file),file.previewCrop])),spoilers:state.pending.filter(file=>file.spoiler).map(attachmentKey), attachments: state.pending.filter(f => !f.gifId && !f.provider && !f.expressionId).map(f => f.id), stickers:state.pending.filter(f=>f.expressionId).map(f=>f.expressionId), gifs: state.pending.filter(f => f.gifId).map(f => f.gifId), providerGifs: state.pending.filter(f=>f.provider).map(({provider,providerId,url,title,still})=>({provider,providerId,url,title,still})), replyTo: state.replyTo, threadId: state.activeThread?.id || null,
     } });
     messageCooldowns.accept(conversationId,result.messagePolicy);
     sounds.play('sent');
@@ -759,7 +798,7 @@ function closeModal(keepCall = false, force = false, protectDraft = false) {
   releaseAnnouncements.check();
 }
 function formError(message) { message=t(message);toast(message, true); const node = $('#dialog-guard-root #form-error') || $('#form-error'); if (node) node.innerHTML = uiHTML`<p class="form-error" role="alert">${e(message)}</p>`; }
-function closePopover(restoreComposer = false) { const restore = $('#popover-root [data-participant-menu], #popover-root [data-context-menu]') && $('#popover-root').contains(document.activeElement) ? popoverAnchor : null; const editor=restoreComposer&&document.activeElement?.matches('#gif-search,#emoji-search')?$('#message-input'):null; if(editor&&!editor.disabled)editor.focus({preventScroll:true}); clearTimeout(gifSearchTimer); gifRequest?.abort(); gifRequest=null; ++gifRevision; popoverResizeObserver?.disconnect(); popoverAnchor=null; contextSelection=null; $('#popover-root').innerHTML = ''; if(restore?.isConnected)restore.focus?.({preventScroll:true}); }
+function closePopover(restoreComposer = false) { const restore = $('#popover-root [data-participant-menu], #popover-root [data-context-menu]') && $('#popover-root').contains(document.activeElement) ? popoverAnchor : null; const editor=restoreComposer&&document.activeElement?.matches('#gif-search,#emoji-search,#sticker-search')?$('#message-input'):null; if(editor&&!editor.disabled)editor.focus({preventScroll:true}); clearTimeout(gifSearchTimer); gifRequest?.abort(); gifRequest=null; ++gifRevision; popoverResizeObserver?.disconnect(); popoverAnchor=null; contextSelection=null; $('#popover-root').innerHTML = ''; if(restore?.isConnected)restore.focus?.({preventScroll:true}); }
 function popover(content, anchor, width = 205) {
   closePopover();
   popoverAnchor=anchor;popoverWidth=width;
@@ -774,13 +813,14 @@ function positionPopover() {
   const rect=popoverAnchor.getBoundingClientRect(),viewport=window.visualViewport;
   const width=viewport?.width || window.innerWidth,heightAvailable=viewport?.height || window.innerHeight,top=viewport?.offsetTop || 0;
   node.style.width=`${Math.min(popoverWidth,width-24)}px`;
-  const available=Math.max(100, Math.min(560,heightAvailable-24));
+  const available=Math.max(100,Math.min(node.querySelector('.expression-picker,.emoji-picker')?CONFIG.expressionPickerMaxHeight:CONFIG.popoverMaxHeight,heightAvailable-24));
   node.style.maxHeight = `${available}px`;
   node.style.setProperty('--picker-available-height',`${Math.max(0,available-14)}px`);
   const height = node.offsetHeight;
   node.style.left = `${Math.min(width-node.offsetWidth-12,Math.max(12,rect.left))}px`;
   const desired=rect.bottom+height+20<top+heightAvailable?rect.bottom+8:rect.top-height-8;
-  node.style.top=`${Math.max(top+12,Math.min(desired,top+heightAvailable-height-12))}px`;
+  node.style.top=`${Math.max(top+12,Math.min(desired,top+heightAvailable-height-12))}px`;updateExpressionRail($('#popover-root'));
+  node.classList.toggle('picker-tight',available<CONFIG.pickerCompactHeight);
 }
 function showAbout() {
   showModal(uiHTML`<div class="modal-emblem">${nexusLogo()}</div><h2 id="modal-title">Nexus connects your world.</h2><p class="modal-description">Communities, direct conversations and shared voice rooms, connected through your Nexus server.</p><div class="check-list"><div>${icon('check')}Your account and conversations are saved on the server.</div><div>${icon('check')}Invite people to a space or reach someone by username.</div><div>${icon('check')}Make your identity yours with animated profile images.</div><div>${icon('check')}Voice, video and screen sharing use real device connections.</div></div><p class="field-hint">Nexus uses authenticated sessions and conversation permissions. Stored messages are not end-to-end encrypted. <a href="/third-party-notices.txt" target="_blank" rel="noopener noreferrer">Third-party licenses</a>.</p><button class="button-primary full-width" style="margin-top:24px" data-action="close-modal">Back to Nexus ${icon('arrow', 14)}</button>`);
@@ -1055,7 +1095,7 @@ function showIncomingCall(payload) {
 function showAuth(mode = 'login', error = '', notice = '') {
   if(!state.user)messageCooldowns.attach(null);
   browserNotifications.detach();
-  animatedMedia.reset();
+  animatedMedia.reset();inlineVideos.reset();
   composerResizeObserver?.disconnect();preferenceSync.detach();clearTimeout(reconnectTimer);
   if(!['reset-password','verify-email'].includes(mode))recoveryProof=null;
   document.title = mode==='register'?t('Nexus · Create account'):mode==='login'?t('Nexus · Sign in'):t('Nexus · Account recovery');
@@ -1125,6 +1165,7 @@ async function loadEarlier() {
 document.addEventListener('error', event => { UI.avatarImageFailed(event.target)||UI.serverImageFailed(event.target)||UI.welcomeImageFailed(event.target); }, true);
 document.addEventListener('click', async event => {
   const button = event.target.closest('[data-action]');
+  if(event.composedPath().some(node=>node?.id==='select-menu-root'))return;
   if (!$('#popover-root').contains(event.target)) closePopover();
   if (event.target.classList.contains('modal-overlay')) { requestModalClose('backdrop'); return; }
   if (!button || button.disabled) return;
@@ -1156,7 +1197,7 @@ document.addEventListener('click', async event => {
       case 'community-home': closePopover();selectServerOverview(button.dataset.serverId||state.activeServer);break;
       case 'server': await selectServer(id); break;
       case 'conversation': closeModal(); await selectConversation(id); break;
-      case 'toggle-sidebar': $('#app').classList.toggle('sidebar-open'); break;
+      case 'toggle-sidebar': $('#app').classList.toggle('sidebar-open');requestAnimationFrame(()=>revealSidebarSelection($('#sidebar-content'),state.activeConv,state.view==='home'&&Boolean(state.activeServer)));break;
       case 'toggle-members': {
         const preference=state.view==='voice'?'voiceMembers':'members';
         if (window.innerWidth <= CONFIG.membersOverlayBreakpoint) { $('#app').classList.toggle('show-members'); if (!preferences[preference]) { preferences[preference] = true; savePreferences(); } }
@@ -1268,29 +1309,44 @@ document.addEventListener('click', async event => {
       }
       case 'jump-message': await jumpMessage(id); break;
       case 'load-earlier': button.disabled = true; await loadEarlier(); break;
-      case 'gif': showGifPicker(button,{keyboard:event.detail===0}); break;
+      case 'expression-server': {const root=$('#popover-root .expression-picker');showExpressionPicker(popoverAnchor,{tab:root?.dataset.expressionTab||'emoji',serverId:button.dataset.serverId,category:button.dataset.serverId==='all'?$('#popover-root .emoji-picker')?.dataset.category||'Faces':'Server'});revealPickerSelection($('#popover-root [data-action=expression-server][aria-pressed=true]'));break;}
+      case 'emoji-category-rail':
+      case 'expression-rail': {const rail=button.closest('.expression-server-navigation,.emoji-category-navigation')?.querySelector('.expression-server-list,.emoji-category-bar');if(rail){rail.scrollLeft+=Number(button.dataset.direction)*Math.max(100,rail.clientWidth*.8);updateExpressionRail($('#popover-root'));}break;}
+      case 'expression-tab': showExpressionPicker(popoverAnchor,{tab:button.dataset.tab,keyboard:event.detail===0,focusTab:event.detail===0});break;
       case 'attach':
         if (state.pending.length >= state.config.maxAttachments) { toast(`Up to ${state.config.maxAttachments} files per message.`, true); break; }
         popover(attachmentMenuMarkup({camera:Boolean(navigator.maxTouchPoints)}),button,292);break;
       case 'attachment-source':
         if(!UI.canWrite(state)||state.pending.length>=state.config.maxAttachments)break;
         chooseAttachment($('#attachment-input'),button.dataset.source);closePopover();break;
-      case 'remove-attachment': { const [file] = state.pending.splice(Number(button.dataset.index), 1); if(file?.uploading)file.controller?.abort();if (file?.localUrl) URL.revokeObjectURL(file.localUrl); if(file?.id&&!file.gifId&&!file.provider)request(`/api/files/${file.id}`,{method:'DELETE'}).catch(()=>{}); } renderPending(); break;
+      case 'remove-attachment': { const [file] = state.pending.splice(Number(button.dataset.index), 1); if(file?.uploading)file.controller?.abort();if (file?.localUrl) URL.revokeObjectURL(file.localUrl); if(file?.id&&!file.gifId&&!file.provider&&!file.expressionId)request(`/api/files/${file.id}`,{method:'DELETE'}).catch(()=>{}); } renderPending(); break;
       case 'reply': replyToMessage(id);break;
       case 'cancel-reply': state.replyTo = null; renderPending(); break;
-      case 'emoji': case 'react-menu':
-        popover(emojiPicker(action === 'emoji' ? 'insert-emoji' : 'reaction',id || ''),actionAnchor,364);
-        if(event.detail===0)$('#emoji-search')?.focus({preventScroll:true}); break;
+      case 'emoji': showExpressionPicker(actionAnchor,{keyboard:event.detail===0});break;
+      case 'react-menu':
+        popover(emojiPicker('reaction',id||'',pickerEmoji()),actionAnchor,380);
+        if(event.detail===0)$('#emoji-search')?.focus({preventScroll:true});break;
+      case 'pick-sticker': {
+        if(!canAttachExpressions()||!UI.canWrite(state))break;
+        const sticker=expressionLibrary(state).expressions.find(item=>item.id===id&&item.kind==='sticker');
+        if(!sticker)throw new Error(t('This sticker is no longer available.'));
+        await sendPickedExpression({...sticker,id:sticker.fileId,expressionId:sticker.id});break;
+      }
+      case 'delete-expression':
+        if(imageUploads)break;
+        await request(`/api/servers/${encodeURIComponent(state.activeServer)}/expressions/${encodeURIComponent(id)}`,{method:'DELETE'});await refreshWorkspace();modalDirty=false;showServerSettings('expressions',true);toast(t('Emoji or sticker removed.'));break;
       case 'emoji-category': changeEmojiCategory(button.dataset.category); break;
+      case 'emoji-more': updateEmojiSearch(Number(button.dataset.limit));break;
       case 'close-picker': closePopover(true); break;
       case 'gif-more': await loadGifResults(true); break;
       case 'gif-retry': await loadGifResults(); break;
       case 'set-theme': preferences.theme=button.dataset.theme;savePreferences();refreshSettingsControls();break;
-      case 'set-palette': preferences.palette=button.dataset.palette; savePreferences(); refreshSettingsControls(); break;
+      case 'set-color-mode': preferences.colorMode=normalizeColorMode(button.dataset.colorMode); savePreferences(); refreshSettingsControls(); break;
       case 'block-user': showBlockConfirmation(id); break;
       case 'confirm-block-user': await request(`/api/blocks/${encodeURIComponent(id)}`,{method:'PUT',body:{}}); closeModal(false,true); await refreshBlockedView(); toast(t('User blocked. Their messages and media are hidden.')); break;
       case 'unblock-user': await request(`/api/blocks/${encodeURIComponent(id)}`,{method:'DELETE'}); await refreshBlockedView(); if(modalType==='settings'&&settingsTab==='blocked')await showBlockedUsers(); toast(t('User unblocked.')); break;
       case 'insert-emoji': {
+        if(button.dataset.expressionId&&!pickerEmoji().some(item=>item.id===button.dataset.expressionId))throw new Error(t('This emoji is no longer available.'));
         const input = $('#message-input'); if (input) { input.setRangeText(button.dataset.emoji, input.selectionStart, input.selectionEnd, 'end'); input.dispatchEvent(new Event('input', { bubbles: true })); input.focus({preventScroll:true}); } closePopover(true); break;
       }
       case 'reaction': if(button.getAttribute('aria-disabled')==='true'){toast(t('You can view reactions but cannot change them in this channel.'));break;}closePopover(); await react(id, button.dataset.emoji); break;
@@ -1374,11 +1430,14 @@ document.addEventListener('click', async event => {
       case 'retry-notifications': await browserNotifications.reconcile();break;
       case 'status-menu':
         popover(UI.statusMenuMarkup(state.user), button, CONFIG.statusMenuWidth); break;
+      case 'status-emoji-picker': {popover(emojiPicker('set-status-emoji','',serverEmoji(expressionLibrary(state))),button,380);$('#popover-root .emoji-picker').dataset.statusTarget=button.dataset.statusTarget;break;}
+      case 'set-status-emoji': {const target=$('#popover-root .emoji-picker')?.dataset.statusTarget,asset=button.dataset.expressionId?expressionLibrary(state).expressions.find(item=>item.id===button.dataset.expressionId):null;if(button.dataset.expressionId&&!asset)throw new Error(t('This emoji is no longer available.'));chooseStatusEmoji(target,asset?'custom:'+asset.id:button.dataset.emoji,asset);closePopover();document.getElementById(target)?.focus({preventScroll:true});break;}
+      case 'clear-status-emoji':chooseStatusEmoji(button.dataset.statusTarget,'');break;
       case 'custom-status':
         showModal(UI.customStatusFormMarkup(state), { type: 'custom-status' }); break;
-      case 'reset-profile-status': {const input=$('#profile-custom-status');if(input){input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));input.focus({preventScroll:true});}break;}
+      case 'reset-profile-status': {const input=$('#profile-custom-status');if(input){input.value='';chooseStatusEmoji('profile-custom-status','');input.dispatchEvent(new Event('input',{bubbles:true}));input.focus({preventScroll:true});}break;}
       case 'reset-custom-status':
-        await saveCustomStatus('', button.closest('form')); break;
+        await saveCustomStatus('', button.closest('form'),''); break;
       case 'set-status': {
         const status = button.dataset.status;
         const { user } = await request('/api/profile', { method: 'PATCH', body: { status } });
@@ -1413,7 +1472,7 @@ document.addEventListener('click', async event => {
       case 'open-thread': await openThread(id); break;
       case 'close-thread': clearPending();state.activeThread=null; await loadMessages(state.activeConv); renderMain({bottom:true}); break;
       case 'jump-pin': {closePopover();const pin=state.pins.find(item=>item.id===id); if (pin && isForum(UI.activeConversation(state))) await openThread(pin.threadId || pin.id); await jumpMessage(id); break; }
-      case 'pick-gif': { if(state.pending.length>=state.config.maxAttachments) throw new Error(t('Remove an attachment before adding another.')); const gif=gifCatalog.find(gif=>gif.id===id); if(gif) state.pending.push({...gif,name:gif.title,type:'image/gif'}); closePopover(true); renderPending(); break; }
+      case 'pick-gif': {const gif=gifCatalog.find(item=>item.id===id);if(gif)await sendPickedExpression({...gif,name:gif.title,type:'image/gif'});break;}
       case 'insert-mention': insertMention(button.dataset.username); break;
       case 'delete-dm': showModal(uiHTML`<h2 id="modal-title">Delete this conversation for both people?</h2><p class="modal-description">Every message and attachment in this DM will be permanently removed for you and the other person. This cannot be undone.</p><div class="modal-footer"><button class="button-secondary" data-action="close-modal">Cancel</button><button class="button-danger" data-action="confirm-delete-dm" data-id="${e(id)}">Delete for both people</button></div>`); break;
       case 'confirm-delete-dm': await request(`/api/dms/${encodeURIComponent(id)}`,{method:'DELETE'}); if(state.lastDM===id)state.lastDM=null; await refreshWorkspace(); closeModal(); state.homeTab='inbox'; state.activeServer=null; state.activeConv=null;state.view='home';renderAll(); break;
@@ -1471,6 +1530,10 @@ document.addEventListener('submit', async event => {
     } else if (kind === 'generate-recovery-codes') {
       const result=await request('/api/account/recovery-codes',{method:'POST',body:{password:body.password}});
       state.accountSecurity={...result,codes:undefined};modalDirty=false;displayedRecoveryCodes=result.codes;showModal(recoveryCodesMarkup(displayedRecoveryCodes),{type:'recovery-codes',wide:true});
+    } else if (kind === 'add-expression') {
+      await uploadExpression(form,body);
+    } else if (kind === 'rename-expression') {
+      await request(`/api/servers/${encodeURIComponent(state.activeServer)}/expressions/${encodeURIComponent(form.dataset.id)}`,{method:'PATCH',body:{name:body.name}});await refreshWorkspace();modalDirty=false;showServerSettings('expressions',true);toast(t('Name saved.'));
     } else if (kind === 'create-server') {
       const result = await request('/api/servers', { method: 'POST', body }); await refreshWorkspace(); closeModal(); await selectServer(result.id); toast(t('Server created.'));
     } else if (kind === 'delete-server') {
@@ -1508,10 +1571,10 @@ document.addEventListener('submit', async event => {
     } else if (kind === 'create-channel') {
       const result = await request(`/api/servers/${encodeURIComponent(state.activeServer)}/channels`, { method: 'POST',body:{...body,coverCrop:readCrop(body.coverCrop)} }); await refreshWorkspace(); modalDirty=false;closeModal(); await selectConversation(result.id,{autoJoin:false});
     } else if (kind === 'custom-status') {
-      await saveCustomStatus(body.customStatus, form);
+      await saveCustomStatus(body.customStatus, form,body.customStatusEmoji||'');
     } else if (kind === 'profile') {
       const result = await request('/api/profile', { method: 'PATCH', body: {
-        displayName: body.displayName, bio: body.bio, pronouns: body.pronouns, customStatus:body.customStatus,
+        displayName: body.displayName, bio: body.bio, pronouns: body.pronouns, customStatus:body.customStatus,customStatusEmoji:body.customStatusEmoji,
         avatar:profileDraft.avatar,avatarCrop:profileDraft.avatarCrop,banner:profileDraft.banner,bannerCrop:profileDraft.bannerCrop,accent: profileDraft.accent,
       } });
       state.user = { ...state.user, ...result.user }; state.users = state.users.map(u => u.id === state.user.id ? state.user : u);
@@ -1528,6 +1591,7 @@ document.addEventListener('input', event => {
   if(input.closest('#dialog-guard-root'))return;
   if(input.id==='reaction-emoji-filter'){reactionDirectory.select(input.value);return;}
   if(input.id==='emoji-search'){updateEmojiSearch();return;}
+  if(input.id==='sticker-search'){const grid=$('#sticker-grid');if(grid)grid.innerHTML=stickerGrid(pickerLibrary(),input.value,canAttachExpressions());return;}
   if(input.id==='custom-status-input'){
     const counter=$('#custom-status-count');
     if(counter)counter.textContent=`${input.value.length}/${input.maxLength}`;
@@ -1589,19 +1653,26 @@ document.addEventListener('change', async event => {
   }
   if (input.id === 'role-member') { serverMemberId = input.value; showServerSettings('members', true); }
 });
+$('#popover-root').addEventListener('scroll',event=>{if(event.target.matches?.('.expression-server-list,.emoji-category-bar'))updateExpressionRail($('#popover-root'));},true);
+$('#popover-root').addEventListener('wheel',event=>{const rail=event.target.closest('.expression-server-list,.emoji-category-bar');if(!rail||Math.abs(event.deltaX)>Math.abs(event.deltaY)||rail.scrollWidth<=rail.clientWidth)return;event.preventDefault();rail.scrollLeft+=event.deltaY*(event.deltaMode===1?16:1);updateExpressionRail($('#popover-root'));},{passive:false});
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) document.querySelectorAll('.media-expanded').forEach(tile => tile.classList.remove('media-expanded')); });
 document.addEventListener('keydown', event => {
   if(event.target.matches?.('[data-action=channel-topic]')&&['Enter',' '].includes(event.key)){event.preventDefault();event.target.click();return;}
-  if(modalType==='image-viewer'&&['ArrowLeft','ArrowRight','+','-'].includes(event.key)){event.preventDefault();if(event.key==='ArrowLeft'||event.key==='ArrowRight')imageViewer.navigate(event.key==='ArrowRight'?1:-1);else imageViewer.zoomBy(event.key==='+'?1:-1);return;}
+  if(modalType==='image-viewer'&&!event.target.matches('input,textarea,video,[contenteditable=true]')&&['ArrowLeft','ArrowRight','+','-'].includes(event.key)){event.preventDefault();if(event.key==='ArrowLeft'||event.key==='ArrowRight')imageViewer.navigate(event.key==='ArrowRight'?1:-1);else imageViewer.zoomBy(event.key==='+'?1:-1);return;}
+  if(modalType==='image-viewer'&&event.code==='Space'&&!event.target.matches('button,input,textarea')){event.preventDefault();void imageViewer.videoControls?.toggle();return;}
+  const mediaTab=event.target.closest('[data-action=expression-tab]');
+  if(mediaTab&&['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){event.preventDefault();const tabs=[...mediaTab.parentElement.querySelectorAll('[data-action=expression-tab]')],at=tabs.indexOf(mediaTab),next=event.key==='Home'?0:event.key==='End'?tabs.length-1:(at+(event.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;showExpressionPicker(popoverAnchor,{tab:tabs[next].dataset.tab,focusTab:true});return;}
   const category=event.target.closest('[data-action=emoji-category]');
-  if(category && ['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) {
-    event.preventDefault();const at=EMOJI_CATEGORIES.indexOf(category.dataset.category);
-    const next=event.key==='Home'?0:event.key==='End'?EMOJI_CATEGORIES.length-1:(at+(event.key==='ArrowRight'?1:-1)+EMOJI_CATEGORIES.length)%EMOJI_CATEGORIES.length;
-    changeEmojiCategory(EMOJI_CATEGORIES[next]);$(`#emoji-tab-${EMOJI_CATEGORIES[next]}`)?.focus();return;
+  if(category&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key)){
+    event.preventDefault();const buttons=[...category.parentElement.querySelectorAll('[data-action=emoji-category]')],at=buttons.indexOf(category),step={ArrowLeft:-1,ArrowRight:1,ArrowUp:-1,ArrowDown:1}[event.key],next=event.key==='Home'?0:event.key==='End'?buttons.length-1:Math.max(0,Math.min(buttons.length-1,at+step));changeEmojiCategory(buttons[next].dataset.category);buttons[next].focus({preventScroll:true});revealPickerSelection(buttons[next]);return;
+  }
+  const serverFilter=event.target.closest('[data-action=expression-server]');
+  if(serverFilter&&['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){
+    event.preventDefault();const buttons=[...serverFilter.parentElement.querySelectorAll('[data-action=expression-server]')],at=buttons.indexOf(serverFilter),next=event.key==='Home'?0:event.key==='End'?buttons.length-1:Math.max(0,Math.min(buttons.length-1,at+(event.key==='ArrowRight'?1:-1)));buttons[next].focus({preventScroll:true});revealPickerSelection(buttons[next]);return;
   }
   const emoji=event.target.closest('#emoji-category-grid button');
   if(emoji && ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key)) {
-    event.preventDefault();const grid=emoji.parentElement,buttons=[...grid.children],at=buttons.indexOf(emoji),columns=getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+    event.preventDefault();const grid=emoji.parentElement,buttons=[...grid.querySelectorAll('button[data-emoji]')],at=buttons.indexOf(emoji),columns=getComputedStyle(grid).gridTemplateColumns.split(' ').length;
     const next=event.key==='Home'?0:event.key==='End'?buttons.length-1:Math.max(0,Math.min(buttons.length-1,at+({ArrowLeft:-1,ArrowRight:1,ArrowUp:-columns,ArrowDown:columns})[event.key]));buttons[next]?.focus();return;
   }
   if (event.key === 'Escape' && document.querySelector('.media-expanded')) { document.querySelectorAll('.media-expanded').forEach(tile => tile.classList.remove('media-expanded')); if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {}); return; }
@@ -1609,7 +1680,6 @@ document.addEventListener('keydown', event => {
   if (event.target.id === 'message-input' && event.key === 'Enter' && !desktopEnter) closePopover();
   if (event.target.id === 'message-input' && $('#popover-root .mention-options') && ['ArrowDown','ArrowUp','Enter','Tab'].includes(event.key)) { event.preventDefault(); const buttons=[...$('#popover-root').querySelectorAll('[data-action=insert-mention]')];let index=buttons.findIndex(button=>button.classList.contains('selected'));if(event.key==='Enter'||event.key==='Tab'){buttons[Math.max(0,index)]?.click();return;} buttons.forEach(button=>button.classList.remove('selected'));index=(index+(event.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length;buttons[index]?.classList.add('selected');return; }
   if (event.target.id === 'message-input' && event.key === 'Enter' && desktopEnter && !event.shiftKey && !event.isComposing) { event.preventDefault(); sendMessage(); }
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && state.user) { event.preventDefault(); showSearch(); }
   if (event.key === 'Escape') {
     if ($('#popover-root').children.length) closePopover(true); else if ($('#modal-root').children.length) requestModalClose('escape'); else $('#app').classList.remove('sidebar-open', 'show-members');
   }
@@ -1739,11 +1809,53 @@ async function queueAttachments(files) {
     if(conversationId===state.activeConv)renderPending();
   }
 }
-function showGifPicker(anchor,{keyboard=false}={}) {
-  gifCatalog=[];gifPage={query:'',nextOffset:0,hasMore:false};
-  popover(uiHTML`<section class="gif-picker" aria-label="GIF picker"><div class="picker-heading"><strong>GIFs</strong><button type="button" class="icon-button" data-action="close-picker" aria-label="Close GIF picker">×</button></div><input id="gif-search" type="search" inputmode="search" maxlength="50" placeholder="Search GIPHY" aria-label="Search GIPHY" autocomplete="off" autocapitalize="off" spellcheck="false" ${state.config.giphyApiKey?'':'disabled'}><div class="gif-results" aria-live="polite"></div><button class="button-secondary gif-more" data-action="gif-more" hidden>Load more</button><a class="gif-attribution" href="https://giphy.com/" target="_blank" rel="noopener noreferrer">Powered by GIPHY</a></section>`,anchor,380);
-  if(state.config.giphyApiKey){if(keyboard||!navigator.maxTouchPoints)$('#gif-search')?.focus({preventScroll:true});loadGifResults();}
-  else $('#popover-root .gif-results').innerHTML=uiHTML`<p class="picker-empty">GIF search is unavailable on this server.</p>`;
+function canAttachExpressions() {
+  const server=UI.currentServer(state),channel=UI.activeConversation(state);
+  return !server||UI.hasServerPermission(server,'attachFiles')&&(channel?.allowAttachments!==false||UI.hasServerPermission(server,'bypassAttachmentRestrictions'));
+}
+function pickerLibrary(serverId=$('#popover-root .expression-picker')?.dataset.expressionServer||'all') {
+  const library=expressionLibrary(state);return serverId==='all'?library:{...library,expressions:library.expressions.filter(item=>item.serverId===serverId)};
+}
+function pickerEmoji(){return serverEmoji(pickerLibrary());}
+function showExpressionPicker(anchor,{tab='emoji',keyboard=false,focusTab=false,serverId=$('#popover-root .expression-picker')?.dataset.expressionServer||'all',category=$('#popover-root .emoji-picker')?.dataset.category||'Faces'}={}) {
+  if(!UI.canWrite(state))return;
+  const server=UI.currentServer(state),canUseGifs=canAttachExpressions()&&(!server||UI.hasServerPermission(server,'useExternalGifs'));
+  clearTimeout(gifSearchTimer);gifRequest?.abort();gifRequest=null;++gifRevision;gifCatalog=[];gifPage={query:'',nextOffset:0,hasMore:false};
+  const markup=expressionPicker({tab,server:expressionLibrary(state),serverId,category,canAttach:canAttachExpressions(),canUseGifs,giphyKey:state.config.giphyApiKey});
+  const existing=$('#popover-root .expression-picker');
+  if(existing){
+    const template=document.createElement('template');template.innerHTML=markup;const desired=template.content.firstElementChild;
+    existing.dataset.expressionTab=desired.dataset.expressionTab;existing.dataset.expressionServer=desired.dataset.expressionServer;
+    syncMarkup(existing.querySelector('.expression-tabs'),desired.querySelector('.expression-tabs').innerHTML);
+    const panel=existing.querySelector('.expression-panel'),next=desired.querySelector('.expression-panel');syncMarkup(panel,next.innerHTML);panel.setAttribute('aria-labelledby',next.getAttribute('aria-labelledby'));
+    const filter=existing.querySelector('.expression-server-filter'),nextFilter=desired.querySelector('.expression-server-filter');if(filter&&nextFilter){syncMarkup(filter,nextFilter.innerHTML);filter.hidden=nextFilter.hidden;}
+    positionPopover();
+  }
+  else popover(markup,anchor,CONFIG.expressionPickerWidth);
+  if(focusTab)$(`#expression-tab-${tab}`)?.focus({preventScroll:true});
+  else if(keyboard||!navigator.maxTouchPoints)$(tab==='gifs'?'#gif-search':tab==='stickers'?'#sticker-search':'#emoji-search')?.focus({preventScroll:true});
+  updateExpressionRail($('#popover-root'));
+  if(tab==='gifs'&&canUseGifs&&state.config.giphyApiKey)loadGifResults();
+}
+function chooseStatusEmoji(target,value,asset=null) {
+  const input=document.getElementById(target),hidden=document.getElementById(target+'-emoji');if(!input||!hidden)return;
+  hidden.value=value;const control=hidden.closest('.status-emoji-control'),user={customStatusEmoji:value,customStatusEmojiAsset:asset};
+  syncMarkup(control.querySelector('.status-emoji-choice'),statusEmojiMarkup(user)||icon('smile',22));control.querySelector('.status-emoji-clear').hidden=!value;
+  if(profileDraft&&input.closest('[data-form=profile]')){profileDraft.customStatus=input.value;profileDraft.customStatusEmoji=value;profileDraft.customStatusEmojiAsset=asset;updateProfileCard();}
+  hidden.dispatchEvent(new Event('input',{bubbles:true}));modalDirty=true;
+}
+async function uploadExpression(form,body) {
+  const serverId=state.activeServer,file=body.image,maximum=state.config.expressionLimits?.[body.kind+'Bytes']||(body.kind==='emoji'?8:32)*1024**2;
+  if(!(file instanceof File)||!file.size)throw new Error(t('Choose an image.'));
+  if(file.size>maximum)throw new Error(t(body.kind==='emoji'?'Choose an image up to 2 MB.':'Choose an image up to 8 MB.'));
+  const status=form.querySelector('#expression-upload-status');imageUploads++;imageUploadController=new AbortController();
+  try {
+    const uploaded=await uploadFile(file,{request,config:state.config,purpose:'expression',serverId,signal:imageUploadController.signal,onProgress:({progress})=>{if(status?.isConnected)status.textContent=`${t('Uploading')} · ${progress}%`;}});
+    await request(`/api/servers/${encodeURIComponent(serverId)}/expressions`,{method:'POST',body:{kind:body.kind,name:body.name,fileId:uploaded.id}});
+    await refreshWorkspace();modalDirty=false;
+    if(modalType==='server-settings'&&state.activeServer===serverId)showServerSettings('expressions',true);
+    toast(t('Emoji or sticker uploaded.'));
+  } finally {imageUploads--;imageUploadController=null;}
 }
 async function loadGifResults(append=false) {
   const input=$('#gif-search'),results=$('#popover-root .gif-results');
@@ -1769,16 +1881,17 @@ async function loadGifResults(append=false) {
 }
 function gifMarkup(gifs) {return gifs.map(gif=>uiHTML`<button data-action="pick-gif" data-id="${e(gif.id)}" aria-label="Send ${e(gif.title)}"><img src="${e(gif.preview)}" ${motionImageAttributes({...gif,url:gif.preview})} alt="${e(gif.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" width="160" height="104"><span>${e(gif.title)}</span></button>`).join('') || uiHTML`<p class="picker-empty">No GIFs found. Try another search.</p>`;}
 function changeEmojiCategory(category) {
-  const picker=$('#popover-root .emoji-picker');if(!picker || !EMOJI_CATEGORIES.includes(category))return;
-  picker.dataset.category=category;$('#emoji-search').value='';$('#emoji-result-status').textContent='';
-  for(const tab of picker.querySelectorAll('[role=tab]')){const selected=tab.dataset.category===category;tab.setAttribute('aria-selected',String(selected));tab.tabIndex=selected?0:-1;}
-  const grid=$('#emoji-category-grid');grid.innerHTML=emojiGrid(category,picker.dataset.emojiAction,picker.dataset.messageId);grid.removeAttribute('aria-label');grid.setAttribute('aria-labelledby',`emoji-tab-${category}`);grid.scrollTop=0;
+  const picker=$('#popover-root .emoji-picker');if(!picker || !emojiCategories(pickerEmoji(),picker.dataset.includeCustom==='true').includes(category))return;
+  picker.dataset.category=category;$('#emoji-search').value='';$('#emoji-result-status').textContent='';picker.querySelector('.emoji-category-name').textContent=t(category==='Server'?'Custom':category);
+  for(const button of picker.querySelectorAll('[data-action=emoji-category]')){const selected=button.dataset.category===category;button.setAttribute('aria-selected',String(selected));button.tabIndex=selected?0:-1;}
+  const grid=$('#emoji-category-grid');syncMarkup(grid,emojiGrid(category,picker.dataset.emojiAction,picker.dataset.messageId,'',pickerEmoji()));grid.removeAttribute('aria-label');grid.setAttribute('aria-labelledby','emoji-tab-'+category);grid.scrollTop=0;
 }
-function updateEmojiSearch() {
+function updateEmojiSearch(limit=EMOJI_SEARCH_CONFIG.pageSize) {
   const picker=$('#popover-root .emoji-picker'),input=$('#emoji-search'),grid=$('#emoji-category-grid');if(!picker||!input||!grid)return;
-  const query=input.value.trim(),category=picker.dataset.category||t('Faces'),count=searchEmoji(query,category).length;
-  grid.innerHTML=emojiGrid(category,picker.dataset.emojiAction,picker.dataset.messageId,query);grid.scrollTop=0;
-  if(query){grid.removeAttribute('aria-labelledby');grid.setAttribute('aria-label',t('Emoji search results'));}else{grid.removeAttribute('aria-label');grid.setAttribute('aria-labelledby',`emoji-tab-${category}`);}
+  const query=input.value.trim(),category=picker.dataset.category||t('Faces'),count=(category==='Server'&&!query?0:searchEmoji(query,category).length)+(query||category==='Server'?pickerEmoji().filter(item=>!query||query.toLowerCase().split(/\s+/).every(term=>item.name.includes(term))).length:0);
+  syncMarkup(grid,emojiGrid(category,picker.dataset.emojiAction,picker.dataset.messageId,query,pickerEmoji(),limit));if(limit===EMOJI_SEARCH_CONFIG.pageSize)grid.scrollTop=0;
+  if(query){grid.removeAttribute('aria-labelledby');grid.setAttribute('aria-label',t('Emoji search results'));}else{grid.removeAttribute('aria-label');grid.setAttribute('aria-labelledby','emoji-tab-'+category);}
+  picker.querySelector('.emoji-category-name').textContent=t(query?'Search results':category==='Server'?'Custom':category);
   $('#emoji-result-status').textContent=query?`${count} ${count===1?'emoji':'emojis'} found`:'';
 }
 function showBlockConfirmation(id) {
@@ -1911,7 +2024,7 @@ function bindChatScroll() {chatScroll.bind(isBoard()?null:$('#message-scroll'));
 
 async function saveModalDrafts() {
   if(modalType==='settings') {
-    const {user}=await request('/api/profile',{method:'PATCH',body:{displayName:profileDraft.displayName,bio:profileDraft.bio,pronouns:profileDraft.pronouns,customStatus:profileDraft.customStatus||'',avatar:profileDraft.avatar,avatarCrop:profileDraft.avatarCrop,banner:profileDraft.banner,bannerCrop:profileDraft.bannerCrop}});
+    const {user}=await request('/api/profile',{method:'PATCH',body:{displayName:profileDraft.displayName,bio:profileDraft.bio,pronouns:profileDraft.pronouns,customStatus:profileDraft.customStatus||'',customStatusEmoji:profileDraft.customStatusEmoji||'',avatar:profileDraft.avatar,avatarCrop:profileDraft.avatarCrop,banner:profileDraft.banner,bannerCrop:profileDraft.bannerCrop}});
     state.user={...state.user,...user};state.users=state.users.map(item=>item.id===user.id?state.user:item);profileDirty=false;
   } else if(modalType==='server-settings') {
     if(serverGeneralDirty) {await request(`/api/servers/${serverDraft.id}`,{method:'PATCH',body:{name:serverDraft.name,description:serverDraft.description,rules:serverDraft.rules,welcomeMessage:serverDraft.welcomeMessage,welcomeChannelId:serverDraft.welcomeChannelId,joinMessage:serverDraft.joinMessage,joinMessageIcon:serverDraft.joinMessageIcon,joinMessageIconCrop:serverDraft.joinMessageIconCrop,defaultNotifications:serverDraft.defaultNotifications,icon:serverDraft.icon,iconCrop:serverDraft.iconCrop,banner:serverDraft.banner,bannerCrop:serverDraft.bannerCrop,publicListing:Boolean(serverDraft.publicListing)}});serverGeneralDirty=false;}
@@ -1934,19 +2047,19 @@ function setImageProgress(label,{percent=0,paused=false}) {
 window.addEventListener('storage',event=>{if(event.key===CONFIG.preferencesKey){preferences={...DEFAULT_PREFERENCES,...readLocal(CONFIG.preferencesKey,{})};state.collapsedCategories=preferences.collapsedCategories;applyPreferences();refreshSettingsControls();}});
 
 
-async function saveCustomStatus(customStatus, form) {
+async function saveCustomStatus(customStatus, form,customStatusEmoji) {
   if (!form || form.dataset.saving === 'true') return;
   form.dataset.saving = 'true';
   const controls = [...form.querySelectorAll('input, button')];
   for (const control of controls) control.disabled = true;
   try {
-    const { user } = await request('/api/profile', { method: 'PATCH', body: { customStatus } });
+    const { user } = await request('/api/profile', { method: 'PATCH', body: { customStatus,...(customStatusEmoji===undefined?{}:{customStatusEmoji}) } });
     state.user = { ...state.user, ...user };
     const at = state.users.findIndex(item => item.id === user.id);
     if (at >= 0) state.users[at] = user; else state.users.push(user);
     if (form.isConnected && modalType === 'custom-status') { modalDirty = false; closeModal(); }
     renderChrome(); patchUserPresence(user);
-    toast(user.customStatus ? t('Custom status updated.') : t('Custom status cleared.'));
+    toast(user.customStatus||user.customStatusEmoji ? t('Custom status updated.') : t('Custom status cleared.'));
   } finally {
     delete form.dataset.saving;
     for (const control of controls) control.disabled = false;
@@ -1960,10 +2073,10 @@ function patchUserPresence(user) {
     for(const value of ['online','idle','dnd','invisible','offline'])node.classList.toggle(`presence-${value}`,value===status);
     node.dataset.tooltip=`${user.displayName || user.username || t('Nexus user')} · ${UI.statusLabel(status)}`;node.querySelector('.presence-ring').setAttribute('aria-label',UI.statusLabel(status));if(node.hasAttribute('tabindex'))node.setAttribute('aria-label',node.dataset.tooltip);
   }
-  for(const node of document.querySelectorAll(`[data-presence-label="${CSS.escape(user.id)}"]`)){node.textContent=user.customStatus || UI.statusLabel(status);node.title=user.customStatus || '';node.dataset.customStatusHeader=String(Boolean(user.customStatus));}
+  for(const node of document.querySelectorAll(`[data-presence-label="${CSS.escape(user.id)}"]`)){if(user.customStatusEmoji)syncMarkup(node,UI.statusContent(user,UI.statusLabel(status)));else node.textContent=user.customStatus||UI.statusLabel(status);node.title=user.customStatus || '';node.dataset.customStatusHeader=String(Boolean(user.customStatus||user.customStatusEmoji));}
   for(const node of document.querySelectorAll(`[data-custom-status="${CSS.escape(user.id)}"]`)){
     if(node.closest('#profile-card-content'))continue;
-    node.textContent=user.customStatus || '';node.title=user.customStatus || '';node.hidden=!user.customStatus;
+    if(user.customStatusEmoji)syncMarkup(node,UI.statusContent(user));else node.textContent=user.customStatus||'';node.title=user.customStatus||'';node.hidden=!(user.customStatus||user.customStatusEmoji);
   }
   for(const node of document.querySelectorAll(`[data-user-badges="${CSS.escape(user.id)}"]`)){if(node.closest('#profile-card-content'))continue;const template=document.createElement('template');template.innerHTML=UI.badgesMarkup(user);syncMarkup(node,template.content.firstElementChild.innerHTML);}
   for(const node of document.querySelectorAll(`[data-user-name="${CSS.escape(user.id)}"]`))if(!node.closest('#profile-card-content'))node.textContent=user.displayName;

@@ -1,22 +1,18 @@
 {
-  "version": "2.59.0",
-  "summary": "Faster conversations and stronger safeguards for a growing Nexus.",
+  "version": "2.63.2",
+  "summary": "Roomier emoji browsing and cleaner controls.",
   "items": [
     {
-      "title": "Faster message history",
-      "body": "Conversations open with fewer database queries, and member lists load more efficiently in larger communities."
+      "title": "More space for emoji",
+      "body": "A compact category strip and a taller responsive picker leave more room for emoji. Arrows, scrolling and keyboard navigation reach every category."
     },
     {
-      "title": "More reliable uploads",
-      "body": "Simultaneous uploads share server capacity more fairly, recover safely after interruptions, and stop before storage becomes critically low."
+      "title": "Find your shortcuts",
+      "body": "Search keyboard shortcuts by action name or assigned keys. Your filter stays in place while you change a binding."
     },
     {
-      "title": "Stronger account protection",
-      "body": "Successful sign-ins gradually upgrade existing password protection without changing your password, with bounded authentication work during busy periods."
-    },
-    {
-      "title": "Consistent blocking privacy",
-      "body": "Reaction visibility now respects blocks in both directions, including live updates."
+      "title": "Balanced status and media controls",
+      "body": "Status emoji clear buttons sit over the corner again, without using extra text space. Viewer icons, titles and media edges share consistent alignment."
     }
   ]
 }

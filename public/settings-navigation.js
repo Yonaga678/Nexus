@@ -7,12 +7,12 @@ import { CONFIG } from './config.js';
 // and the settings navigation media query in styles.css.
 export const ACCOUNT_SETTINGS_TABS = Object.freeze([
   ['profile', 'Your profile'], ['media', 'Voice & video'],
-  ['preferences', 'Preferences'], ['appearance', 'Appearance'],
+  ['preferences', 'Preferences'], ['shortcuts', 'Shortcuts'], ['appearance', 'Appearance'],
   ['blocked', 'Blocked users'], ['account', 'Account'],
 ]);
 const NAV_ICONS = Object.freeze({
-  profile: 'user', media: 'video', preferences: 'settings', appearance: 'sparkle',
-  blocked: 'ban', account: 'shield', general: 'settings', permissions: 'lock',
+  shortcuts:'keyboard', profile: 'user', media: 'video', preferences: 'settings', appearance: 'sparkle',
+  blocked: 'ban', account: 'shield', expressions:'smile', general: 'settings', permissions: 'lock',
   channels: 'hash', categories: 'folder', roles: 'shield', members: 'people',
   moderation: 'shield', audit: 'list', overview: 'edit', behavior: 'settings',
 });

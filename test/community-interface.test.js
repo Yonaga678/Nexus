@@ -2,8 +2,12 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {resolvePermissions}=require('../server/permissions');
-const PUBLIC=path.join(__dirname,'../public'),urls=new Map();
-function sourceURL(name){if(urls.has(name))return urls.get(name);let source=fs.readFileSync(path.join(PUBLIC,name),'utf8');for(const relative of new Set([...source.matchAll(/['"](.\/[^'"\n]+\.js)['"]/g)].map(match=>match[1]))){const target=path.posix.normalize(path.posix.join(path.posix.dirname(name),relative)),url=JSON.stringify(sourceURL(target));source=source.split("'"+relative+"'").join(url).split('"'+relative+'"').join(url);}const result='data:text/javascript;base64,'+Buffer.from(source).toString('base64');urls.set(name,result);return result;}
+function sourceURL(name) {
+ // The shared browser-test hook copies modules once and preserves real ESM identity.
+ const directory=process.env.NEXUS_TEST_BROWSER_MODULES;
+ if(!directory)throw new Error('Run browser module tests with npm test.');
+ return require('node:url').pathToFileURL(path.join(directory,name)).href;
+}
 const load=name=>import(sourceURL(name));
 function fixture(){const user={id:'u_owner',username:'owner',displayName:'Owner',status:'online',badges:[],createdAt:'2026-01-01'},channel={id:'c_general',name:'general',type:'text',topic:'**Hello** #general',allowedRoleIds:[]},server={id:'s_community',name:'Community',role:'owner',ownerId:user.id,rules:'# Rules\n\nBe kind.\n\n## Channels\nRead #general.',memberCount:2,channels:[channel],roles:[],members:[{userId:user.id,role:'owner',roleIds:[]}],categories:[{id:'cat_first',name:'First',position:0},{id:'cat_second',name:'Second',position:1}]};return {user,users:[user],servers:[server],dms:[],activeServer:server.id,activeConv:channel.id,config:{maxProfileBytes:5*1024**3,maxServerRulesLength:32000,maxRoleNameLength:32},messages:[],voice:[],collapsedCategories:{}};}
 test('category menus support creation, rename, move and confirmed deletion under category permission',async()=>{
@@ -53,8 +57,8 @@ test('preferences retain notification connection details and hide redundant soun
   const media=mediaSettingsMarkup();assert.ok(media.includes('data-audio-meter="microphone"'));assert.ok(!media.includes('media-test-microphone'));assert.ok(media.includes('Test speakers'));
 });
 test('theme options are separate from color and donation is one labelled external link in account settings',async()=>{
-  const ui=await load('ui.js'),{THEMES,themeOptionsMarkup}=await load('themes.js'),state=fixture();assert.equal(Object.keys(THEMES).length,2);const appearance=ui.appearanceMarkup({palette:'ruby',theme:'orbit'});assert.ok(appearance.includes('Interface color'));assert.ok(appearance.includes('Interface theme'));assert.ok(themeOptionsMarkup('orbit').includes('data-theme="orbit" aria-pressed="true"'));
-  const settings=ui.settingsMarkup(state,'profile',{palette:'coral'},state.user);assert.equal((settings.match(/href="https:\/\/revolut.me\/norbertbaricz"/g)||[]).length,1);assert.ok(settings.includes('rel="noopener noreferrer"'));assert.ok(settings.includes('Support Nexus'));
+  const ui=await load('ui.js'),{THEMES,themeOptionsMarkup}=await load('themes.js'),state=fixture();assert.equal(Object.keys(THEMES).length,2);const appearance=ui.appearanceMarkup({colorMode:'light',theme:'orbit'});assert.ok(appearance.includes('Color mode'));assert.ok(appearance.includes('Interface theme'));assert.ok(themeOptionsMarkup('orbit').includes('data-theme="orbit" aria-pressed="true"'));
+  const settings=ui.settingsMarkup(state,'profile',{colorMode:'dark'},state.user);assert.equal((settings.match(/href="https:\/\/revolut.me\/norbertbaricz"/g)||[]).length,1);assert.ok(settings.includes('rel="noopener noreferrer"'));assert.ok(settings.includes('Support Nexus'));
 });
 test('blocked-user search accepts @usernames and bounds result rendering for a large saved list',async()=>{
   const {blockedResultsMarkup}=await load('people-settings.js'),users=Array.from({length:1000},(_,i)=>({id:'u_'+i,username:'blocked'+i,displayName:'Blocked '+i}));assert.equal((blockedResultsMarkup(users).match(/data-action="unblock-user"/g)||[]).length,20);

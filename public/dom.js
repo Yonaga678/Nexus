@@ -1,3 +1,4 @@
+import { preserveInlineVideo } from './inline-video.js';
 import { preserveMotionSource } from './animated-media.js';
 
 // Preserve live nodes, focus, scroll and image decoders during message and chrome updates.
@@ -13,6 +14,7 @@ function compatible(a,b){return a?.nodeType===b.nodeType&&(a.nodeType!==1||a.tag
 function patchNode(current,desired) {
   if(current.nodeType!==1){if(current.nodeValue!==desired.nodeValue)current.nodeValue=desired.nodeValue;return;}
   preserveMotionSource(current,desired);
+  preserveInlineVideo(current,desired);
   for(const attribute of [...current.attributes]){
     const editorHeight = current.tagName==='TEXTAREA' && current.id==='message-input' && attribute.name==='style' && current.style.height;
     if(!desired.hasAttribute(attribute.name) && !editorHeight)current.removeAttribute(attribute.name);

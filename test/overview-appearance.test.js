@@ -31,14 +31,23 @@ test('overview and real last channels survive navigation storage while inaccessi
  state.lastChannels=history;const values=new Map(),storage={getItem:key=>values.get(key),setItem:(key,value)=>values.set(key,value)};saveNavigation(state,{local:storage,session:null});assert.deepEqual(readNavigation(state.user.id,{local:storage,session:null}).lastChannels,history);
  assert.equal(lastServerChannel(server,{[server.id]:'c_one'}).id,'c_one');server.channels=[];assert.deepEqual(validChannelHistory(state.servers,{[server.id]:'c_one'}),{});assert.equal(lastServerChannel(server,{}),null);
 });
-test('appearance exposes the original palette first, five colors and only Nexus/Orbit',async()=>{
- const {PALETTES,paletteTokens}=await browser('appearance.js'),{THEMES}=await browser('themes.js');assert.deepEqual(Object.keys(THEMES),['nexus','orbit']);assert.deepEqual(Object.keys(PALETTES),['coral','blue','violet','green','slate']);assert.equal(PALETTES.coral.name,'Original');assert.equal(paletteTokens('coral')['--accent'],'#ff8c84');
- for(const palette of Object.keys(PALETTES))for(const theme of Object.keys(THEMES))assert.deepEqual(normalizePreferences({palette,theme}),{palette,theme});
-});
-test('older saved colors and removed themes normalize consistently without rejecting an older open client',async()=>{
- const {enforcePreferences}=await browser('preferences.js');
- for(const palette of ['teal','gold','rose','ruby','ember','citrus','mint','arctic','indigo','plum','sand'])for(const theme of ['dusk','mono']){
-  const server=normalizePreferences({palette,theme});assert.equal(server.theme,'nexus');assert.ok(['coral','blue','violet','green','slate'].includes(server.palette));const client=enforcePreferences({palette,theme});assert.equal(client.palette,server.palette);assert.equal(client.theme,server.theme);
+test('appearance accepts Dark and Light with either workspace layout',async()=>{
+ const {COLOR_MODES}=await browser('appearance.js'),{THEMES}=await browser('themes.js');
+ assert.deepEqual(Object.keys(COLOR_MODES),['dark','light']);
+ assert.deepEqual(Object.keys(THEMES),['nexus','orbit']);
+ for(const colorMode of Object.keys(COLOR_MODES))for(const theme of Object.keys(THEMES)){
+  assert.deepEqual(normalizePreferences({colorMode,theme}),{colorMode,theme});
  }
- assert.throws(()=>normalizePreferences({palette:'made-up'}));assert.throws(()=>normalizePreferences({theme:'made-up'}));
+});
+test('legacy palettes leave Dark as the default and cannot override an explicit Light mode',async()=>{
+ const {SYNC_DEFAULTS,enforcePreferences}=await browser('preferences.js');
+ for(const palette of ['coral','blue','violet','green','slate','teal','gold','rose','ruby','ember','citrus','mint','arctic','indigo','plum','sand']){
+  const server=normalizePreferences({palette,theme:'dusk',colorMode:'light'});
+  assert.deepEqual(server,{theme:'nexus',colorMode:'light'});
+  const client=enforcePreferences({...SYNC_DEFAULTS,palette,theme:'mono'});
+  assert.equal(client.theme,'nexus');assert.equal(client.colorMode,'dark');assert.equal(Object.hasOwn(client,'palette'),false);
+ }
+ assert.throws(()=>normalizePreferences({palette:'made-up'}));
+ assert.throws(()=>normalizePreferences({colorMode:'made-up'}));
+ assert.throws(()=>normalizePreferences({theme:'made-up'}));
 });

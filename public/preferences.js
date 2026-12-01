@@ -1,11 +1,24 @@
-import { normalizePalette } from './appearance.js';
+import {normalizeShortcuts} from './shortcut-model.js';
+import { normalizeColorMode } from './appearance.js';
 import { normalizeTheme } from './themes.js';
 import { CONFIG } from './config.js';
 import { normalizeLanguage, normalizeTimeFormat } from './i18n.js';
 
-export const SYNC_DEFAULTS=Object.freeze({palette:'coral',theme:'nexus',showScrollbars:true,sounds:true,soundVolume:100,motion:true,gestures:true,mediaLayout:'grid',forumLayout:'grid',showTypingIndicators:true,sendTypingIndicators:true,showMessageTimestamps:true,spellcheck:true,spoilerUploads:false,language:'en',timeFormat:'24h',updateAnnouncements:true,seenReleaseVersion:''});
+export const SYNC_DEFAULTS=Object.freeze({colorMode:'dark',theme:'nexus',showScrollbars:true,sounds:true,soundVolume:100,videoVolume:1,videoMuted:false,motion:true,gestures:true,mediaLayout:'grid',forumLayout:'grid',showTypingIndicators:true,sendTypingIndicators:true,showMessageTimestamps:true,spellcheck:true,spoilerUploads:false,language:'en',timeFormat:'24h',updateAnnouncements:true,seenReleaseVersion:'',shortcuts:Object.freeze({})});
 export const FIXED_PREFERENCES=Object.freeze({sounds:true,soundVolume:100,gestures:true});
-export const enforcePreferences=values=>({...values,...FIXED_PREFERENCES,...(Object.hasOwn(values,'palette')?{palette:normalizePalette(values.palette)}:{}),...(Object.hasOwn(values,'theme')?{theme:normalizeTheme(values.theme)}:{}),...(Object.hasOwn(values,'language')?{language:normalizeLanguage(values.language)}:{}),...(Object.hasOwn(values,'timeFormat')?{timeFormat:normalizeTimeFormat(values.timeFormat)}:{})});
+export function enforcePreferences(values) {
+  const result = { ...values, ...FIXED_PREFERENCES };
+  delete result.palette;
+  if (Object.hasOwn(values, 'colorMode')) result.colorMode = normalizeColorMode(values.colorMode);
+  if (Object.hasOwn(values, 'theme')) result.theme = normalizeTheme(values.theme);
+  if (Object.hasOwn(values, 'language')) result.language = normalizeLanguage(values.language);
+  if (Object.hasOwn(values, 'timeFormat')) result.timeFormat = normalizeTimeFormat(values.timeFormat);
+  if(Object.hasOwn(values,'videoVolume'))result.videoVolume=typeof values.videoVolume==='number'&&Number.isFinite(values.videoVolume)?Math.round(Math.min(1,Math.max(0,values.videoVolume))*100)/100:1;
+  if(Object.hasOwn(values,'videoMuted'))result.videoMuted=values.videoMuted===true;
+  if(Object.hasOwn(values,'shortcuts'))result.shortcuts=normalizeShortcuts(values.shortcuts);
+  return result;
+}
+const equalPreference=(a,b)=>a===b||Boolean(a&&b&&typeof a==='object'&&typeof b==='object'&&JSON.stringify(Object.fromEntries(Object.entries(a).sort()))===JSON.stringify(Object.fromEntries(Object.entries(b).sort())));
 const select=values=>Object.fromEntries(Object.keys(SYNC_DEFAULTS).filter(key=>Object.hasOwn(values,key)).map(key=>[key,values[key]]));
 const mutable=values=>Object.fromEntries(Object.entries(select(enforcePreferences(values))).filter(([key])=>!Object.hasOwn(FIXED_PREFERENCES,key)));
 const read=key=>{try{return JSON.parse(localStorage.getItem(key));}catch{return null;}};
@@ -29,7 +42,7 @@ export class PreferenceSync {
   }
   queue(values) {
     if(!this.userId)return;
-    for(const [key,value] of Object.entries(mutable(values))) {if(value===this.remote[key]&&(!this.flight||!Object.hasOwn(this.flight,key)||this.flight[key]===value))delete this.pending[key];else if(value!==({...this.remote,...this.pending})[key])this.pending[key]=value;}
+    for(const [key,value] of Object.entries(mutable(values))) {if(equalPreference(value,this.remote[key])&&(!this.flight||!Object.hasOwn(this.flight,key)||equalPreference(this.flight[key],value)))delete this.pending[key];else if(!equalPreference(value,({...this.remote,...this.pending})[key]))this.pending[key]=value;}
     this.persist();this.status();if(Object.keys(this.pending).length)this.schedule();
   }
   status(){this.onStatus(!Object.keys(this.pending).length?'synced':navigator.onLine===false?'offline':this.busy?'saving':'pending');}

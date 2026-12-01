@@ -25,3 +25,14 @@ export function lastServerChannel(server, history) {
   const id = history && Object.hasOwn(history, server.id) ? history[server.id] : null;
   return server.channels.find(channel => channel.id === id) || null;
 }
+
+// Reveal the selected channel inside its own scroll surface, without moving the page.
+export function revealSidebarSelection(root,conversationId,overview=false) {
+ const surface=root?.querySelector('.sidebar-scroll');if(!surface||!surface.clientHeight)return false;
+ const item=[...surface.querySelectorAll(overview?'[data-action=community-home]':'[data-action=conversation]')].find(node=>overview||node.dataset.id===conversationId);
+ if(!item||!item.getClientRects().length)return false;
+ const box=item.getBoundingClientRect(),bounds=surface.getBoundingClientRect(),gap=8;
+ if(box.top<bounds.top+gap)surface.scrollTop-=bounds.top+gap-box.top;
+ else if(box.bottom>bounds.bottom-gap)surface.scrollTop+=box.bottom-bounds.bottom+gap;
+ return true;
+}

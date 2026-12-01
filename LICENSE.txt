@@ -10,3 +10,8 @@ Under this license, you are strictly prohibited from:
 The Software is provided for personal, non-commercial use only (if made publicly available for download). You may use the software as an end-user, but you may not use the source code to create derivative works.
 
 WARNING: Any unauthorized reproduction, modification, or distribution of this Software is strictly prohibited and constitutes a direct violation of international copyright laws. Unauthorized use will result in immediate legal action, including but not limited to DMCA takedown notices, civil liability for damages, and potential criminal prosecution.
+
+Third-party artwork
+
+Twemoji SVG artwork in public/assets/emoji/twemoji-17.0.3/ is copyright Twitter, Inc. and other contributors and is licensed separately under CC BY 4.0. The restrictions above do not replace its license. Attribution, source links and full notices accompany the artwork in that directory.
+

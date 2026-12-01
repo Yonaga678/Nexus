@@ -18,10 +18,10 @@ export class Tooltips {
     this.node.setAttribute('role', 'tooltip'); this.node.hidden = true; root.body.append(this.node);
     root.addEventListener('pointerover', event => { if (event.pointerType !== 'touch') this.open(event.target, false); });
     root.addEventListener('pointerout', event => { if (this.anchor && !this.anchor.contains(event.relatedTarget)) this.hide(); });
-    root.addEventListener('focusin', event => this.open(event.target, true));
+    root.addEventListener('focusin', event => {if(!this.touchInteraction)this.open(event.target,true);});
     root.addEventListener('focusout', () => this.hide());
-    root.addEventListener('pointerdown', () => this.hide(), true);
-    root.addEventListener('keydown', event => { if (event.key === 'Escape') this.hide(); }, true);
+    root.addEventListener('pointerdown', event => {this.touchInteraction=event.pointerType==='touch';this.hide();}, true);
+    root.addEventListener('keydown', event => { this.touchInteraction=false;if (event.key === 'Escape') this.hide(); }, true);
     root.addEventListener('scroll', () => this.hide(), true);
     globalThis.addEventListener('resize', () => this.hide());
     this.observer = new MutationObserver(() => { if (this.anchor && !this.anchor.isConnected) this.hide(); });
@@ -35,7 +35,7 @@ export class Tooltips {
     this.hide(); this.anchor = anchor; this.originalTitle = anchor.getAttribute('title');
     if (!this.label()) { this.anchor = null; this.originalTitle = null; return; }
     anchor.removeAttribute('title');
-    this.anchorObserver.observe(anchor, { attributes: true, attributeFilter: ['data-tooltip', 'aria-label', 'title'] });
+    this.anchorObserver.observe(anchor, { attributes: true, attributeFilter: ['data-tooltip', 'aria-label', 'title','aria-expanded'] });
     this.timer = setTimeout(() => this.show(), immediate ? 0 : CONFIG.tooltipDelayMs);
   }
   refresh() {
@@ -45,6 +45,7 @@ export class Tooltips {
     if (!this.node.hidden) this.show();
   }
   show() {
+    if(this.anchor?.getAttribute('role')==='combobox'&&this.anchor.getAttribute('aria-expanded')==='true'){this.hide();return;}
     if (!this.anchor?.isConnected) { this.hide(); return; }
     const label = this.label(); if (!label) { this.hide(); return; }
     this.node.textContent = label; this.node.hidden = false;

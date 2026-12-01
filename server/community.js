@@ -38,7 +38,7 @@ function installCommunity(app, ctx) {
   app.post('/api/servers/:id/transfer', auth, (req, res) => {
     owner(req.params.id, req.userId); const target = member(req.params.id, req.body.userId);
     if (target.userId === req.userId) throw new HttpError(400, 'Choose another member.');
-    transaction(db, () => { db.prepare("UPDATE members SET role='member' WHERE serverId=? AND userId=?").run(req.params.id, req.userId); db.prepare("UPDATE members SET role='owner' WHERE serverId=? AND userId=?").run(req.params.id, target.userId); db.prepare('UPDATE servers SET ownerId=? WHERE id=?').run(target.userId, req.params.id); });
+    transaction(db, () => { db.prepare("UPDATE members SET role='member' WHERE serverId=? AND userId=?").run(req.params.id, req.userId); db.prepare("UPDATE members SET role='owner' WHERE serverId=? AND userId=?").run(req.params.id, target.userId); db.prepare('UPDATE servers SET ownerId=? WHERE id=?').run(target.userId, req.params.id); db.prepare("UPDATE files SET ownerId=? WHERE serverId=? AND purpose='expression' AND id IN (SELECT fileId FROM server_expressions WHERE serverId=?)").run(target.userId,req.params.id,req.params.id); });
     audit(req.params.id, req.userId, 'ownership.transferred', target.userId); refreshServerAccess(req.params.id); updateWorkspace(serverUsers(req.params.id)); ctx.refreshUserBadges([req.userId,target.userId]); res.json({ ok: true });
   });
   app.get('/api/servers/:id/moderation', auth, (req,res)=>{

@@ -94,9 +94,9 @@ test('owner display is customizable but cannot be granted as a normal role or ed
   assert.equal((await api('/api/servers/'+space.id+'/members/'+member.id+'/roles',{cookie:owner.cookie,method:'PUT',body:{roleIds:['__owner__']}})).status,400);
   assert.equal((await patch('/api/servers/'+space.id+'/owner-role',owner.cookie,{permissions:['manageServer']})).status,400);
 });
-test('themes, palette and scrollbar visibility are independent account settings across sessions',async()=>{
-  const changed=await patch('/api/preferences',member.cookie,{preferences:{theme:'orbit',palette:'ruby',showScrollbars:false}});assert.equal(changed.status,200);assert.equal(changed.data.preferences.theme,'orbit');assert.equal(changed.data.preferences.palette,'coral');assert.equal(changed.data.preferences.showScrollbars,false);
-  const login=await post('/api/auth/login',null,{username:member.username,password:PASSWORD}),saved=await api('/api/preferences',{cookie:login.cookie});assert.equal(saved.data.preferences.theme,'orbit');assert.equal(saved.data.preferences.showScrollbars,false);
+test('themes, color mode and scrollbar visibility are independent account settings across sessions',async()=>{
+  const changed=await patch('/api/preferences',member.cookie,{preferences:{theme:'orbit',colorMode:'light',showScrollbars:false}});assert.equal(changed.status,200);assert.equal(changed.data.preferences.theme,'orbit');assert.equal(changed.data.preferences.colorMode,'light');assert.equal(changed.data.preferences.showScrollbars,false);
+  const login=await post('/api/auth/login',null,{username:member.username,password:PASSWORD}),saved=await api('/api/preferences',{cookie:login.cookie});assert.equal(saved.data.preferences.theme,'orbit');assert.equal(saved.data.preferences.colorMode,'light');assert.equal(saved.data.preferences.showScrollbars,false);
   assert.equal((await patch('/api/preferences',member.cookie,{preferences:{theme:'https://untrusted.example/theme.css'}})).status,400);
 });
 test('moderation search returns bounded pages and accepts @username without exposing access to ordinary members',async()=>{

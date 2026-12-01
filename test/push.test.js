@@ -120,7 +120,7 @@ test('host keys persist privately and reopening schema eleven preserves existing
   const initial = openDatabase(filename); initial.prepare('INSERT INTO users(id,username,displayName,passwordHash,createdAt) VALUES (?,?,?,?,?)').run('u_keep', 'keep_push', 'Existing account', 'existing-fixture-hash', new Date().toISOString());
   initial.exec('DROP TABLE push_outbox;DROP TABLE push_subscriptions;PRAGMA user_version=11;'); initial.close();
   const config = { ...CONFIG, databasePath: filename, uploadPath: path.join(folder, 'uploads'), publicOrigin: 'https://nexus.example.test' };
-  const one = createApp(config, { pushAutoStart: false }); const key = one.push.status().applicationServerKey; assert.equal(one.db.prepare('PRAGMA user_version').get().user_version, 18); one.close();
+  const one = createApp(config, { pushAutoStart: false }); const key = one.push.status().applicationServerKey; assert.equal(one.db.prepare('PRAGMA user_version').get().user_version,20); one.close();
   const two = createApp(config, { pushAutoStart: false }); assert.equal(two.push.status().applicationServerKey, key); assert.equal(two.db.prepare('SELECT passwordHash FROM users WHERE id=?').get('u_keep').passwordHash, 'existing-fixture-hash'); assert.equal(two.db.prepare('PRAGMA foreign_key_check').all().length, 0); two.close();
 });
 

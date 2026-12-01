@@ -5,12 +5,12 @@ export const ANIMATED_MEDIA_CONFIG = Object.freeze({
   maxPosterEdge: 1280, maxPosterPixels: 1280 * 720, posterQuality: 0.82,
   cacheEntries: 48, cacheBytes: 12 * 1024 ** 2, concurrency: 2,
   idleTimeoutMs: 180, imageTimeoutMs: 10000,
-  sourceDecodeMs: 4000, sourceDecodeConcurrency: 4,
+  sourceDecodeMs: 15000, sourceDecodeConcurrency: 4,
 });
 const FALLBACK = 'data:image/svg+xml,' + encodeURIComponent(uiHTML`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="100%" height="100%" fill="#25252b"/><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" font-family="sans-serif" font-size="24" fill="#b7b7c4">GIF</text></svg>`);
 
 export function mediaCanPlay({ motion = true, systemReduced = false, hidden = false, visible = true, hovered = false, focused = false, pressed = false }) {
-  return !hidden && visible && (motion && !systemReduced || hovered || focused || pressed);
+  return !hidden && visible && motion && !systemReduced;
 }
 export function giphyIdentity(source) {
   try {
@@ -55,6 +55,7 @@ export function preserveMotionSource(current, desired) {
   if (next.kind !== record.kind || next.source !== record.source) return;
   if (record.kind === 'image') desired.setAttribute('src', record.applied);
   else desired.style.setProperty('--artwork-src', `url("${record.applied}")`);
+  for(const name of ['--motion-width','--motion-aspect']){const value=current.style?.getPropertyValue(name);if(value)desired.style.setProperty(name,value);}
   if (current.hasAttribute('data-motion-state')) desired.setAttribute('data-motion-state', current.getAttribute('data-motion-state'));
 }
 
@@ -70,6 +71,7 @@ export class AnimatedMedia {
     this.system = win.matchMedia('(prefers-reduced-motion: reduce)');
     this.system.addEventListener('change', () => this.updateAll(), { signal });
     this.doc.addEventListener('visibilitychange', () => this.updateAll(), { signal });
+    for(const name of ['focus','pageshow'])win.addEventListener?.(name,()=>this.updateAll(),{signal});
     this.observer = new win.MutationObserver(changes => {
       let removed = false;
       for (const change of changes) {
@@ -131,6 +133,7 @@ export class AnimatedMedia {
   updateAll() { this.prune(); for (const record of this.records.values()) this.update(record); }
   apply(record, source, state) {
     if (!record.active || !record.node.isConnected) return;
+    this.rememberGeometry(record);
     const unchanged = record.targetSource === source; record.targetSource = source; record.targetState = state;
     const commit = () => {
       if (!record.active || !record.node.isConnected || record.targetSource !== source) return;
@@ -145,7 +148,7 @@ export class AnimatedMedia {
     if (unchanged) return;
     // Decode an alternate still/original before swapping a visible source. The
     // current frame stays mounted while a returned tab resumes its images.
-    this.decodeSource(source).then(commit);
+    this.decodeSource(source).then(ok=>{if(ok!==false)commit();else if(record.targetSource===source)record.targetSource=null;});
   }
   decodeSource(source) {
     if (this.sourcePending.has(source)) return this.sourcePending.get(source);
@@ -155,24 +158,37 @@ export class AnimatedMedia {
   decodeNext() {
     while (this.sourceRunning < ANIMATED_MEDIA_CONFIG.sourceDecodeConcurrency && this.sourceJobs.length) {
       const job = this.sourceJobs.shift(), image = new this.win.Image(); this.sourceRunning++; let finished = false;
-      const finish = () => {
+      const finish = (ok=false) => {
         if (finished) return; finished = true;
         this.win.clearTimeout(timer); image.onload = image.onerror = null;
-        this.sourceRunning--; if(this.sourcePending.get(job.source)===job.task)this.sourcePending.delete(job.source); job.resolve(); this.decodeNext();
+        this.sourceRunning--; if(this.sourcePending.get(job.source)===job.task)this.sourcePending.delete(job.source); job.resolve(ok); this.decodeNext();
       };
       const timer = this.win.setTimeout(finish, ANIMATED_MEDIA_CONFIG.sourceDecodeMs);
-      image.onload = () => { Promise.resolve().then(() => image.decode?.()).catch(() => {}).then(finish); };
-      image.onerror = finish; image.referrerPolicy = 'no-referrer'; image.src = job.source;
+      // Animated Image.decode() can stall in some engines. A successful load is enough
+      // to commit the cached source, while errors keep the displayed frame.
+      image.onload = () => finish(true);
+      image.onerror = ()=>finish(false); image.referrerPolicy = 'no-referrer'; image.src = job.source;
+    }
+  }
+  rememberGeometry(record) {
+    const node=record.node;if(record.kind!=='image'||!node.naturalWidth||!node.naturalHeight||record.applied===FALLBACK)return;
+    if(record.applied===record.source){record.originalWidth=node.naturalWidth;record.originalHeight=node.naturalHeight;}
+    if(record.layoutWidth)return;record.layoutWidth=node.naturalWidth;record.layoutHeight=node.naturalHeight;
+    if(node.classList?.contains('message-image')&&!node.closest('.message-sticker,.cropped-preview')){
+      const limit=parseFloat(this.win.getComputedStyle?.(node)?.maxHeight)||Infinity;
+      node.style.setProperty('--motion-width',Math.min(giphyIdentity(record.source)?Math.max(record.layoutWidth,320):record.layoutWidth,limit*record.layoutWidth/record.layoutHeight)+'px');
+      node.style.setProperty('--motion-aspect',record.layoutWidth+'/'+record.layoutHeight);
     }
   }
   update(record) {
     if (!record.active) return;
+    this.rememberGeometry(record);
     if (this.playing(record)) { this.apply(record, record.source, 'playing'); return; }
     const poster = record.still || this.cache.get(record.source);
     if (poster) { this.apply(record, poster, 'paused'); return; }
     // Lazy images below the viewport must not be loaded just to freeze them.
-    if (giphyIdentity(record.source)) this.apply(record, FALLBACK, 'paused');
-    else if (record.kind === 'image' && !record.node.complete) return;
+    if(giphyIdentity(record.source))this.apply(record,FALLBACK,'paused');
+    else if(record.kind==='image'&&!record.node.complete)return;
     if (record.waiting) return; record.waiting = true;
     this.poster(record.source, record.kind === 'image' ? record.node : null).then(url => {
       record.waiting = false;

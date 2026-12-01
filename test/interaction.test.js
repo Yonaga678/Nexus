@@ -26,8 +26,8 @@ test('mention parsing ignores escaped mentions and code; spoiler metadata accept
  assert.equal(markSpoilers(files,['image'],4)[0].spoiler,true);assert.equal(files[0].spoiler,undefined);
  assert.equal(markSpoilers(files,['document'],4)[1].spoiler,true);
  for(const value of [['missing'],['image','image'],true])assert.throws(()=>markSpoilers(files,value,4),/valid attachment/);
- assert.deepEqual(normalizePreferences({palette:'blue',soundVolume:0,motion:false}),{palette:'blue',soundVolume:100,motion:false});
- for(const patch of [{palette:'unknown'},{soundVolume:101},{sounds:'yes'},{sidebarLeft:500},{userId:'other'}])assert.throws(()=>normalizePreferences(patch),/valid account/);
+ assert.deepEqual(normalizePreferences({colorMode:'light',soundVolume:0,motion:false}),{colorMode:'light',soundVolume:100,motion:false});
+ for(const patch of [{colorMode:'unknown'},{soundVolume:101},{sounds:'yes'},{sidebarLeft:500},{userId:'other'}])assert.throws(()=>normalizePreferences(patch),/valid account/);
 });
 test('pin navigation remains in history mode through native scroll events and later image resizing',async t=>{
  const {ChatScroll}=await browserModule('chat-scroll.js');let follow=true,historyWindow=true,clock=0,nextId=0;const frames=new Map();
@@ -45,17 +45,19 @@ test('pin navigation remains in history mode through native scroll events and la
 test('account preference sync preserves a reversal made while the previous patch is in flight',async t=>{
  const {PreferenceSync}=await browserModule('preferences.js');const storage=new Map(),writes=[],applied=[];
  replaceGlobal(t,'localStorage',{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value)});replaceGlobal(t,'navigator',{onLine:true});
- let complete;const sync=new PreferenceSync({request:async(route,options)=>{writes.push(options.body.preferences);if(writes.length===1)return new Promise(resolve=>{complete=resolve;});return {preferences:{palette:'coral'},revision:3};},onApply:value=>applied.push(value),onStatus:()=>{}});t.after(()=>clearTimeout(sync.timer));
- sync.attach('u_one',{preferences:{palette:'coral'},revision:1},{});sync.queue({palette:'blue'});const first=sync.flush();sync.queue({palette:'coral'});
- complete({preferences:{palette:'blue'},revision:2});await first;assert.equal(applied.at(-1).palette,'coral');assert.equal(sync.pending.palette,'coral');await sync.flush();
- assert.deepEqual(writes,[{palette:'blue'},{palette:'coral'}]);assert.deepEqual(sync.pending,{});assert.equal(applied.at(-1).palette,'coral');
+ let complete;const sync=new PreferenceSync({request:async(route,options)=>{writes.push(options.body.preferences);if(writes.length===1)return new Promise(resolve=>{complete=resolve;});return {preferences:{colorMode:'dark'},revision:3};},onApply:value=>applied.push(value),onStatus:()=>{}});t.after(()=>clearTimeout(sync.timer));
+ sync.attach('u_one',{preferences:{colorMode:'dark'},revision:1},{});sync.queue({colorMode:'light'});const first=sync.flush();sync.queue({colorMode:'dark'});
+ complete({preferences:{colorMode:'light'},revision:2});await first;assert.equal(applied.at(-1).colorMode,'dark');assert.equal(sync.pending.colorMode,'dark');await sync.flush();
+ assert.deepEqual(writes,[{colorMode:'light'},{colorMode:'dark'}]);assert.deepEqual(sync.pending,{});assert.equal(applied.at(-1).colorMode,'dark');
 });
 test('offline account preference edits survive another client instance and sync after reconnection',async t=>{
  const {PreferenceSync}=await browserModule('preferences.js');const storage=new Map();replaceGlobal(t,'localStorage',{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value)});replaceGlobal(t,'navigator',{onLine:false});
  const values=[];let requests=0;const args={request:async(route,options)=>{requests++;return {preferences:options.body.preferences,revision:2};},onApply:value=>values.push(value),onStatus:()=>{}};
- const first=new PreferenceSync(args);first.attach('u_offline',{preferences:{palette:'coral'},revision:1},{});first.queue({palette:'teal',motion:false});await first.flush();assert.equal(requests,0);clearTimeout(first.timer);
- const reopened=new PreferenceSync(args);t.after(()=>clearTimeout(reopened.timer));reopened.attach('u_offline',{preferences:{palette:'coral'},revision:1},{});assert.equal(values.at(-1).palette,'green');assert.equal(values.at(-1).motion,false);
- navigator.onLine=true;await reopened.flush();assert.equal(requests,1);assert.deepEqual(reopened.pending,{});assert.equal(values.at(-1).palette,'green');
+ const first=new PreferenceSync(args);first.attach('u_offline',{preferences:{colorMode:'dark'},revision:1},{});first.queue({colorMode:'light',motion:false});await first.flush();assert.equal(requests,0);clearTimeout(first.timer);
+ const key='nexus.sync.queue.u_offline',saved=JSON.parse(storage.get(key));
+ saved.pending.palette='teal';storage.set(key,JSON.stringify(saved));
+ const reopened=new PreferenceSync(args);t.after(()=>clearTimeout(reopened.timer));reopened.attach('u_offline',{preferences:{colorMode:'dark'},revision:1},{});assert.equal(values.at(-1).colorMode,'light');assert.equal(values.at(-1).motion,false);
+ navigator.onLine=true;await reopened.flush();assert.equal(requests,1);assert.deepEqual(reopened.pending,{});assert.equal(values.at(-1).colorMode,'light');
 });
 test('touch swipe classification requires distance and a clear axis',async()=>{
  const {swipeDirection}=await browserModule('gestures.js');assert.equal(swipeDirection(90,10,72),'right');assert.equal(swipeDirection(-90,10,72),'left');assert.equal(swipeDirection(5,100,80),'down');assert.equal(swipeDirection(60,50,64),null);assert.equal(swipeDirection(20,10,64),null);
@@ -65,6 +67,6 @@ test('touch swipe classification requires distance and a clear axis',async()=>{
 test('an old preference response cannot apply after sign-out or switching accounts',async t=>{
  const {PreferenceSync}=await browserModule('preferences.js'),storage=new Map(),applied=[];replaceGlobal(t,'localStorage',{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value)});replaceGlobal(t,'navigator',{onLine:true});let complete;
  const sync=new PreferenceSync({request:()=>new Promise(resolve=>{complete=resolve;}),onApply:value=>applied.push(value),onStatus:()=>{}});t.after(()=>clearTimeout(sync.timer));
- sync.attach('u_old',{preferences:{palette:'coral'},revision:1},{});sync.queue({palette:'violet'});const pending=sync.flush();sync.detach();sync.attach('u_new',{preferences:{palette:'blue'},revision:4},{});
- complete({preferences:{palette:'violet'},revision:2});await pending;assert.equal(applied.at(-1).palette,'blue');assert.equal(sync.userId,'u_new');assert.deepEqual(sync.pending,{});assert.equal(JSON.parse(storage.get('nexus.sync.queue.u_old')).pending.palette,'violet');
+ sync.attach('u_old',{preferences:{colorMode:'light'},revision:1},{});sync.queue({colorMode:'dark'});const pending=sync.flush();sync.detach();sync.attach('u_new',{preferences:{colorMode:'light'},revision:4},{});
+ complete({preferences:{colorMode:'dark'},revision:2});await pending;assert.equal(applied.at(-1).colorMode,'light');assert.equal(sync.userId,'u_new');assert.deepEqual(sync.pending,{});assert.equal(JSON.parse(storage.get('nexus.sync.queue.u_old')).pending.colorMode,'dark');
 });

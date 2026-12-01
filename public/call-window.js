@@ -1,7 +1,7 @@
 import { html as uiHTML, t, currentLanguage } from './i18n.js';
 import { callPreviewSources } from './call-preview.js';
 import { icon, nexusLogo } from './icons.js';
-import { applyPalette } from './appearance.js';
+import { applyColorMode } from './appearance.js';
 import { applyTheme } from './themes.js';
 
 // A second view borrows live video tracks; the call keeps capture and audio ownership.
@@ -82,7 +82,7 @@ export class CallWindow {
     const pending=this.pending;return pending;
   }
   mount(pip) {
-    const doc=pip.document;doc.title=t('Nexus call');doc.documentElement.lang=currentLanguage();doc.documentElement.classList.add('pip-document');doc.documentElement.style.colorScheme='dark';doc.documentElement.style.background='#111216';doc.body.style.background='#111216';
+    const doc=pip.document;doc.title=t('Nexus call');doc.documentElement.lang=currentLanguage();doc.documentElement.classList.add('pip-document');applyColorMode(this.getAppearance().colorMode,doc.documentElement);
     const viewport=doc.createElement('meta');viewport.name='viewport';viewport.content='width=device-width, initial-scale=1, viewport-fit=cover';doc.head.append(viewport);
     // Reuse the loaded build immediately, avoiding an unstyled first frame.
     for(const sheet of this.doc.styleSheets){try{const style=doc.createElement('style');style.textContent=[...sheet.cssRules].filter(rule=>rule.type!==5).map(rule=>rule.cssText).join('\n');doc.head.append(style);}catch{if(sheet.href){const link=doc.createElement('link');link.rel='stylesheet';link.href=sheet.href;doc.head.append(link);}}}
@@ -98,7 +98,7 @@ export class CallWindow {
     this.fontTask.then(face=>{if(face&&this.window===pip&&!pip.closed)try{pip.document.fonts.add(face);}catch{/* The system typeface remains available. */}});
   }
   appearance() {
-    if(!this.window||this.window.closed)return;const appearance=this.getAppearance(),doc=this.window.document;doc.documentElement.lang=currentLanguage();doc.title=t('Nexus call');this.root?.setAttribute('aria-label',t('Active Nexus call'));applyPalette(appearance.palette,doc.documentElement);applyTheme(appearance.theme,doc.documentElement);doc.body.classList.toggle('reduce-motion',appearance.motion===false);
+    if(!this.window||this.window.closed)return;const appearance=this.getAppearance(),doc=this.window.document;doc.documentElement.lang=currentLanguage();doc.title=t('Nexus call');this.root?.setAttribute('aria-label',t('Active Nexus call'));applyColorMode(appearance.colorMode,doc.documentElement);applyTheme(appearance.theme,doc.documentElement);doc.body.classList.toggle('reduce-motion',appearance.motion===false);
   }
   render(sources) {
     if(!this.root)return;const call=this.getCall(),state=this.getState(),source=this.pick(sources);this.root.querySelector('[data-call-label]').textContent=this.getLabel();

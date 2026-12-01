@@ -13,3 +13,4 @@ export function containedVideoSize(width,height,availableWidth,availableHeight) 
   const scale=Math.min(availableWidth/width,availableHeight/height);
   return {width:Math.max(VIEWER_MEDIA_CONFIG.minimumSize,width*scale),height:Math.max(VIEWER_MEDIA_CONFIG.minimumSize,height*scale)};
 }
+

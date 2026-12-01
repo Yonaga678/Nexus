@@ -6,7 +6,7 @@ const {VERSION,ROOT,verifyRelease}=require('../server/release');
 const {assertSupportedNode}=require('./require-node');
 
 // Read-only deployment checks. No account, file, token, mail or push is changed.
-const PREFLIGHT_LIMITS=Object.freeze({minimumFreeBytes:128*1024**2,schemaVersion:18});
+const PREFLIGHT_LIMITS=Object.freeze({minimumFreeBytes:128*1024**2,schemaVersion:20});
 function inside(candidate,parent){const relative=path.relative(parent,candidate);return relative===''||relative!=='..'&&!relative.startsWith('..'+path.sep)&&!path.isAbsolute(relative);}
 function nearestDirectory(filename){let current=path.resolve(filename);while(!fs.existsSync(current)){const parent=path.dirname(current);if(parent===current)break;current=parent;}return current;}
 function inspectDeployment(config,{root=ROOT,verify=true}={}){

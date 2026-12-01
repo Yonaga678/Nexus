@@ -8,12 +8,11 @@ const { MessagePolicy, MESSAGE_POLICY_CONFIG } = require('../server/message-poli
 const { resolvePermissions, PERMISSION_DEFINITIONS } = require('../server/permissions');
 const { normalizePreferences } = require('../server/preferences');
 
-const PUBLIC = path.join(__dirname,'../public'), urls = new Map();
 function sourceURL(name) {
-  if(urls.has(name))return urls.get(name);
-  let source=fs.readFileSync(path.join(PUBLIC,name),'utf8');
-  for(const relative of new Set([...source.matchAll(/['"](.\/[^'"\n]+\.js)['"]/g)].map(item=>item[1]))){const target=path.posix.normalize(path.posix.join(path.posix.dirname(name),relative)),url=JSON.stringify(sourceURL(target));source=source.split("'"+relative+"'").join(url).split('"'+relative+'"').join(url);}
-  const url='data:text/javascript;base64,'+Buffer.from(source).toString('base64');urls.set(name,url);return url;
+ // The shared browser-test hook copies modules once and preserves real ESM identity.
+ const directory=process.env.NEXUS_TEST_BROWSER_MODULES;
+ if(!directory)throw new Error('Run browser module tests with npm test.');
+ return require('node:url').pathToFileURL(path.join(directory,name)).href;
 }
 const load = name => import(sourceURL(name));
 function policyFixture(t, overrides={}) {

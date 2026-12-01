@@ -1,6 +1,6 @@
 {
   "name": "nexus-chat",
-  "version": "2.59.0",
+  "version": "2.63.2",
   "description": "A community-first communication app with servers, channels, direct messages, and WebRTC voice.",
   "private": true,
   "main": "server.js",

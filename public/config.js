@@ -11,6 +11,7 @@ export const CONFIG = Object.freeze({
   viewerMaxZoom: 4, viewerZoomStep: 0.25,
   providerDownloadMaxBytes: 50 * 1024 ** 2, downloadUrlLifetimeMs: 60000,
   artworkMenuWidth: 235,
+  expressionPickerWidth:420, expressionPickerMaxHeight:636, popoverMaxHeight:560, pickerCompactHeight:420, // Picker navigation leaves room for results.
   artworkMaxZoom: 4, artworkZoomStep: 0.05, artworkBannerRatio: 3.2, artworkCoverRatio: 3, artworkMediaRatio: 4 / 3,
   replySwipeDistance: 64, messageHoldMs: 550, gestureCancelDistance: 12, gesturePreviewDistance: 96, gestureClickSuppressMs: 400, jumpLatestDistance: 180,
   preferencesKey: 'nexus.preferences.v2',

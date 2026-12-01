@@ -771,11 +771,11 @@ test('account preferences are private, merge partial patches, and synchronize se
  const a=await register('sync_account'),b=await register('sync_other');
  const second=(await api('/api/auth/login',{method:'POST',body:{username:a.username,password:PASSWORD}})).cookie;
  assert.equal((await api('/api/preferences')).status,401);assert.equal((await api('/api/preferences',{cookie:a.cookie})).data.revision,0);
- const observer=await connect(second),update=observer.wait('preferences:updated',value=>value.preferences.palette==='blue');
- assert.equal((await api('/api/preferences',{cookie:a.cookie,method:'PATCH',body:{preferences:{palette:'blue',soundVolume:31}}})).status,200);assert.equal((await update).revision,1);
+ const observer=await connect(second),update=observer.wait('preferences:updated',value=>value.preferences.colorMode==='light');
+ assert.equal((await api('/api/preferences',{cookie:a.cookie,method:'PATCH',body:{preferences:{colorMode:'light',soundVolume:31}}})).status,200);assert.equal((await update).revision,1);
  await api('/api/preferences',{cookie:second,method:'PATCH',body:{preferences:{motion:false}}});
- const saved=(await api('/api/preferences',{cookie:a.cookie})).data;assert.equal(saved.preferences.palette,'blue');assert.equal(saved.preferences.soundVolume,100);assert.equal(saved.preferences.motion,false);
- assert.equal((await api('/api/preferences',{cookie:b.cookie})).data.preferences.palette,'coral');
+ const saved=(await api('/api/preferences',{cookie:a.cookie})).data;assert.equal(saved.preferences.colorMode,'light');assert.equal(saved.preferences.soundVolume,100);assert.equal(saved.preferences.motion,false);
+ assert.equal((await api('/api/preferences',{cookie:b.cookie})).data.preferences.colorMode,'dark');
  assert.equal((await api('/api/preferences',{cookie:a.cookie,method:'PATCH',body:{preferences:{sidebarLeft:1000}}})).status,400);
  assert.equal((await api('/api/preferences',{cookie:a.cookie,method:'PATCH',body:{preferences:{soundVolume:101}}})).status,400);
  assert.equal((await api('/api/bootstrap',{cookie:second})).data.accountPreferences.revision,2);
@@ -1058,13 +1058,21 @@ test('voice arrival advertises preselected mute and deafen from the first partic
  await socket.emit('voice:leave');
 });
 
-test('new interface palettes persist and synchronize between authenticated sessions',async()=>{
- const user=await register('palettes213'),second=(await api('/api/auth/login',{method:'POST',body:{username:user.username,password:PASSWORD}})).cookie,observer=await connect(second);
- for(const palette of ['coral','blue','violet','green','slate']){
-  const event=observer.wait('preferences:updated',snapshot=>snapshot.preferences.palette===palette);
-  assert.equal((await api('/api/preferences',{cookie:user.cookie,method:'PATCH',body:{preferences:{palette}}})).status,200);await event;
-  assert.equal((await api('/api/preferences',{cookie:second})).data.preferences.palette,palette);
+test('Dark and Light sync between sessions and ignore a retired palette update',async()=>{
+ const user=await register('color_mode_fixture');
+ const second=(await api('/api/auth/login',{method:'POST',body:{username:user.username,password:PASSWORD}})).cookie;
+ const observer=await connect(second);
+ for(const colorMode of ['light','dark','light']){
+  const event=observer.wait('preferences:updated',snapshot=>snapshot.preferences.colorMode===colorMode);
+  assert.equal((await api('/api/preferences',{cookie:user.cookie,method:'PATCH',body:{preferences:{colorMode}}})).status,200);
+  await event;
+  assert.equal((await api('/api/preferences',{cookie:second})).data.preferences.colorMode,colorMode);
  }
+ const stale=await api('/api/preferences',{cookie:second,method:'PATCH',body:{preferences:{palette:'slate',motion:false}}});
+ assert.equal(stale.status,200);
+ assert.equal(stale.data.preferences.colorMode,'light');
+ assert.equal(stale.data.preferences.motion,false);
+ assert.equal(Object.hasOwn(stale.data.preferences,'palette'),false);
 });
 
 test('the production page serves matching CSS and its complete website module graph after upgrades', async () => {

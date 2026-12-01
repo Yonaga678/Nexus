@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const multer = require('multer');
+const { EXPRESSION_LIMITS } = require('./expressions');
 
 // Bound raw-body memory, disk writers and periodic cleanup independently.
 const UPLOAD_RUNTIME = Object.freeze({ concurrency:16, perAccount:4, janitorBatch:128, janitorIntervalMs:60000, minimumFreeBytes:128*1024**2 });
@@ -21,6 +22,7 @@ function orphanedUploads(db,cutoff,limit=Number.MAX_SAFE_INTEGER) {
   return db.prepare(`SELECT f.* FROM files f WHERE f.conversationId IS NULL AND f.createdAt<?
     AND NOT EXISTS (SELECT 1 FROM users u WHERE u.avatar='/files/'||f.id OR u.banner='/files/'||f.id)
     AND NOT EXISTS (SELECT 1 FROM servers s WHERE s.icon='/files/'||f.id OR s.banner='/files/'||f.id OR s.joinMessageIcon='/files/'||f.id)
+    AND NOT EXISTS (SELECT 1 FROM server_expressions e WHERE e.fileId=f.id)
     AND NOT EXISTS (SELECT 1 FROM channels c WHERE c.cover='/files/'||f.id)
     AND NOT EXISTS (SELECT 1 FROM server_roles r WHERE r.icon='/files/'||f.id)
     AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.systemKind='member-joined'
@@ -54,13 +56,13 @@ function installUploads(app, ctx) {
   }
   const location = key => path.join(config.uploadPath, key);
   const remove = async key => {await fs.promises.rm(location(key),{force:true}).catch(()=>{});};
-  const purposeFor = req => req.query.purpose === 'role' ? 'role' : req.query.purpose === 'channel' ? 'channel' : req.query.purpose === 'server' ? 'server' : req.query.purpose === 'profile' ? 'profile' : 'attachment';
+  const purposeFor = req => req.query.purpose === 'expression' ? 'expression' : req.query.purpose === 'role' ? 'role' : req.query.purpose === 'channel' ? 'channel' : req.query.purpose === 'server' ? 'server' : req.query.purpose === 'profile' ? 'profile' : 'attachment';
   function validateTarget(req, purpose) {
-    if (!['server','channel','role'].includes(purpose)) return null;
+    if (!['server','channel','role','expression'].includes(purpose)) return null;
     const serverId = text(req.query.serverId, 80, 'Server ID', 1);
     permission(serverId, req.userId, purpose==='channel'?'editChannels':purpose==='role'?'manageRoles':'manageServer'); return serverId;
   }
-  const maximum = purpose => purpose === 'profile' ? config.maxProfileBytes : ['server','channel','role'].includes(purpose) ? config.maxServerImageBytes : config.maxUploadBytes;
+  const maximum = purpose => purpose === 'expression' ? EXPRESSION_LIMITS.stickerBytes : purpose === 'profile' ? config.maxProfileBytes : ['server','channel','role'].includes(purpose) ? config.maxServerImageBytes : config.maxUploadBytes;
   async function commit(file, ownerId, purpose, serverId) {
     const handle = await fs.promises.open(file.path, 'r'); const header = Buffer.alloc(48);
     try { await handle.read(header, 0, header.length, 0); } finally { await handle.close(); }
@@ -76,7 +78,7 @@ function installUploads(app, ctx) {
   }
   const cleanName = name => text(name, 160, 'File name', 1).replace(/[\x00-\x1f\x7f/\\]/g, '_');
   const storage = multer.diskStorage({ destination: config.uploadPath, filename: (req, file, done) => done(null, `.upload-${id('tmp')}`) });
-  const multipart = multer({ storage, limits: { fileSize: config.maxUploadBytes, files: config.maxAttachments, fields: 0, parts: config.maxAttachments } });
+  const multipartFor = purpose => multer({ storage, limits: { fileSize: maximum(purpose), files: config.maxAttachments, fields: 0, parts: config.maxAttachments } });
   app.post('/api/uploads', auth, async (req, res, next) => {
     limit(`upload:${req.userId}`, config.uploadsPerMinute);
     req.uploadPurpose = purposeFor(req); req.uploadServerId = validateTarget(req, req.uploadPurpose);
@@ -85,7 +87,7 @@ function installUploads(app, ctx) {
     // limit; chunked uploads remain the recommended path for large originals.
     const length=Number(req.headers['content-length']);
     await checkStorage(Number.isSafeInteger(length)&&length>0?length:maximum(req.uploadPurpose));
-    multipart.array('files', config.maxAttachments)(req, res, error=>{if(error){req.uploadRelease();return next(error);}req.uploadWorking=true;next();});
+    multipartFor(req.uploadPurpose).array('files', config.maxAttachments)(req, res, error=>{if(error){req.uploadRelease();return next(error);}req.uploadWorking=true;next();});
   }, async (req, res) => {
     const completed = [];
     try {
@@ -102,7 +104,7 @@ function installUploads(app, ctx) {
     limit(`upload:${req.userId}`, config.uploadsPerMinute);
     const purpose = purposeFor(req), serverId = validateTarget(req, purpose);
     const name = cleanName(req.body.name), size = Number(req.body.size);
-    if (!Number.isSafeInteger(size) || size < 1 || size > maximum(purpose)) throw new HttpError(400, 'The file exceeds the configured 5 GB limit or is empty.');
+    if (!Number.isSafeInteger(size) || size < 1 || size > maximum(purpose)) throw new HttpError(400, purpose==='expression'?'Choose an image up to '+Math.round(EXPRESSION_LIMITS.stickerBytes/1024**2)+' MB.':'The file exceeds the configured 5 GB limit or is empty.');
     if (db.prepare('SELECT count(*) AS n FROM upload_sessions WHERE ownerId=? AND expiresAt>? AND completedFileId IS NULL').get(req.userId, Date.now()).n >= config.maxActiveUploads) throw new HttpError(429, 'Finish or cancel an upload before starting another.');
     const uploadId = id('upload');
     fs.closeSync(fs.openSync(location(`.${uploadId}`), 'wx'));

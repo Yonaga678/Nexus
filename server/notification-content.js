@@ -7,10 +7,11 @@ function plain(value, maximum) {
   const characters=Array.from(text);return characters.length>maximum?characters.slice(0,maximum-1).join('')+'…':text;
 }
 function excerpt(message) {
-  const text=plain(String(message.text||'').replace(/\|\|[\s\S]*?(?:\|\||$)/g,'[Spoiler]').replace(/!\[([^\]]*)\]\([^)]*\)/g,'[Image]').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/(^|\n)\s{0,3}#{1,6}\s+/g,'$1').replace(/[*_`~]/g,''),NOTIFICATION_CONTENT.excerptLength);
+  const text=plain(String(message.text||'').replace(/<:([a-z0-9_]{2,32}):x_[a-f0-9-]{36}>/g,':$1:').replace(/\|\|[\s\S]*?(?:\|\||$)/g,'[Spoiler]').replace(/!\[([^\]]*)\]\([^)]*\)/g,'[Image]').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/(^|\n)\s{0,3}#{1,6}\s+/g,'$1').replace(/[*_`~]/g,''),NOTIFICATION_CONTENT.excerptLength);
   let files=message.attachments||[];if(typeof files==='string')try{files=JSON.parse(files);}catch{files=[];}
   const labels=(Array.isArray(files)?files:[]).slice(0,NOTIFICATION_CONTENT.attachmentNames).map(file=>{
     if(file.spoiler)return 'Spoiler attachment';
+    if(file.kind==='sticker')return 'Sticker';
     const type=file.type||file.mime||'';
     if(file.provider||file.gifId||type==='image/gif')return 'GIF';
     if(type.startsWith('image/'))return 'Photo';if(type.startsWith('video/'))return 'Video';if(type.startsWith('audio/'))return 'Audio';

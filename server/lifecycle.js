@@ -66,7 +66,7 @@ function installLifecycle(app, ctx) {
     const dms = db.prepare('SELECT conversationId FROM participants WHERE userId=?').all(req.userId).map(row=>row.conversationId);
     const removals = owned.map(server=>serverRemoval(server.id));
     const authored = db.prepare('SELECT id,conversationId FROM messages WHERE authorId=? OR threadId IN (SELECT id FROM messages WHERE authorId=?)').all(req.userId,req.userId);
-    const orphanAttachments = authored.flatMap(message=>JSON.parse(db.prepare('SELECT attachments FROM messages WHERE id=?').get(message.id).attachments)).filter(file=>file.id).map(file=>file.id);
+    const orphanAttachments = authored.flatMap(message=>JSON.parse(db.prepare('SELECT attachments FROM messages WHERE id=?').get(message.id).attachments)).filter(file=>file.id&&!file.expressionId).map(file=>file.id);
     const files = [...removals.flatMap(removal=>removal.files),...dms.flatMap(conversationFiles),...db.prepare('SELECT diskName FROM files WHERE ownerId=?').all(req.userId).map(row=>row.diskName),...db.prepare('SELECT id FROM upload_sessions WHERE ownerId=? AND completedFileId IS NULL').all(req.userId).map(row=>`.${row.id}`),...orphanAttachments.map(fileId=>db.prepare('SELECT diskName FROM files WHERE id=?').get(fileId)?.diskName).filter(Boolean)];
     notifyConversations([...dms,...removals.flatMap(removal=>removal.channels)],'This conversation was removed with a deleted account.');
     // End any shared voice participation before the account row disappears.
