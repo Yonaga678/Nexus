@@ -1,7 +1,6 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const http = require('node:http');
 const { once } = require('node:events');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -24,7 +23,7 @@ async function fixture(t, overrides = {}) {
   const config = { ...CONFIG, databasePath: path.join(folder, 'nexus.sqlite'), uploadPath: path.join(folder, 'uploads'), publicOrigin: 'https://nexus.example.test', authAttemptsPerMinute: 1000, requestsPerMinute: 5000, mutationsPerMinute: 5000, push: { ...CONFIG.push, graceMs: 0, settingsPerMinute: 100, ...overrides } };
   let failure = null;
   const instance = createApp(config, { pushAutoStart: false, pushClock: () => at, pushTransport: async (subscription, payload, settings) => { sent.push({ subscription, payload, settings }); if (failure) throw failure; return { statusCode: 201 }; } });
-  const server = http.createServer(instance.app), io = instance.attachRealtime(server); server.listen(0, '127.0.0.1'); await once(server, 'listening'); const base = `http://127.0.0.1:${server.address().port}`;
+  const server = (await instance.app.ready()).server, io = instance.attachRealtime(server); server.listen(0, '127.0.0.1'); await once(server, 'listening'); const base = `http://127.0.0.1:${server.address().port}`;
   t.after(async () => { for (const ws of sockets) ws.terminate(); await new Promise(resolve => io.close(resolve)); instance.close(); fs.rmSync(folder, { recursive: true, force: true }); });
   const api = async (route, cookie, body, method = body ? 'POST' : 'GET', headers = {}) => {
     const response = await fetch(base + route, { method, headers: { Origin: base, ...(cookie ? { Cookie: cookie } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined });

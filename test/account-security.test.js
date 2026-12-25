@@ -1,7 +1,6 @@
 'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const http=require('node:http');
 const fs=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
@@ -19,7 +18,7 @@ async function fixture(t,{email=true,recovery={},transport}={}){
  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-recovery-')),messages=[];
  const mailTransport=email?(transport||{async sendMail(message){messages.push(message);return {accepted:[message.to]};},close(){}}):undefined;
  const instance=createApp({...CONFIG,databasePath:':memory:',uploadPath:directory,publicOrigin:email?'https://nexus.example.test':'',authAttemptsPerMinute:1000,requestsPerMinute:1000,mutationsPerMinute:1000,recovery:{...CONFIG.recovery,responseDelayMs:0,cooldownMs:0,requestsPerMinute:1000,proofAttemptsPerMinute:1000,settingsPerMinute:1000,...recovery}}, {mailTransport});
- const server=http.createServer(instance.app),io=instance.attachRealtime(server);server.listen(0,'127.0.0.1');await once(server,'listening');const base='http://127.0.0.1:'+server.address().port;
+ const server=(await instance.app.ready()).server,io=instance.attachRealtime(server);server.listen(0,'127.0.0.1');await once(server,'listening');const base='http://127.0.0.1:'+server.address().port;
  t.after(async()=>{await new Promise(resolve=>io.close(resolve));if(server.listening)await new Promise(resolve=>server.close(resolve));instance.close();fs.rmSync(directory,{recursive:true,force:true});});
  const api=async(route,{method='GET',cookie,body,headers={}}={})=>{const response=await fetch(base+route,{method,headers:{Origin:base,...(body?{'Content-Type':'application/json'}:{}),...(cookie?{Cookie:cookie}:{}),...headers},body:body?JSON.stringify(body):undefined});return {status:response.status,data:await response.json(),cookie:response.headers.get('set-cookie')?.split(';')[0],headers:response.headers};};
  const register=async(username='recovery_user',password=PASSWORD)=>{const result=await api('/api/auth/register',{method:'POST',body:{username,displayName:'Private recovery fixture',password}});assert.equal(result.status,201);return {...result.data.user,cookie:result.cookie,password};};

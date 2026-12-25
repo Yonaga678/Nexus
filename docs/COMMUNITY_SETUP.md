@@ -13,12 +13,12 @@ The optional setup builds or refreshes MaxUltimat3's personal community on an ex
 ./setup-community.sh
 ```
 
-If your extraction tool did not preserve executable permissions, use `sh setup-community.sh`, or run `chmod +x setup-community.sh` first. The wrapper finds its own Nexus folder, including paths with spaces, checks the supported Node version, reads `.env` and forwards arguments.
+If your extraction tool did not preserve executable permissions, use `sh setup-community.sh`, or run `chmod +x setup-community.sh` first. The wrapper finds its own Nexus folder, including paths with spaces, checks the supported Bun version, reads `.env` and forwards arguments.
 
 An equivalent command on any supported host is:
 
 ```sh
-npm run setup:community
+bun run setup:community
 ```
 
 5. Restart Nexus and sign in with the creator account. The actual setup runs where your database and uploads live; downloading this archive does not change another installation.
@@ -27,7 +27,7 @@ Preview first when useful:
 
 ```sh
 ./setup-community.sh --dry-run
-npm run setup:community -- --dry-run
+bun run setup:community --dry-run
 ```
 
 The preview validates the complete bundle, reports additions and preserved custom fields, and makes no community changes, upload copies or backup. `--help` explains the command. A trusted custom manifest can be supplied as the first argument. Do not run setup against a live backend.
@@ -36,13 +36,13 @@ The preview validates the complete bundle, reports additions and preserved custo
 
 Stop Nexus and run **setup-community.bat** or **setup-community.sh** again. Both launchers include `--recreate`. If the previously imported server is missing, setup creates a completely fresh community from the current bundle with a new server ID, new channel/role IDs, all 19 channels, all 6 roles, all 15 starting posts and fresh original artwork records. Old revision/state markers no longer block the rebuild or suppress its guides.
 
-For the direct npm command, explicitly opt in:
+For the direct Bun command, explicitly opt in:
 
 ```sh
-npm run setup:community -- --recreate
+bun run setup:community --recreate
 ```
 
-Preview a rebuild with `setup-community.bat --dry-run`, `./setup-community.sh --dry-run`, or `npm run setup:community -- --recreate --dry-run`. The preview does not modify the database or create a backup.
+Preview a rebuild with `setup-community.bat --dry-run`, `./setup-community.sh --dry-run`, or `bun run setup:community --recreate --dry-run`. The preview does not modify the database or create a backup.
 
 Recreation applies only when the bound imported server was deleted. It never deletes or resets a server that still exists, and it never adopts a different same-name server in place of the deleted bound community. To start over with a currently existing imported server, delete that server through Nexus first, then stop Nexus and run setup. Other servers, accounts, private configuration and unrelated files stay untouched.
 

@@ -1,3 +1,21 @@
+# Nexus 2.65.0 validation · 2026-12-25
+
+- Bun 1.5.0 on Linux. Syntax checks cover 105 server and test scripts and 77 browser modules. The automated suite has 647 tests in 60 files.
+- Browser checks used headless Chromium and temporary accounts. The responsive review covered 50 distinct views across 25 viewport sizes from 280 to 2560 CSS pixels wide. The matrix sampled all five supported languages, Nexus and Orbit, Light and Dark. It was not a full Cartesian product.
+- The checks looked for unexpected horizontal overflow, clipped controls, asymmetric panel margins, undersized media grids and page exceptions. They included chat, DM, forums, media upload and viewing, reactions, the picker, rules, discovery, settings, search and authentication. Deliberately scrollable areas and ellipsized labels were evaluated separately.
+- The message edit flow ran with the unmodified browser entry point at 1366 × 768 and 390 × 844. After saving, the confirmation stayed centered through settings navigation and could be dismissed by click or touch swipe. Isolated tests also exercised duplicate notices, long strings, dropdowns, an update action, pinch zoom and simulated display cutouts.
+- In the 568 × 320 landscape fixture the emoji results area increased from 8 to 126 CSS pixels. Other regressions included translated buttons, excessively long names, the image fit button and repeated Unicode reaction symbols.
+- Package checks use temporary server credentials and a synthetic database. No real user configuration or data is distributed. Physical mobile keyboards, device-specific WebViews, native Windows, macOS and a public VPS remain outside this test run.
+
+# Nexus 2.64.0 validation · 2026-12-25
+
+- Bun 1.5.0 and Fastify 5.12.10 on Linux. All 642 automated tests passed across 60 files. The syntax check covered 105 server and test scripts and 77 browser modules.
+- Temporary accounts exercised assigned and unassigned role files, cross-server access, missing disk files, removed database references, upload cleanup, owner transfer and uploader deletion. The API tests cover private file MIME types, byte ranges, oversized JSON, source checks, incomplete uploads and rollback of a mixed valid and invalid multipart batch.
+- Chromium checks used widths of 320, 390, 768 and 1440 CSS pixels with Dark/Nexus in English and Light/Orbit in Romanian. The scenarios included the rules dialog, role list and editor, missing and corrupt originals, repeated DOM updates, new artwork and a WebSocket connection. Reduced motion was also checked at 320 and 768 px. An actual local picture was uploaded, positioned, saved and verified after reload in the small viewport.
+- The shell launcher ran with Bun and no Node executable on its search path in a fresh installation with spaces in the folder name. A synthetic account created with the earlier schema and password routine signed in successfully. Its session survived a shutdown and restart with the compact memory profile. The launcher also reported an occupied port during a separate diagnostic check.
+- Packaging uses release fingerprints and ZIP integrity checks. Only the example configuration is included. No live accounts, private configuration, host database or original uploads were needed.
+- The batch files were checked for paths and Windows line endings. Native Windows, macOS, physical mobile devices, a live VPS, external SMTP and TURN were outside this test run. Previous release measurements below describe their original environments.
+
 # Nexus 2.63.2 validation · 2026-12-01
 
 - All **635 automated tests pass**, without failures, cancellations or skips. Syntax checks pass for **103 server/test scripts and 76 browser modules**. Schema 20 and dependency pins remain unchanged.

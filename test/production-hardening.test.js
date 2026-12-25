@@ -23,7 +23,7 @@ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function fixture(t,settings={}) {
  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-production-'));
  const config={...CONFIG,publicOrigin:'',secureCookies:false,trustProxy:false,databasePath:path.join(directory,'test.sqlite'),uploadPath:path.join(directory,'uploads'),push:{...CONFIG.push,enabled:false},mail:{},requestsPerMinute:10000,mutationsPerMinute:10000,authAttemptsPerMinute:100,...settings};
- const instance=createApp(config,{pushAutoStart:false}),server=http.createServer(instance.app),io=instance.attachRealtime(server);
+ const instance=createApp(config,{pushAutoStart:false}),server=(await instance.app.ready()).server,io=instance.attachRealtime(server);
  server.listen(0,'127.0.0.1');await once(server,'listening');
  const base=`http://127.0.0.1:${server.address().port}`,accounts=[];
  for(let index=0;index<3;index++){
@@ -188,4 +188,31 @@ test('a flood of new rate-limit identities cannot grow state past its configured
  assert.equal((await f.api('/api/bootstrap')).status,200);assert.equal((await f.api('/api/ready')).status,200);
  const rejected=await f.api('/api/bootstrap',{account:f.accounts[1]});assert.equal(rejected.status,503);assert.equal(rejected.data.code,'SERVER_BUSY');assert.equal(rejected.headers.get('retry-after'),'1');
  assert.equal((await f.api('/api/bootstrap')).status,200);
+});
+
+test('Fastify enforces source and JSON size checks and keeps request errors private', async t => {
+  const f = await fixture(t);
+  const post = (body,origin=f.base) => f.api('/api/servers',{method:'POST',body:Buffer.from(body),headers:{Origin:origin,'Content-Type':'application/json'}});
+  const large = JSON.stringify({name:'x'.repeat(f.config.jsonBodyLimit)});
+  assert.equal((await post(large,'https://different.example')).status,403);
+  assert.equal((await post(large)).status,413);
+  const malformed = await post('{"name":');
+  assert.equal(malformed.status,400);
+  assert.equal(malformed.headers.get('cache-control'),'no-store');
+  assert.ok(!JSON.stringify(malformed.data).includes('stack'));
+  assert.equal((await f.api('/api/unknown-route')).status,404);
+  assert.equal((await f.api('/api/ready')).status,200);
+});
+
+test('a failed multi-file upload removes staged files, releases capacity and publishes no partial records', async t => {
+  const f=await fixture(t,{uploadWork:{concurrency:1,perAccount:1}});
+  const body=new FormData();
+  body.append('files',new Blob([GIF]),'valid.gif');
+  body.append('files',new Blob(['not image data']),'bad.gif');
+  const response=await fetch(f.base+'/api/uploads?purpose=profile',{method:'POST',body,headers:{Origin:f.base,Cookie:f.accounts[0].cookie}});
+  assert.equal(response.status,400);
+  await response.json();
+  assert.equal(f.db.prepare('SELECT count(*) AS total FROM files').get().total,0);
+  assert.deepEqual(fs.readdirSync(f.config.uploadPath),[]);
+  assert.equal((await chunk(f,await startUpload(f))).status,200);
 });

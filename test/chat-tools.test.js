@@ -3,7 +3,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const path=require('node:path');
-const url='data:text/javascript;base64,'+readFileSync(path.join(__dirname,'../public/chat-tools.js')).toString('base64');
+const url = '../public/chat-tools.js';
 test('message grouping respects sender, elapsed time, hour boundaries, dates and replies',async()=>{
  const {groupMessage}=await import(url);
  const previous={authorId:'alice',createdAt:'2026-01-01T12:55:00Z'},message={authorId:'alice',createdAt:'2026-01-01T12:59:00Z'};

@@ -1,3 +1,18 @@
+# Nexus 2.65.0 · in-app notifications and small screens
+
+- Anchor in-app notifications to the visible viewport. Center the status symbol, text and neutral close button. Keep pending updates available when transient messages arrive. Dismissing a notification leaves the active picker or dropdown open.
+- Share the visual viewport with popovers and select menus during screen rotation, pinch zoom and keyboard resizing. Keep touch controls inside screen cutouts.
+- Put the media tabs and close control on one row in landscape. Keep the server filter next to search and preserve access to the result grid.
+- Adapt shortcut hints, settings actions, channel and role controls and long translated labels to narrower panels. Include release notes in each supported language.
+- Keep Bun, Fastify, the package lock and the existing schema unchanged. No configuration edits are required.
+
+# Nexus 2.64.0 · reliable artwork and Bun hosting
+
+- Recognize the owner’s role image during member access checks and orphan cleanup. Reset the correct icon and crop when an uploader deletes their account. Handle dangling references left by older builds.
+- Use role glyphs, profile and server initials, welcome defaults and attachment placeholders on failed image loads. Keep successful images, animation preferences and unsaved form choices intact.
+- Move the API to Fastify, stream multipart uploads to disk, limit raw chunks before buffering and retain the detected MIME type and range support on private downloads.
+- Use Bun 1.5.0 or later for the server, setup, recovery, release checks, preflight and tests. Ship a frozen Bun lock and updated service and launcher files. Keep SQLite schema 20.
+
 # Nexus 2.63.2 · roomier expressions and searchable shortcuts
 
 - Return status emoji clear buttons to a compact corner overlay in both editors. Keep the selector at 48 px with and without an emoji; override the profile form’s inherited minimum button height so the clear control stays circular. Shorten the profile Save label for narrow screens.

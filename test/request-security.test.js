@@ -2,7 +2,6 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const http = require('node:http');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -23,7 +22,7 @@ async function service(t, settings = {}) {
   const instance = createApp({ ...CONFIG, publicOrigin: '', trustProxy: false, secureCookies: false,
     databasePath: path.join(folder, 'nexus.sqlite'), uploadPath: path.join(folder, 'uploads'),
     authAttemptsPerMinute: 100, requestsPerMinute: 1000, ...settings });
-  const server = http.createServer(instance.app);
+  const server = (await instance.app.ready()).server;
   const io = instance.attachRealtime(server);
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}`;

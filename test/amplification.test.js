@@ -1,6 +1,6 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const source='data:text/javascript;base64,'+fs.readFileSync(path.join(__dirname,'../public/participant-audio.js')).toString('base64');
+const source = '../public/participant-audio.js';
 const turn=()=>new Promise(resolve=>setImmediate(resolve));
 
 // Model a receiver whose Web Audio samples depend on a running raw-stream player.

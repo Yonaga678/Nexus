@@ -35,7 +35,7 @@ import { ArtworkEditor, cropStyle, readCrop } from './artwork.js';
 import { SelectMenus } from './select-menus.js';
 import { orderedRoles } from './role-display.js';
 import { SidebarResize } from './layout.js';
-import { ViewportLayout } from './viewport.js';
+import { ViewportLayout, overlayBounds } from './viewport.js';
 import { BrowserNotifications, conversationIsInFocus, messageWantsAlert, messageIsOwn } from './notifications.js';
 import { attachmentMenuMarkup, chooseAttachment, installComposerInteractions } from './composer-interactions.js';
 import { finishStartup } from './startup.js';
@@ -810,17 +810,22 @@ function popover(content, anchor, width = 205) {
 function positionPopover() {
   const node = $('#popover-root .popover');
   if(!node || !popoverAnchor?.isConnected)return;
-  const rect=popoverAnchor.getBoundingClientRect(),viewport=window.visualViewport;
-  const width=viewport?.width || window.innerWidth,heightAvailable=viewport?.height || window.innerHeight,top=viewport?.offsetTop || 0;
-  node.style.width=`${Math.min(popoverWidth,width-24)}px`;
-  const available=Math.max(100,Math.min(node.querySelector('.expression-picker,.emoji-picker')?CONFIG.expressionPickerMaxHeight:CONFIG.popoverMaxHeight,heightAvailable-24));
+  const rect = popoverAnchor.getBoundingClientRect();
+  const bounds = overlayBounds(window, CONFIG.overlayEdge);
+  const picker = node.querySelector('.expression-picker,.emoji-picker');
+  const available = Math.min(picker ? CONFIG.expressionPickerMaxHeight : CONFIG.popoverMaxHeight, bounds.height);
+  node.style.width = `${Math.min(popoverWidth, bounds.width)}px`;
   node.style.maxHeight = `${available}px`;
-  node.style.setProperty('--picker-available-height',`${Math.max(0,available-14)}px`);
+  node.style.setProperty('--picker-available-height', `${Math.max(0, available - 14)}px`);
+  node.classList.toggle('picker-tight', available < CONFIG.pickerCompactHeight);
   const height = node.offsetHeight;
-  node.style.left = `${Math.min(width-node.offsetWidth-12,Math.max(12,rect.left))}px`;
-  const desired=rect.bottom+height+20<top+heightAvailable?rect.bottom+8:rect.top-height-8;
-  node.style.top=`${Math.max(top+12,Math.min(desired,top+heightAvailable-height-12))}px`;updateExpressionRail($('#popover-root'));
-  node.classList.toggle('picker-tight',available<CONFIG.pickerCompactHeight);
+  const left = Math.max(bounds.left, Math.min(rect.left, bounds.left + bounds.width - node.offsetWidth));
+  const below = rect.bottom + CONFIG.overlayGap;
+  const bottom = bounds.top + bounds.height;
+  const desired = below + height <= bottom ? below : rect.top - height - CONFIG.overlayGap;
+  node.style.left = `${left}px`;
+  node.style.top = `${Math.max(bounds.top, Math.min(desired, bottom - height))}px`;
+  updateExpressionRail($('#popover-root'));
 }
 function showAbout() {
   showModal(uiHTML`<div class="modal-emblem">${nexusLogo()}</div><h2 id="modal-title">Nexus connects your world.</h2><p class="modal-description">Communities, direct conversations and shared voice rooms, connected through your Nexus server.</p><div class="check-list"><div>${icon('check')}Your account and conversations are saved on the server.</div><div>${icon('check')}Invite people to a space or reach someone by username.</div><div>${icon('check')}Make your identity yours with animated profile images.</div><div>${icon('check')}Voice, video and screen sharing use real device connections.</div></div><p class="field-hint">Nexus uses authenticated sessions and conversation permissions. Stored messages are not end-to-end encrypted. <a href="/third-party-notices.txt" target="_blank" rel="noopener noreferrer">Third-party licenses</a>.</p><button class="button-primary full-width" style="margin-top:24px" data-action="close-modal">Back to Nexus ${icon('arrow', 14)}</button>`);
@@ -1037,7 +1042,6 @@ function renderDock() {
   dock.hidden = !markup;
   syncMarkup($('#call-dock-controls'), markup);
   dock.classList.toggle('has-preview',callPreview.update(Boolean(markup),sources));
-  notices.schedule(true);
 }
 window.matchMedia(`(max-width:${CONFIG.mobileBreakpoint}px)`).addEventListener('change',()=>renderDock());
 function renderCall() {
@@ -1162,11 +1166,11 @@ async function loadEarlier() {
 }
 
 // One delegated interaction layer keeps freshly rendered views consistent.
-document.addEventListener('error', event => { UI.avatarImageFailed(event.target)||UI.serverImageFailed(event.target)||UI.welcomeImageFailed(event.target); }, true);
+document.addEventListener('error', event => { UI.imageFailed(event.target); }, true);
 document.addEventListener('click', async event => {
   const button = event.target.closest('[data-action]');
   if(event.composedPath().some(node=>node?.id==='select-menu-root'))return;
-  if (!$('#popover-root').contains(event.target)) closePopover();
+  if (!event.target.closest('#toasts') && !$('#popover-root').contains(event.target)) closePopover();
   if (event.target.classList.contains('modal-overlay')) { requestModalClose('backdrop'); return; }
   if (!button || button.disabled) return;
   let action = button.dataset.action, id = button.dataset.id, actionAnchor=button;
@@ -1398,7 +1402,23 @@ document.addEventListener('click', async event => {
         break;
       }
       case 'choose-icon': {
-        const input=document.getElementById(button.dataset.input);if(input){input.value=button.dataset.icon;for(const choice of button.parentElement.querySelectorAll('[data-action=choose-icon]')){const selected=choice===button;choice.classList.toggle('selected',selected);choice.setAttribute('aria-pressed',String(selected));}input.dispatchEvent(new Event('input',{bubbles:true}));}break;
+        const input = document.getElementById(button.dataset.input);
+        if (!input) break;
+        input.value = button.dataset.icon;
+        for (const choice of button.parentElement.querySelectorAll('[data-action=choose-icon]')) {
+          const selected = choice === button;
+          choice.classList.toggle('selected', selected);
+          choice.setAttribute('aria-pressed', String(selected));
+        }
+        if (input.id === 'role-icon' || input.id === 'join-welcome-icon') {
+          const action = input.id === 'role-icon' ? 'role-icon-crop' : 'welcome-icon-crop';
+          const adjust = input.form?.querySelector(`[data-action="${action}"]`);
+          if (adjust) adjust.disabled = !input.value.startsWith('/files/');
+          const notice = input.form?.querySelector('[data-role-image-error]');
+          if (notice) notice.hidden = true;
+        }
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+        break;
       }
       case 'profile-crop': await adjustArtwork(profileDraft,button.dataset.kind,'profile');break;
       case 'server-crop': await adjustArtwork(serverDraft,button.dataset.kind,'server');break;
@@ -1580,7 +1600,7 @@ document.addEventListener('submit', async event => {
       state.user = { ...state.user, ...result.user }; state.users = state.users.map(u => u.id === state.user.id ? state.user : u);
       modalDirty=false;profileDirty=false;closeModal(); renderAll(); toast(t('Profile saved.'));
     } else if (kind === 'edit-message') {
-      const { message } = await request(`/api/messages/${encodeURIComponent(form.dataset.id)}`, { method: 'PATCH', body }); upsertMessage(message); closeModal(); toast(t('The right words, saved.'));
+      const { message } = await request(`/api/messages/${encodeURIComponent(form.dataset.id)}`, { method: 'PATCH', body }); upsertMessage(message); closeModal(); toast(t('Message edited.'));
     }
   } catch (error) { if(error.moderation)showModerationRestriction(error.moderation);else formError(error.message); }
   finally { delete form.dataset.submitting; if (submit?.isConnected) submit.disabled = false; }
@@ -1740,7 +1760,7 @@ clientUpdates.start();
 (async function init() {
   try {
     const health = await fetch('/api/health', { credentials: 'same-origin' });
-    if (!health.ok || !(await health.json()).ok) throw new Error(t('The Nexus server is unavailable. Start it with npm start and reconnect.'));
+    if (!health.ok || !(await health.json()).ok) throw new Error(t('The Nexus server is unavailable. Start it with bun start and reconnect.'));
     state.config = { ...CONFIG, ...await request('/api/config') };
     if(enterRecoveryLink())return;
     await loadWorkspace();
@@ -2004,7 +2024,17 @@ function installInteractionHelpers() {
   const roleInput=document.createElement('input');roleInput.type='file';roleInput.accept='image/png,image/jpeg,image/gif,image/webp';roleInput.id='role-icon-input';roleInput.hidden=true;document.body.append(roleInput);
   roleInput.addEventListener('change',async event=>{
     const file=event.target.files[0];event.target.value='';if(!file||modalType!=='server-settings'||imageUploads)return;
-    try{imageUploads++;imageUploadController=new AbortController();setImageProgress(t('Role icon'),{percent:0});const [uploaded]=await uploadFiles([file],'role',state.activeServer,progress=>setImageProgress(t('Role icon'),progress),imageUploadController.signal);const crop=await artworkEditor.open({url:uploaded.url,kind:'icon',title:t('Position role icon')});if(crop)setRoleIcon(uploaded.url,crop);}
+    const input = $('#role-icon'), serverId = serverDraft?.id, accountId = state.user?.id;
+    const current = () => input?.isConnected && input === $('#role-icon') && serverDraft?.id === serverId && state.user?.id === accountId;
+    if (!current()) return;
+    try {
+      imageUploads++; imageUploadController = new AbortController();
+      setImageProgress(t('Role icon'), {percent:0});
+      const [uploaded] = await uploadFiles([file],'role',serverId,progress=>setImageProgress(t('Role icon'),progress),imageUploadController.signal);
+      if (!current()) return;
+      const crop = await artworkEditor.open({url:uploaded.url,kind:'icon',title:t('Position role icon')});
+      if (crop && current()) setRoleIcon(uploaded.url,crop);
+    }
     catch(error){if(error.name!=='AbortError')formError(error.message);}
     finally{imageUploads=Math.max(0,imageUploads-1);$('#image-upload-progress')?.remove();}
   });
@@ -2087,7 +2117,7 @@ function syncConnectionBanner() {
   if (!connectionNoticeActive && state.user) { connectionNoticeActive = true; connectionNoticeNode = toast(t('Connection lost. Reconnecting… Please wait before sending messages.'), true); }
 }
 
-const viewportLayout=new ViewportLayout({onLayout:()=>{syncComposerPlaceholder();positionPopover();notices.schedule(true);}});
+const viewportLayout=new ViewportLayout({onLayout:()=>{syncComposerPlaceholder();positionPopover();selectMenus.position();}});
 installGestures({enabled:()=>preferences.gestures!==false&&!artworkEditor.active,dismissToast:node=>notices.dismiss(node),closeModal:()=>requestModalClose('gesture'),canSwipeModal:()=>canDismissModal({type:modalType,hasForm:Boolean($('#modal-root form')),dirty:modalDirty||profileDirty||serverGeneralDirty||roleDirty,busy:Boolean(imageUploads||state.sending)},'gesture'),closePopover,viewerNavigate:direction=>imageViewer.navigate(direction),viewerReady:()=>modalType==='image-viewer'&&imageViewer.zoom===1&&imageViewer.items.length>1,hasConversation:()=>Boolean(state.activeConv),canReply:()=>Boolean($('#message-input'))&&UI.canReply(state),reply:replyToMessage,messageOptions:id=>showMessageOptions(id,document.getElementById(`message-${id}`)),userOptions:showParticipantMenu,contextTarget:target=>resolveContextTarget(target,state.activeServer),contextOptions:target=>showContextMenu(target),openMembers:()=>{preferences[state.view==='voice'?'voiceMembers':'members']=true;savePreferences();$('#app').classList.add('show-members');}});
 
 function roleBody(form){return {name:form.elements.name.value,color:form.elements.color.value,icon:form.elements.icon.value,iconCrop:readCrop(form.elements.iconCrop?.value),displayMembers:Boolean(form.elements.displayMembers?.checked),...CommunityUI.rolePermissionValues(form)};}
@@ -2118,7 +2148,12 @@ async function adjustWelcomeIcon() {
   if(crop&&state.user?.id===accountId&&serverDraft?.id===serverId&&modalType==='server-settings')setWelcomeIcon(url,crop);
 }
 function setRoleIcon(url,crop){const input=$('#role-icon');if(!input)return;input.value=url;$('#role-icon-crop').value=JSON.stringify(crop);input.dispatchEvent(new Event('input',{bubbles:true}));showServerSettings('roles',true);}
-async function adjustRoleIcon(){const url=$('#role-icon')?.value;if(!url?.startsWith('/files/'))return;const crop=await artworkEditor.open({url,crop:readCrop($('#role-icon-crop').value),kind:'icon',title:t('Position role icon')});if(crop)setRoleIcon(url,crop);}
+async function adjustRoleIcon(){
+  const input=$('#role-icon'),url=input?.value;
+  if(!url?.startsWith('/files/'))return;
+  const crop=await artworkEditor.open({url,crop:readCrop($('#role-icon-crop').value),kind:'icon',title:t('Position role icon')});
+  if(crop && input === $('#role-icon') && input.value === url)setRoleIcon(url,crop);
+}
 
 function contextMenuState(){return {...state,discovery:[...state.discovery,...discoverySearch.servers]};}
 function contextCapabilities(){return {call:getCall(),profileDraft,serverDraft};}
@@ -2214,7 +2249,7 @@ document.addEventListener('keydown',event=>{
   if(menu&&event.key==='Tab'){closePopover();return;}
   if(event.key==='ContextMenu'||event.shiftKey&&event.key==='F10')openContextOptions(event);
 });
-document.addEventListener('scroll',event=>{if(contextSelection&&!$('#popover-root').contains(event.target))closePopover();},{capture:true,passive:true});
+document.addEventListener('scroll',event=>{if(contextSelection&&!$('#popover-root').contains(event.target)&&!$('#toasts').contains(event.target))closePopover();},{capture:true,passive:true});
 document.addEventListener('pointerdown',()=>{if(call.active)mediaView.audio.resume();},{passive:true});
 window.addEventListener('pagehide',()=>mediaView.audio.flush());
 

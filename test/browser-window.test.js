@@ -3,7 +3,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 function sourceUrl(name) {
  // The shared browser-test hook copies modules once and preserves real ESM identity.
  const directory=process.env.NEXUS_TEST_BROWSER_MODULES;
- if(!directory)throw new Error('Run browser module tests with npm test.');
+ if(!directory)throw new Error('Run browser module tests with bun test.');
  return require('node:url').pathToFileURL(path.join(directory,name)).href;
 }
 const load=name=>import(sourceUrl(name));

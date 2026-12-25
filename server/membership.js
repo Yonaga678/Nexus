@@ -17,18 +17,18 @@ function installMembership(app, ctx) {
     return { id:server.id,name:server.name,description:server.description,icon:server.icon,banner:server.banner,accent:server.accent,iconCrop:readCrop(server.iconCrop),bannerCrop:readCrop(server.bannerCrop),rules:server.rules,
       rulesVersion:rulesVersion(server),memberCount:db.prepare('SELECT count(*) AS n FROM members WHERE serverId=?').get(server.id).n,official:isOfficial(server),joined,channels:channels.map(({id,name,type})=>({id,name,type})) };
   }
-  app.get('/api/servers/:id/join-preview',auth,(req,res)=>{
+  app.get('/api/servers/:id/join-preview',{ onRequest: auth },(req,res)=>{
     limit('join-preview:'+req.userId,MEMBERSHIP_CONFIG.previewPerMinute);
     const server=db.prepare('SELECT * FROM servers WHERE id=?').get(req.params.id);
     if(!server||!server.publicListing&&!db.prepare('SELECT 1 FROM members WHERE serverId=? AND userId=?').get(server.id,req.userId))throw new HttpError(404,'This server is not available.');
-    res.set('Cache-Control','no-store').json({server:preview(server,req.userId)});
+    res.header('Cache-Control','no-store').send({server:preview(server,req.userId)});
   });
-  app.get('/api/invites/:code',auth,(req,res)=>{
+  app.get('/api/invites/:code',{ onRequest: auth },(req,res)=>{
     limit('join-preview:'+req.userId,MEMBERSHIP_CONFIG.previewPerMinute);
     if(!/^[a-zA-Z0-9_-]{1,200}$/.test(req.params.code))throw new HttpError(404,'This invite is invalid or has been replaced.');
     const server=db.prepare('SELECT * FROM servers WHERE invite=?').get(req.params.code);
     if(!server)throw new HttpError(404,'This invite is invalid or has been replaced.');
-    res.set('Cache-Control','no-store').json({server:preview(server,req.userId)});
+    res.header('Cache-Control','no-store').send({server:preview(server,req.userId)});
   });
   function welcome(server,userId) {
     if(!server.welcomeChannelId)return null;

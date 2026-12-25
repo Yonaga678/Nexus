@@ -1,11 +1,11 @@
 'use strict';
-const {test,before,after}=require('node:test'),assert=require('node:assert/strict'),http=require('node:http'),{once}=require('node:events');
+const {test,before,after}=require('node:test'),assert=require('node:assert/strict'),{once}=require('node:events');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {createApp}=require('../server/app'),{CONFIG}=require('../server/config');
 const PASSWORD='dm-contact-fixture-2026!';
 let folder,instance,server,base,a,b,roxy,gidja,empty,media,outsider,dm,emptyDM,channel;
 const config=()=>({...CONFIG,databasePath:path.join(folder,'nexus.sqlite'),uploadPath:path.join(folder,'uploads'),dmContactsPageSize:2,authAttemptsPerMinute:500,requestsPerMinute:5000,mutationsPerMinute:5000,messagesPerMinute:500,mail:{},push:{...CONFIG.push,enabled:false}});
-async function start(){instance=createApp(config(),{pushAutoStart:false,videoAutoStart:false});server=http.createServer(instance.app);server.listen(0,'127.0.0.1');await once(server,'listening');base=`http://127.0.0.1:${server.address().port}`;}
+async function start(){instance=createApp(config(),{pushAutoStart:false,videoAutoStart:false});server=(await instance.app.ready()).server;server.listen(0,'127.0.0.1');await once(server,'listening');base=`http://127.0.0.1:${server.address().port}`;}
 async function stop(){await new Promise(resolve=>server.close(resolve));instance.close();}
 async function api(route,{user,body,method='GET',origin=base}={}){const response=await fetch(base+route,{method,headers:{Origin:origin,...(user?{Cookie:user.cookie}:{}),...(body&&!(body instanceof FormData)?{'Content-Type':'application/json'}:{})},body:body instanceof FormData?body:body?JSON.stringify(body):undefined});return {status:response.status,data:await response.json(),cookie:response.headers.get('set-cookie')?.split(';')[0]};}
 async function register(username){const result=await api('/api/auth/register',{method:'POST',body:{username,displayName:username,password:PASSWORD}});assert.equal(result.status,201);return {...result.data.user,cookie:result.cookie};}

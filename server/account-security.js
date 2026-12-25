@@ -65,14 +65,14 @@ function installAccountSecurity(app, context) {
   }
   function audit(event,userId) { console.info('[Nexus security]', { event,userId }); }
 
-  app.get('/api/account/security',auth,(req,res) => res.json(status(req.userId)));
-  app.post('/api/account/recovery-email',auth,async (req,res) => {
+  app.get('/api/account/security',{ onRequest: auth },(req,res) => res.send(status(req.userId)));
+  app.post('/api/account/recovery-email',{ onRequest: auth },async (req,res) => {
     sensitiveLimit(req);
     const email = normalizeEmail(req.body.email);
     if (!email) throw new HttpError(400,'Enter a valid recovery email address.');
     const user = await reauthenticate(req);
     const previous = read(user.id);
-    if (previous?.email === email) return res.json({ ...status(user.id), alreadyVerified: true });
+    if (previous?.email === email) return res.send({ ...status(user.id), alreadyVerified: true });
     if (mailer.available && previous?.pendingAt && Date.now()-previous.pendingAt < settings.cooldownMs) throw new HttpError(429,'Wait a minute before requesting another verification email.');
     if (mailer.available && !mailer.capacity) throw new HttpError(503,'Email delivery is busy. Please try again shortly.');
     let token;
@@ -85,15 +85,15 @@ function installAccountSecurity(app, context) {
     });
     if(token)mailer.enqueue(mailer.message('verify',email,token,settings.verificationTokenMinutes));
     if (previous?.email) mailer.notify(previous.email,'Nexus recovery email change requested','A change to your Nexus recovery email was requested with your current password. Your current recovery address remains active until the new address is verified. If this was not you, sign in and secure your account.');
-    audit(token?'recovery-email-requested':'recovery-email-saved-unverified',user.id); res.json({...status(user.id),verificationSent:Boolean(token)});
+    audit(token?'recovery-email-requested':'recovery-email-saved-unverified',user.id); res.send({...status(user.id),verificationSent:Boolean(token)});
   });
-  app.delete('/api/account/recovery-email',auth,async (req,res) => {
+  app.delete('/api/account/recovery-email',{ onRequest: auth },async (req,res) => {
     sensitiveLimit(req); const user = await reauthenticate(req), previous = read(user.id);
     transaction(db,() => { stillAuthorized(req,user); db.prepare('DELETE FROM account_tokens WHERE userId=?').run(user.id); db.prepare('DELETE FROM account_security WHERE userId=?').run(user.id); db.prepare('DELETE FROM support_recovery_tokens WHERE userId=?').run(user.id); });
     if (previous?.email) mailer.notify(previous.email,'Nexus recovery email removed','Your recovery email was removed using your account password. If this was not you, contact your Nexus server administrator.');
-    audit('recovery-email-removed',user.id); res.json(status(user.id));
+    audit('recovery-email-removed',user.id); res.send(status(user.id));
   });
-  app.post('/api/account/recovery-codes',auth,async (req,res) => {
+  app.post('/api/account/recovery-codes',{ onRequest: auth },async (req,res) => {
     sensitiveLimit(req); const user = await reauthenticate(req), codes = [];
     transaction(db,() => {
       stillAuthorized(req,user); db.prepare('DELETE FROM recovery_codes WHERE userId=?').run(user.id);
@@ -106,7 +106,7 @@ function installAccountSecurity(app, context) {
     });
     const previous = read(user.id);
     if (previous?.email) mailer.notify(previous.email,'Nexus recovery codes replaced','New single-use recovery codes were generated using your account password. Previously saved codes no longer work. If this was not you, secure your account.');
-    audit('recovery-codes-generated',user.id); res.json({ ...status(user.id), codes });
+    audit('recovery-codes-generated',user.id); res.send({ ...status(user.id), codes });
   });
   app.post('/api/auth/verify-email',(req,res) => {
     limit(`recovery-proof:${req.ip}`,settings.proofAttemptsPerMinute);
@@ -120,7 +120,7 @@ function installAccountSecurity(app, context) {
       db.prepare('DELETE FROM support_recovery_tokens WHERE userId=?').run(record.userId);
     });
     if (previous?.email && previous.email !== record.targetEmail) mailer.notify(previous.email,'Nexus recovery email changed','A newly verified email address replaced this recovery address. If this was not you, secure your account and contact your Nexus server administrator.');
-    audit('recovery-email-verified',record.userId); res.json({ ok:true });
+    audit('recovery-email-verified',record.userId); res.send({ ok:true });
   });
   app.post('/api/auth/forgot-password',async (req,res) => {
     limit(`recovery-request:${req.ip}`,settings.requestsPerMinute);
@@ -138,7 +138,7 @@ function installAccountSecurity(app, context) {
     // Delivery runs asynchronously; known/unknown accounts get the same response and delay.
     const remaining = settings.responseDelayMs-(Date.now()-started);
     if (remaining>0) await new Promise(resolve=>setTimeout(resolve,remaining));
-    res.json({ ok:true,message:GENERIC_RECOVERY_MESSAGE });
+    res.send({ ok:true,message:GENERIC_RECOVERY_MESSAGE });
   });
   app.post('/api/auth/reset-password',async (req,res) => {
     limit(`recovery-proof:${req.ip}`,settings.proofAttemptsPerMinute);
@@ -172,7 +172,7 @@ function installAccountSecurity(app, context) {
     revokeSessions(proof.userId);
     if(req.userId===proof.userId)res.clearCookie(COOKIE_NAME,{path:'/',httpOnly:true,sameSite:'strict',secure:config.secureCookies});
     if (notification) mailer.notify(notification,'Your Nexus password changed',supportProof?'Your password was reset with assistance from the Nexus host operator. All sessions and previous recovery methods were revoked. Sign in and enroll new recovery methods. If this was not you, contact the host operator immediately.':'Your password was reset and all existing sessions and old recovery codes were revoked. Sign in with your new password and generate fresh recovery codes. If this was not you, request a new recovery link and contact your Nexus server administrator.');
-    audit(supportProof?'password-reset-host-assisted':'password-reset',proof.userId); res.json({ ok:true,message:supportProof?'Password changed. Sign in and set up a verified recovery email and fresh recovery codes.':'Password changed. Sign in with your new password, then generate fresh recovery codes.' });
+    audit(supportProof?'password-reset-host-assisted':'password-reset',proof.userId); res.send({ ok:true,message:supportProof?'Password changed. Sign in and set up a verified recovery email and fresh recovery codes.':'Password changed. Sign in with your new password, then generate fresh recovery codes.' });
   });
   return { status, settings };
 }

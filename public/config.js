@@ -28,6 +28,7 @@ export const CONFIG = Object.freeze({
   typingExpiryMs: 4500,
   typingMaxNames: 3,
   unreadBadgeMax: 99,
+  overlayEdge: 12, overlayGap: 8, // Insets around floating menus and their anchors, in CSS pixels.
   toastDurationMs: 4200, maxToasts: 2,
   toastSwipeDistance: 64, drawerSwipeDistance: 72, modalSwipeDistance: 80,
   gestureEdgeWidth: 22, gestureAxisRatio: 1.5,

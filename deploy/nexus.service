@@ -8,7 +8,7 @@ User=nexus
 Group=nexus
 WorkingDirectory=/opt/nexus
 Environment=NODE_ENV=production
-ExecStart=/usr/bin/node --env-file-if-exists=.env server.js
+ExecStart=/usr/local/bin/bun server.js
 Restart=on-failure
 RestartSec=5
 KillSignal=SIGTERM

@@ -15,11 +15,11 @@ function installPins(app,{db,auth,access,recipients,activeUsers,emitUsers,HttpEr
   function notify(conversationId) {
     for (const userId of recipients(conversationId)) if(activeUsers.get(userId)?.size) emitUsers([userId],'pins:updated',{conversationId,pins:state(conversationId,userId)});
   }
-  app.post('/api/conversations/:id/pins/read',auth,(req,res)=>{
+  app.post('/api/conversations/:id/pins/read',{ onRequest: auth },(req,res)=>{
     access(req.params.id,req.userId);const current=state(req.params.id,req.userId);
     const requested=req.body.revision??current.revision;if(!Number.isInteger(requested)||requested<0)throw new HttpError(400,'Choose a valid pin revision.');
     db.prepare('INSERT INTO pin_reads (conversationId,userId,revision) VALUES (?,?,?) ON CONFLICT(conversationId,userId) DO UPDATE SET revision=max(revision,excluded.revision)').run(req.params.id,req.userId,Math.min(requested,current.revision));
-    const result=state(req.params.id,req.userId);emitUsers([req.userId],'pins:read',{conversationId:req.params.id,pins:result});res.json({pins:result});
+    const result=state(req.params.id,req.userId);emitUsers([req.userId],'pins:read',{conversationId:req.params.id,pins:result});res.send({pins:result});
   });
   return {state,next,notify};
 }

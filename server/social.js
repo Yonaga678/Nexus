@@ -18,15 +18,15 @@ function installSocial(app, { db, config, auth, HttpError, getUser, now, onChang
   const isBlocked=(ownerId,targetId)=>targets(ownerId).has(targetId);
   const pairBlocked=(a,b)=>isBlocked(a,b)||isBlocked(b,a);
   const ids=ownerId=>[...targets(ownerId)];
-  app.get('/api/blocks',auth,(req,res)=>res.json({users:ids(req.userId).map(id=>{const user=getUser(id);return user?{...user,avatar:directoryAvatarUrl(user.avatar,'blocked')}:user;})}));
-  app.put('/api/blocks/:id',auth,(req,res)=>{
+  app.get('/api/blocks',{ onRequest: auth },(req,res)=>res.send({users:ids(req.userId).map(id=>{const user=getUser(id);return user?{...user,avatar:directoryAvatarUrl(user.avatar,'blocked')}:user;})}));
+  app.put('/api/blocks/:id',{ onRequest: auth },(req,res)=>{
     if(req.params.id===req.userId)throw new HttpError(400,'You cannot block yourself.');
     if(!getUser(req.params.id))throw new HttpError(404,'User not found.');
     if(!isBlocked(req.userId,req.params.id)&&targets(req.userId).size>=config.maxBlockedUsers)throw new HttpError(400,`You can block up to ${config.maxBlockedUsers.toLocaleString('en-US')} accounts.`);
-    db.prepare('INSERT OR IGNORE INTO blocks VALUES (?,?,?)').run(req.userId,req.params.id,now());cache.delete(req.userId);pairCache.delete(req.userId);pairCache.delete(req.params.id);onChange(req.userId,req.params.id,true);res.json({ok:true});
+    db.prepare('INSERT OR IGNORE INTO blocks VALUES (?,?,?)').run(req.userId,req.params.id,now());cache.delete(req.userId);pairCache.delete(req.userId);pairCache.delete(req.params.id);onChange(req.userId,req.params.id,true);res.send({ok:true});
   });
-  app.delete('/api/blocks/:id',auth,(req,res)=>{
-    db.prepare('DELETE FROM blocks WHERE ownerId=? AND targetId=?').run(req.userId,req.params.id);cache.delete(req.userId);pairCache.delete(req.userId);pairCache.delete(req.params.id);onChange(req.userId,req.params.id,false);res.json({ok:true});
+  app.delete('/api/blocks/:id',{ onRequest: auth },(req,res)=>{
+    db.prepare('DELETE FROM blocks WHERE ownerId=? AND targetId=?').run(req.userId,req.params.id);cache.delete(req.userId);pairCache.delete(req.userId);pairCache.delete(req.params.id);onChange(req.userId,req.params.id,false);res.send({ok:true});
   });
   return {isBlocked,pairBlocked,ids,pairIds,clearCache:()=>{cache.clear();pairCache.clear();}};
 }

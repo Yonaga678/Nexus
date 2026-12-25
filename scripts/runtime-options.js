@@ -1,11 +1,14 @@
 'use strict';
 
 const os = require('node:os');
-const v8 = require('node:v8');
+
 
 // Defaults for both launchers. Set overrides in .env.
 const MIB = 1024 * 1024;
 const RESOURCE_DEFAULTS = Object.freeze({
+  // Bun manages its own JavaScript heap. Use the existing budget as a
+  // low-memory profile hint only, without passing V8 flags to JavaScriptCore.
+  lowMemoryMiB: 1024,
   preferredHeapMiB: 3072,
   heapShare: 0.60,
   heapStepMiB: 64,
@@ -70,21 +73,14 @@ function configureRuntime() {
       console.warn(`[Nexus runtime] Could not apply ${requested} CPU priority. Using the current OS priority.`);
     }
   }
-  const heapMiB = Math.round(v8.getHeapStatistics().heap_size_limit / MIB);
-  const workerSetting = process.env.UV_THREADPOOL_SIZE;
-  const workers = /^\d+$/.test(workerSetting || '') ? Number(workerSetting) : RESOURCE_DEFAULTS.minimumAutoWorkers;
-  console.info(`[Nexus] V8 heap limit: ${heapMiB} MiB | I/O workers: ${workers} | CPU priority: ${priority}`);
+  console.info(`[Nexus] Bun ${Bun.version} | automatic memory management | CPU priority: ${priority}`);
 }
 
 if (require.main === module) {
   try {
-    const host = hostResources();
-    const resources = launchResources(process.env, host);
-    if (resources.heapMiB >= host.memoryMiB) {
-      console.warn(`[Nexus runtime] The configured old-space ceiling is ${resources.heapMiB} MiB. Detected host memory is ${host.memoryMiB} MiB. Use NEXUS_HEAP_MB=auto for automatic sizing.`);
-    }
-    // A fixed tag and validated integers are the only stdout consumed by the shells.
-    console.log(`NEXUS_RESOURCES ${resources.heapMiB} ${resources.workers}`);
+    const resources = launchResources();
+    const profile = resources.heapMiB <= RESOURCE_DEFAULTS.lowMemoryMiB ? 'compact' : 'standard';
+    console.log(`NEXUS_RESOURCES ${profile} ${resources.workers}`);
   } catch (error) {
     console.error('[Nexus runtime]', error.message);
     process.exitCode = 1;

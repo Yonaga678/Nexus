@@ -5,9 +5,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const http = require('node:http');
 const { once } = require('node:events');
-const express = require('express');
+const Fastify = require('fastify');
 const { installPublicAssets } = require('../server/public-assets');
 
 // Disposable frontend generations exercise a real browser-cache upgrade boundary.
@@ -28,9 +27,9 @@ function workspace(t) {
     fs.rmSync(directory, { recursive: true, force: true });
   });
   return { directory, async start() {
-    const app = express(), assets = installPublicAssets(app, directory);
-    app.get('/{*path}', assets.sendIndex);
-    const server = http.createServer(app); servers.push(server); server.listen(0, '127.0.0.1'); await once(server, 'listening');
+    const app = Fastify(), assets = installPublicAssets(app, directory);
+
+    const server = (await app.ready()).server; servers.push(server); server.listen(0, '127.0.0.1'); await once(server, 'listening');
     return { ...assets, base: `http://127.0.0.1:${server.address().port}` };
   } };
 }

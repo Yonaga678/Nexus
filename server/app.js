@@ -1,7 +1,9 @@
 'use strict';
 
-const express = require('express');
-const multer = require('multer');
+const Fastify = require('fastify');
+const proxyAddr = require('@fastify/proxy-addr');
+const cookies = require('@fastify/cookie');
+const multipart = require('@fastify/multipart');
 const { Server } = require('socket.io');
 const { randomUUID, randomBytes } = require('node:crypto');
 const fs = require('node:fs');
@@ -66,9 +68,32 @@ function imageType(buffer) {
 }
 
 function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoStart = true } = {}) {
-  const app = express();
+  // The HTTP and Socket.IO paths share one trusted peer policy.
+  const trustProxy = config.trustProxy === true ? (_, hop) => hop === 0 :
+    config.trustProxy ? proxyAddr.compile(config.trustProxy) : false;
+  const app = Fastify({
+    trustProxy, bodyLimit: config.jsonBodyLimit,
+    requestTimeout: config.http.requestTimeoutMs, keepAliveTimeout: config.http.keepAliveTimeoutMs,
+    maxRequestsPerSocket: config.http.maxRequestsPerSocket,
+    routerOptions: { maxParamLength: 512 }
+  });
+  app.server.headersTimeout = config.http.headersTimeoutMs;
+  app.server.maxConnections = config.http.maxConnections;
+  app.register(cookies);
+  app.register(multipart, { limits: { fields: 0, files: config.maxAttachments, fileSize: config.maxUploadBytes } });
+  app.decorateRequest('session', null);
+  app.decorateRequest('userId', null);
+  // A number of older clients send an empty JSON POST for actions without input.
+  const parseJSON = app.getDefaultJsonParser('error', 'error');
+  app.removeContentTypeParser('application/json');
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
+    if (!body.length) return done(null, {});
+    parseJSON(req, body, done);
+  });
   const db = openDatabase(config.databasePath);
-  const requestSecurity = createRequestSecurity(config,{isTrustedProxy:req=>Boolean(app.get('trust proxy fn')?.(req.socket?.remoteAddress,0))});
+  const requestSecurity = createRequestSecurity(config, {
+    isTrustedProxy: req => Boolean(trustProxy && trustProxy(req.socket?.remoteAddress, 0))
+  });
   const mailer = createMailer(config,mailTransport);
   const badges = createBadges(db, config);
   fs.mkdirSync(config.uploadPath, { recursive: true });
@@ -104,10 +129,8 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     }
   }, 30000);
   cleanup.unref();
-  app.disable('x-powered-by');
-  if (config.trustProxy) app.set('trust proxy', config.trustProxy === true ? 1 : config.trustProxy);
-  app.use((req, res, next) => {
-    res.set({
+  app.addHook('onRequest', (req, res, next) => {
+    res.headers({
       'X-Content-Type-Options': 'nosniff',
       'Cross-Origin-Resource-Policy': 'same-origin',
       'Referrer-Policy': 'same-origin',
@@ -127,7 +150,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
   }
   // Read real application tables without exposing records or filesystem locations.
   app.get('/api/ready', (req, res) => {
-    res.set('Cache-Control', 'no-store');
+    res.header('Cache-Control', 'no-store');
     try {
       const session = findSession(db, req.headers.cookie);
       limit(`ready:${session?.userId || req.ip}`, config.requestsPerMinute);
@@ -140,20 +163,21 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
       db.prepare('SELECT hash FROM support_recovery_tokens LIMIT 1').get();
       db.prepare('SELECT id FROM push_subscriptions LIMIT 1').get();
       db.prepare('SELECT id FROM push_outbox LIMIT 1').get();
-      res.json({ ok: true, database: 'ready', buildId: publicAssets.buildId, protocol: 1, version: VERSION });
+      res.send({ ok: true, database: 'ready', buildId: publicAssets.buildId, protocol: 1, version: VERSION });
     } catch (error) {
       if (error.status && error.status < 500) throw error;
       console.error('[Nexus readiness] Database read failed:', error.message);
-      res.status(503).json({ ok: false, database: 'unavailable', protocol: 1 });
+      res.status(503).send({ ok: false, database: 'unavailable', protocol: 1 });
     }
   });
-  app.use('/api', (req, res, next) => {
-    res.set('Cache-Control', 'no-store');
-    res.vary('Origin'); res.vary('Sec-Fetch-Site');
-    req.body ??= {};
+  app.addHook('onRequest', (req, res, next) => {
+    const route = req.routeOptions.url;
+    if (!route?.startsWith('/api/') || route === '/api/ready') return next();
+    res.header('Cache-Control', 'no-store');
+    res.header('Vary', 'Origin, Sec-Fetch-Site');
     req.session = findSession(db, req.headers.cookie);
     req.userId = req.session?.userId;
-    const chunkRequest = /^\/uploads\/[^/]+\/chunks$/.test(req.path);
+    const chunkRequest = route === '/api/uploads/:id/chunks';
     if (!chunkRequest) limit(`api:${req.userId || req.ip}`, config.requestsPerMinute);
     if (req.userId && !chunkRequest && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) limit(`mutation:${req.userId}`, config.mutationsPerMinute);
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !requestSecurity.isTrusted(req)) {
@@ -164,7 +188,10 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     next();
   });
   // Reject untrusted/rate-limited API traffic before reading or inflating its body.
-  app.use(express.json({ limit: config.jsonBodyLimit }));
+  app.addHook('preValidation', (req, res, next) => {
+    if (req.routeOptions.url?.startsWith('/api/')) req.body ??= {};
+    next();
+  });
   const auth = (req, res, next) => {
     if (!req.userId) throw new HttpError(401, 'Sign in to continue.');
     next();
@@ -364,7 +391,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
   });
   const pins=installPins(app,{db,auth,access,recipients,activeUsers,emitUsers,HttpError});
   const communityJoins=installMembership(app,{db,config,auth,HttpError,limit,community,getUser,canView,hasPermission,refreshServerAccess,updateWorkspace,serverUsers,joinConversationRooms,publishMessage,enqueue:message=>push.enqueue(message),isOfficial});
-  app.get('/api/gifs', auth, (req, res) => res.json({ gifs: GIFS }));
+  app.get('/api/gifs', { onRequest: auth }, (req, res) => res.send({ gifs: GIFS }));
   function clientIceServers(userId) {
     if (!userId) return [];
     if (!config.turnSharedSecret) return config.iceServers;
@@ -372,8 +399,8 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     const credential = createHmac('sha1',config.turnSharedSecret).update(username).digest('base64');
     return config.iceServers.map(server => [].concat(server.urls).some(url=>/^turns?:/i.test(url)) ? {...server, username, credential} : server);
   }
-  app.get('/api/health', (req, res) => res.json({ ok: true, version: VERSION, buildId: publicAssets.buildId }));
-  app.get('/api/config', (req, res) => res.json({
+  app.get('/api/health', (req, res) => res.send({ ok: true, version: VERSION, buildId: publicAssets.buildId }));
+  app.get('/api/config', (req, res) => res.send({
     version: VERSION, clientBuild: publicAssets.buildId,
     csrfToken: requestSecurity.issueToken(req, res),
     passwordRecovery: { emailAvailable: mailer.available, codeCount: config.recovery?.codeCount || 8 },
@@ -411,7 +438,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     if (username === config.creatorUsername && !creatorId) { creatorId = userId; db.prepare("INSERT OR REPLACE INTO app_settings VALUES ('creatorUserId',?)").run(creatorId); }
     badges.awardEarlyMember(userId, db.prepare('SELECT createdAt FROM users WHERE id=?').get(userId).createdAt);
     createSession(db, res, userId, config);expireUserSessions(userId);
-    res.status(201).json({ user: getUser(userId) });
+    res.status(201).send({ user: getUser(userId) });
   });
   app.post('/api/auth/login', async (req, res) => {
     limit(`auth:${req.ip}`, config.authAttemptsPerMinute);
@@ -432,28 +459,37 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     if(db.prepare('SELECT passwordHash FROM users WHERE id=?').get(user.id)?.passwordHash!==user.passwordHash)throw new HttpError(401,'Invalid username or password.');
     if (req.session) db.prepare('DELETE FROM sessions WHERE hash = ?').run(req.session.hash);
     createSession(db, res, user.id, config);expireUserSessions(user.id);
-    res.json({ user: publicUser(user) });
+    res.send({ user: publicUser(user) });
   });
-  app.post('/api/auth/logout', auth, (req, res) => {
+  app.post('/api/auth/logout', { onRequest: auth }, (req, res) => {
     db.prepare('DELETE FROM sessions WHERE hash = ?').run(req.session.hash);
     expireUserSessions(req.userId);
     res.clearCookie(COOKIE_NAME, { path: '/', secure: config.secureCookies, httpOnly: true, sameSite: 'strict' });
-    res.json({ ok: true });
+    res.send({ ok: true });
   });
   const accountSecurity = installAccountSecurity(app, { db, config, auth, HttpError, limit, checkPassword, hashPassword, mailer,
     revokeSessions(userId) { for (const socket of io?.sockets.sockets.values() || []) if (socket.userId===userId) { socket.emit('session:expired');socket.disconnect(true); } },
   });
   installLifecycle(app, { db, config, auth, HttpError, checkPassword, COOKIE_NAME, limit, owner, serverUsers, relatedUsers, updateWorkspace, refreshUserBadges, getIO: () => io, voice, leaveVoice, onCreatorDeleted: () => { creatorId = ''; }, onAccountDeleted: userId => { social.clearCache();messagePolicy.forget(userId);for(const key of recentMessages.keys())if(key.startsWith(`${userId}:`))recentMessages.delete(key); } });
   const expressions=installExpressions(app,{db,config,auth,member,permission,HttpError,id,now,limit,serverUsers,updateWorkspace,audit:community.audit});
-  app.get('/api/bootstrap', auth, (req, res) => {
+  const roleUpload = db.prepare("SELECT 1 FROM files WHERE id=? AND serverId=? AND purpose IN ('server','role')");
+  const assignedRoleUpload = db.prepare(`SELECT 1 FROM servers WHERE id=? AND ownerRoleIcon=?
+    UNION ALL SELECT 1 FROM server_roles WHERE serverId=? AND icon=? LIMIT 1`);
+  function savedRoleIcon(value, serverId, fallback = 'shield') {
+    if (value && CHANNEL_ICONS.has(value)) return value;
+    if (typeof value === 'string' && value.startsWith('/files/') && roleUpload.get(value.slice(7), serverId)) return value;
+    // A previous cleanup may already have removed the referenced upload.
+    return fallback;
+  }
+  app.get('/api/bootstrap', { onRequest: auth }, (req, res) => {
     const servers = db.prepare(`SELECT s.*, m.role FROM servers s JOIN members m ON m.serverId = s.id
       WHERE m.userId = ? ORDER BY s.createdAt, s.id`).all(req.userId).map(server => {
       const assigned=new Map();for(const role of db.prepare('SELECT userId,roleId FROM member_roles WHERE serverId=? ORDER BY userId,roleId').all(server.id)){if(!assigned.has(role.userId))assigned.set(role.userId,[]);assigned.get(role.userId).push(role.roleId);}
       return ({
-        ...server, iconCrop:readCrop(server.iconCrop),bannerCrop:readCrop(server.bannerCrop),joinMessageIconCrop:readCrop(server.joinMessageIconCrop),ownerRoleDisplay:Boolean(server.ownerRoleDisplay),ownerRoleIconCrop:readCrop(server.ownerRoleIconCrop),defaultPermissions: JSON.parse(server.defaultPermissions || '{}'), official: isOfficial(server), publicListing: Boolean(server.publicListing), invite: hasPermission(server.id, req.userId, 'inviteMembers') ? server.invite : undefined,
+        ...server, ownerRoleIcon:savedRoleIcon(server.ownerRoleIcon,server.id,'crown'),iconCrop:readCrop(server.iconCrop),bannerCrop:readCrop(server.bannerCrop),joinMessageIconCrop:readCrop(server.joinMessageIconCrop),ownerRoleDisplay:Boolean(server.ownerRoleDisplay),ownerRoleIconCrop:readCrop(server.ownerRoleIconCrop),defaultPermissions: JSON.parse(server.defaultPermissions || '{}'), official: isOfficial(server), publicListing: Boolean(server.publicListing), invite: hasPermission(server.id, req.userId, 'inviteMembers') ? server.invite : undefined,
         moderation: community.activeModeration(server.id,req.userId,'mute') || null,
         permissions: permissionsFor(server.id,req.userId), expressions:expressions.forServer(server.id),
-        roles: db.prepare('SELECT * FROM server_roles WHERE serverId = ? ORDER BY position,name,id').all(server.id).map(role => ({ ...role, iconCrop:readCrop(role.iconCrop),displayMembers:Boolean(role.displayMembers),permissions: JSON.parse(role.permissions), deniedPermissions: JSON.parse(role.deniedPermissions || '[]') })),
+        roles: db.prepare('SELECT * FROM server_roles WHERE serverId = ? ORDER BY position,name,id').all(server.id).map(role => ({ ...role, icon:savedRoleIcon(role.icon,server.id),iconCrop:readCrop(role.iconCrop),displayMembers:Boolean(role.displayMembers),permissions: JSON.parse(role.permissions), deniedPermissions: JSON.parse(role.deniedPermissions || '[]') })),
         categories: db.prepare('SELECT * FROM categories WHERE serverId=? ORDER BY position,id').all(server.id),
         channels: db.prepare('SELECT * FROM channels WHERE serverId = ? ORDER BY position, id').all(server.id)
           .filter(c => canView(c, req.userId)).map(c => ({...publicChannel(c, req.userId),pins:pins.state(c.id,req.userId)})),
@@ -466,13 +502,13 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
       ORDER BY COALESCE((SELECT max(createdAt) FROM messages WHERE conversationId = c.id), c.createdAt) DESC`).all(req.userId, req.userId)
       .filter(dm=>!social.pairBlocked(req.userId,dm.peerId)).map(dm => ({ ...dm, pins:pins.state(dm.id,req.userId), unread: unread(dm.id, req.userId), lastMessage: lastMessage(dm.id) }));
     const userIds = new Set([req.userId, ...servers.flatMap(s => s.members.map(m => m.userId)), ...dms.map(d => d.peerId)]);
-    res.json({ user: { ...getUser(req.userId), preferredStatus: db.prepare('SELECT status FROM users WHERE id = ?').get(req.userId).status },
+    res.send({ user: { ...getUser(req.userId), preferredStatus: db.prepare('SELECT status FROM users WHERE id = ?').get(req.userId).status },
       accountPreferences:accountPreferences.snapshot(req.userId), blockedIds: social.ids(req.userId), servers, dms, users: publicUsers(userIds), voice: [...voice.values()].filter(v => {
         if(social.pairBlocked(req.userId,v.userId))return false;
         try { access(v.conversationId, req.userId); return true; } catch { return false; }
       }) });
   });
-  app.patch('/api/profile', auth, (req, res) => {
+  app.patch('/api/profile', { onRequest: auth }, (req, res) => {
     if ('username' in req.body) throw new HttpError(400, 'Your username is permanent. You can change your display name.');
     const current = db.prepare('SELECT * FROM users WHERE id = ?').get(req.userId);
     let customStatus = current.customStatus;
@@ -505,18 +541,18 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     const user = getUser(req.userId);
     emitUsers(relatedUsers(req.userId), 'user:updated', user);
     if ('status' in req.body) emitUsers([req.userId], 'preferences:status', {status:values.status});
-    res.json({ user });
+    res.send({ user });
   });
-  app.get('/api/users', auth, (req, res) => {
+  app.get('/api/users', { onRequest: auth }, (req, res) => {
     const value = req.query.q;
     const normalized = typeof value === 'string' ? value.trim().replace(/^@/, '').trim() : value || '';
     const query = text(normalized, USER_SEARCH_LIMITS.maximum, 'Search', USER_SEARCH_LIMITS.minimum).replace(/[!%_]/g, '!$&');
-    res.json({ users: db.prepare(`SELECT * FROM users WHERE id != @owner AND username LIKE @query ESCAPE '!'
+    res.send({ users: db.prepare(`SELECT * FROM users WHERE id != @owner AND username LIKE @query ESCAPE '!'
       AND NOT EXISTS (SELECT 1 FROM blocks WHERE (ownerId=@owner AND targetId=users.id) OR (ownerId=users.id AND targetId=@owner))
       ORDER BY CASE WHEN username=@exact COLLATE NOCASE THEN 0 ELSE 1 END,username LIMIT @limit`)
       .all({owner:req.userId,query:`%${query}%`,exact:normalized.trim(),limit:USER_SEARCH_LIMITS.results}).map(publicUser) });
   });
-  app.post('/api/servers', auth, (req, res) => {
+  app.post('/api/servers', { onRequest: auth }, (req, res) => {
     const name = text(req.body.name, 60, 'Server name', 2);
     const description = text(req.body.description || '', 180, 'Description');
     const serverId = id('s');
@@ -533,9 +569,9 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     });
     community.audit(serverId,req.userId,'server.created',serverId);
     for (const c of db.prepare('SELECT id FROM channels WHERE serverId = ?').all(serverId)) joinConversationRooms(req.userId, c.id);
-    updateWorkspace([req.userId]); refreshUserBadges([req.userId]); res.status(201).json({ id: serverId });
+    updateWorkspace([req.userId]); refreshUserBadges([req.userId]); res.status(201).send({ id: serverId });
   });
-  app.patch('/api/servers/:id', auth, (req, res) => {
+  app.patch('/api/servers/:id', { onRequest: auth }, (req, res) => {
     permission(req.params.id, req.userId, 'manageServer');
     const current = db.prepare('SELECT * FROM servers WHERE id = ?').get(req.params.id);
     const values = {
@@ -574,22 +610,22 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     const users = db.prepare('SELECT userId FROM members WHERE serverId = ?').all(current.id).map(row => row.userId);
     const changes=changedFields(current,values);if(changes.length)community.audit(current.id, req.userId, 'server.updated',current.id,'',{changes}); io?.emit('discovery:updated');
     updateWorkspace(users);
-    res.json({ server: { ...values,iconCrop:readCrop(values.iconCrop),bannerCrop:readCrop(values.bannerCrop),joinMessageIconCrop:readCrop(values.joinMessageIconCrop),id: current.id } });
+    res.send({ server: { ...values,iconCrop:readCrop(values.iconCrop),bannerCrop:readCrop(values.bannerCrop),joinMessageIconCrop:readCrop(values.joinMessageIconCrop),id: current.id } });
   });
-  app.post('/api/servers/join', auth, (req, res) => {
+  app.post('/api/servers/join', { onRequest: auth }, (req, res) => {
     const invite = text(req.body.invite, 200, 'Invite code', 1).split('/').filter(Boolean).pop().replace(/^\?invite=/, '');
     const server = db.prepare('SELECT * FROM servers WHERE invite = ?').get(invite);
     if (!server) throw new HttpError(404, 'This invite is invalid or has been replaced.');
     communityJoins.join(server,req.userId,req.body);
-    res.json({ id: server.id });
+    res.send({ id: server.id });
   });
-  app.post('/api/servers/:id/invite', auth, (req, res) => {
+  app.post('/api/servers/:id/invite', { onRequest: auth }, (req, res) => {
     permission(req.params.id, req.userId, 'inviteMembers');
     if (req.body.rotate === true) permission(req.params.id,req.userId,'manageInvites');
     if (req.body.rotate === true) {db.prepare('UPDATE servers SET invite = ? WHERE id = ?').run(randomBytes(12).toString('base64url'), req.params.id);community.audit(req.params.id,req.userId,'invite.rotated');}
-    res.json({ invite: db.prepare('SELECT invite FROM servers WHERE id = ?').get(req.params.id).invite });
+    res.send({ invite: db.prepare('SELECT invite FROM servers WHERE id = ?').get(req.params.id).invite });
   });
-  app.post('/api/servers/:id/channels', auth, (req, res) => {
+  app.post('/api/servers/:id/channels', { onRequest: auth }, (req, res) => {
     permission(req.params.id, req.userId, 'createChannels');
     if(req.body.private===true || req.body.allowedRoleIds?.length)permission(req.params.id,req.userId,'manageChannelPermissions');
     const name = text(req.body.name, 40, 'Channel name', 1);
@@ -609,7 +645,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     const users = db.prepare('SELECT userId FROM members WHERE serverId = ?').all(req.params.id).map(r => r.userId);
     users.forEach(userId => joinConversationRooms(userId, channelId));
     community.audit(req.params.id,req.userId,'channel.created',channelId);
-    updateWorkspace(users); res.status(201).json({ id: channelId });
+    updateWorkspace(users); res.status(201).send({ id: channelId });
   });
   function serverUsers(serverId) { return db.prepare('SELECT userId FROM members WHERE serverId = ?').all(serverId).map(row => row.userId); }
   function validatedRoleIds(serverId, values) {
@@ -621,7 +657,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
   function cropValue(value,current='{}') {
     try{return JSON.stringify(value===undefined?readCrop(current):normalizeCrop(value));}catch(error){throw new HttpError(400,error.message);}
   }
-  function roleValues(body, current = {}, serverId) {
+  function roleValues(body, current = {}, serverId, fallback = 'shield') {
     const values={name:text(body.name ?? current.name,config.maxRoleNameLength,'Role name',1),color:body.color ?? current.color ?? '#b9a1f0',icon:body.icon ?? current.icon ?? 'shield',permissions:body.permissions ?? current.permissions ?? [],deniedPermissions:body.deniedPermissions ?? current.deniedPermissions ?? []};
     if(!/^#[0-9a-f]{6}$/i.test(values.color))throw new HttpError(400,'Choose a valid role color.');
     for(const key of ['permissions','deniedPermissions']){
@@ -629,8 +665,9 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
       values[key]=[...new Set(values[key])];
     }
     if(values.permissions.some(key=>values.deniedPermissions.includes(key)))throw new HttpError(400,'A permission cannot be allowed and denied at the same time.');
+    if (values.icon === current.icon) values.icon = savedRoleIcon(values.icon, serverId, fallback);
     if(!CHANNEL_ICONS.has(values.icon)&&!(typeof values.icon==='string'&&/^\/files\/f_[a-z0-9-]+$/i.test(values.icon)))throw new HttpError(400,'Choose a role icon.');
-    if(values.icon.startsWith('/files/')&&!db.prepare("SELECT 1 FROM files WHERE id=? AND serverId=? AND purpose IN ('server','role')").get(values.icon.slice(7),serverId))throw new HttpError(400,'Upload a role icon for this server.');
+    if(values.icon.startsWith('/files/')&&!roleUpload.get(values.icon.slice(7),serverId))throw new HttpError(400,'Upload a role icon for this server.');
     if(body.displayMembers!==undefined&&typeof body.displayMembers!=='boolean')throw new HttpError(400,'Choose a valid member display setting.');
     values.displayMembers=body.displayMembers??Boolean(current.displayMembers);values.iconCrop=readCrop(cropValue(body.iconCrop,current.iconCrop));
     return values;
@@ -648,14 +685,14 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     if(typeof value!=='string'||!/^\/files\/f_[a-z0-9-]+$/i.test(value)||!db.prepare("SELECT 1 FROM files WHERE id=? AND serverId=? AND purpose='channel' AND mime LIKE 'image/%'").get(value.slice(7),serverId))throw new HttpError(400,'Upload a channel cover for this server.');
     return value;
   }
-  app.patch('/api/servers/:id/permissions',auth,(req,res)=>{
+  app.patch('/api/servers/:id/permissions',{ onRequest: auth },(req,res)=>{
     permission(req.params.id,req.userId,'manageServer');let defaults;
     try{defaults=normalizeDefaults(req.body.defaultPermissions);}catch(error){throw new HttpError(400,error.message);}
     const before=resolvePermissions(JSON.parse(db.prepare('SELECT defaultPermissions FROM servers WHERE id=?').get(req.params.id).defaultPermissions||'{}'));
     db.prepare('UPDATE servers SET defaultPermissions=? WHERE id=?').run(JSON.stringify(defaults),req.params.id);
-    community.audit(req.params.id,req.userId,'permissions.updated','','',{changes:changedFields(before,defaults)});refreshServerAccess(req.params.id);updateWorkspace(serverUsers(req.params.id));res.json({ok:true});
+    community.audit(req.params.id,req.userId,'permissions.updated','','',{changes:changedFields(before,defaults)});refreshServerAccess(req.params.id);updateWorkspace(serverUsers(req.params.id));res.send({ok:true});
   });
-  app.get('/api/discovery', auth, (req, res) => {
+  app.get('/api/discovery', { onRequest: auth }, (req, res) => {
     const query = text(req.query.q ?? '', config.discoveryQueryLength, 'Server search');
     const offsetText = String(req.query.offset ?? '0'), offset = Number(offsetText);
     if (!/^\d+$/.test(offsetText) || !Number.isSafeInteger(offset) || offset < 0 || offset > config.discoveryMaxOffset) throw new HttpError(400, 'Choose a valid discovery page.');
@@ -670,31 +707,31 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
       .all(req.userId, req.userId, Date.now(), query, query, query, db.prepare("SELECT value FROM app_settings WHERE key='officialServerId'").get()?.value || '', creatorId, config.discoveryPageSize + 1, offset);
     const hasMore = rows.length > config.discoveryPageSize;
     const servers = rows.slice(0, config.discoveryPageSize).map(({ownerId, ...server}) => ({ ...server,iconCrop:readCrop(server.iconCrop),bannerCrop:readCrop(server.bannerCrop),official: isOfficial({ ...server, ownerId }), joined: Boolean(db.prepare('SELECT 1 FROM members WHERE serverId=? AND userId=?').get(server.id, req.userId)) }));
-    res.json({ servers, hasMore, nextOffset: hasMore ? offset + servers.length : null });
+    res.send({ servers, hasMore, nextOffset: hasMore ? offset + servers.length : null });
   });
-  app.post('/api/servers/:id/join-public', auth, (req, res) => {
+  app.post('/api/servers/:id/join-public', { onRequest: auth }, (req, res) => {
     const server=db.prepare('SELECT * FROM servers WHERE id=? AND publicListing=1').get(req.params.id);
     if(!server)throw new HttpError(404,'This public server is no longer available.');
-    communityJoins.join(server,req.userId,req.body);res.json({id:server.id});
+    communityJoins.join(server,req.userId,req.body);res.send({id:server.id});
   });
-  app.put('/api/servers/:id/role-order',auth,(req,res)=>{
+  app.put('/api/servers/:id/role-order',{ onRequest: auth },(req,res)=>{
     owner(req.params.id,req.userId);
     const expected=['__owner__',...db.prepare('SELECT id FROM server_roles WHERE serverId=?').all(req.params.id).map(role=>role.id)],order=req.body.roleIds;
     if(!Array.isArray(order)||order.length!==expected.length||new Set(order).size!==expected.length||order.some(roleId=>!expected.includes(roleId)))throw new HttpError(400,'Reload before rearranging roles.');
     const oldRoles=db.prepare('SELECT id,name,position FROM server_roles WHERE serverId=?').all(req.params.id);oldRoles.push({id:'__owner__',name:'Server owner',position:db.prepare('SELECT ownerRolePosition FROM servers WHERE id=?').get(req.params.id).ownerRolePosition});
     transaction(db,()=>order.forEach((roleId,index)=>roleId==='__owner__'?db.prepare('UPDATE servers SET ownerRolePosition=? WHERE id=?').run(index,req.params.id):db.prepare('UPDATE server_roles SET position=? WHERE id=? AND serverId=?').run(index,roleId,req.params.id)));
-    community.audit(req.params.id,req.userId,'roles.reordered','','',{changes:order.flatMap((roleId,index)=>{const role=oldRoles.find(item=>item.id===roleId);return role.position===index?[]:[{label:role.name,before:`Position ${role.position+1}`,after:`Position ${index+1}`}];})});updateWorkspace(serverUsers(req.params.id));res.json({ok:true});
+    community.audit(req.params.id,req.userId,'roles.reordered','','',{changes:order.flatMap((roleId,index)=>{const role=oldRoles.find(item=>item.id===roleId);return role.position===index?[]:[{label:role.name,before:`Position ${role.position+1}`,after:`Position ${index+1}`}];})});updateWorkspace(serverUsers(req.params.id));res.send({ok:true});
   });
-  app.patch('/api/servers/:id/owner-role',auth,(req,res)=>{
+  app.patch('/api/servers/:id/owner-role',{ onRequest: auth },(req,res)=>{
     owner(req.params.id,req.userId);
     if(req.body.permissions?.length||req.body.deniedPermissions?.length)throw new HttpError(400,'Owner permissions follow ownership and cannot be edited.');
     const current=db.prepare('SELECT * FROM servers WHERE id=?').get(req.params.id);
-    const values=roleValues(req.body,{name:current.ownerRoleName,color:current.ownerRoleColor,icon:current.ownerRoleIcon,iconCrop:current.ownerRoleIconCrop,displayMembers:Boolean(current.ownerRoleDisplay),permissions:[],deniedPermissions:[]},current.id);
+    const values=roleValues(req.body,{name:current.ownerRoleName,color:current.ownerRoleColor,icon:current.ownerRoleIcon,iconCrop:current.ownerRoleIconCrop,displayMembers:Boolean(current.ownerRoleDisplay),permissions:[],deniedPermissions:[]},current.id,'crown');
     db.prepare('UPDATE servers SET ownerRoleName=?,ownerRoleColor=?,ownerRoleIcon=?,ownerRoleIconCrop=?,ownerRoleDisplay=? WHERE id=?').run(values.name,values.color,values.icon,JSON.stringify(values.iconCrop),Number(values.displayMembers),current.id);
     community.audit(current.id,req.userId,'owner-role.updated','','',{changes:changedFields({name:current.ownerRoleName,color:current.ownerRoleColor,icon:current.ownerRoleIcon,displayMembers:Boolean(current.ownerRoleDisplay)},values)});
-    updateWorkspace(serverUsers(current.id));res.json({ok:true});
+    updateWorkspace(serverUsers(current.id));res.send({ok:true});
   });
-  app.post('/api/servers/:id/roles', auth, (req, res) => {
+  app.post('/api/servers/:id/roles', { onRequest: auth }, (req, res) => {
     permission(req.params.id,req.userId,'manageRoles');
     if (db.prepare('SELECT count(*) AS count FROM server_roles WHERE serverId = ?').get(req.params.id).count >= config.maxServerRoles) throw new HttpError(400, 'This server has reached its role limit.');
     const values = roleValues(req.body, {}, req.params.id);
@@ -703,9 +740,9 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     const position=Math.max(db.prepare('SELECT coalesce(max(position),0) AS n FROM server_roles WHERE serverId=?').get(req.params.id).n,db.prepare('SELECT ownerRolePosition AS n FROM servers WHERE id=?').get(req.params.id).n)+1;
     const roleId = id('r'); db.prepare('INSERT INTO server_roles (id,serverId,name,color,permissions,icon,deniedPermissions,displayMembers,iconCrop,position) VALUES (?, ?, ?, ?, ?, ?, ?,?,?,?)').run(roleId, req.params.id, values.name, values.color, JSON.stringify(values.permissions), values.icon,JSON.stringify(values.deniedPermissions),Number(values.displayMembers),JSON.stringify(values.iconCrop),position);
     community.audit(req.params.id,req.userId,'role.created',roleId);
-    updateWorkspace(serverUsers(req.params.id)); res.status(201).json({ role: { id: roleId, ...values } });
+    updateWorkspace(serverUsers(req.params.id)); res.status(201).send({ role: { id: roleId, ...values } });
   });
-  app.patch('/api/servers/:id/roles/:roleId', auth, (req, res) => {
+  app.patch('/api/servers/:id/roles/:roleId', { onRequest: auth }, (req, res) => {
     permission(req.params.id,req.userId,'manageRoles');
     const current = db.prepare('SELECT * FROM server_roles WHERE id = ? AND serverId = ?').get(req.params.roleId, req.params.id);
     if (!current) throw new HttpError(404, 'Role not found.');
@@ -714,18 +751,18 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     checkRoleAuthority(req.params.id,req.userId,{...current,permissions:JSON.parse(current.permissions)},values);
     db.prepare('UPDATE server_roles SET name=?, color=?, permissions=?, icon=?,deniedPermissions=?,displayMembers=?,iconCrop=? WHERE id=?').run(values.name, values.color, JSON.stringify(values.permissions), values.icon,JSON.stringify(values.deniedPermissions),Number(values.displayMembers),JSON.stringify(values.iconCrop),current.id);
     community.audit(req.params.id,req.userId,'role.updated',current.id,'',{changes:changedFields({...current,permissions:JSON.parse(current.permissions),deniedPermissions:JSON.parse(current.deniedPermissions||'[]')},values)});
-    refreshServerAccess(req.params.id); updateWorkspace(serverUsers(req.params.id)); res.json({ role: { id: current.id, ...values } });
+    refreshServerAccess(req.params.id); updateWorkspace(serverUsers(req.params.id)); res.send({ role: { id: current.id, ...values } });
   });
-  app.delete('/api/servers/:id/roles/:roleId', auth, (req, res) => {
+  app.delete('/api/servers/:id/roles/:roleId', { onRequest: auth }, (req, res) => {
     permission(req.params.id,req.userId,'manageRoles');
     const current=db.prepare('SELECT * FROM server_roles WHERE id=? AND serverId=?').get(req.params.roleId,req.params.id);
     if(!current)throw new HttpError(404,'Role not found.');checkRoleAuthority(req.params.id,req.userId,{...current,permissions:JSON.parse(current.permissions)});
     const result = db.prepare('DELETE FROM server_roles WHERE id = ? AND serverId = ?').run(req.params.roleId, req.params.id);
     if (!result.changes) throw new HttpError(404, 'Role not found.');
     community.audit(req.params.id,req.userId,'role.deleted',current.id,'',{targetName:current.name});
-    refreshServerAccess(req.params.id); updateWorkspace(serverUsers(req.params.id)); res.json({ ok: true });
+    refreshServerAccess(req.params.id); updateWorkspace(serverUsers(req.params.id)); res.send({ ok: true });
   });
-  app.put('/api/servers/:id/members/:userId/roles', auth, (req, res) => {
+  app.put('/api/servers/:id/members/:userId/roles', { onRequest: auth }, (req, res) => {
     permission(req.params.id,req.userId,'assignRoles');
     const target = member(req.params.id, req.params.userId);
     if (target.role === 'owner') throw new HttpError(400, 'The owner already has every permission.');
@@ -742,9 +779,9 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
       for (const roleId of roles) db.prepare('INSERT INTO member_roles VALUES (?, ?, ?)').run(req.params.id, req.params.userId, roleId);
     });
     community.audit(req.params.id,req.userId,'member.roles',req.params.userId,'',{changes:[{label:'Roles',before:priorRoles.join(', ')||'None',after:rolesFor(req.params.id,req.params.userId).map(role=>role.name).join(', ')||'None'}]});
-    refreshServerAccess(req.params.id); updateWorkspace(serverUsers(req.params.id)); res.json({ ok: true });
+    refreshServerAccess(req.params.id); updateWorkspace(serverUsers(req.params.id)); res.send({ ok: true });
   });
-  app.patch('/api/channels/:id', auth, (req, res) => {
+  app.patch('/api/channels/:id', { onRequest: auth }, (req, res) => {
     const channel = db.prepare('SELECT * FROM channels WHERE id = ?').get(req.params.id);
     if (!channel) throw new HttpError(404, 'Channel not found.');
     if(!hasPermission(channel.serverId,req.userId,'editChannels')&&!hasPermission(channel.serverId,req.userId,'manageChannelPermissions'))throw new HttpError(403,'You cannot edit this channel.');
@@ -778,9 +815,9 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     if(type!=='text'||privateChannel)db.prepare("UPDATE servers SET welcomeChannelId='' WHERE id=? AND welcomeChannelId=?").run(channel.serverId,channel.id);
     const updated=db.prepare('SELECT * FROM channels WHERE id=?').get(channel.id);
     community.audit(channel.serverId, req.userId, 'channel.updated', channel.id,'',{changes:changedFields(channel,updated,['name','topic','type','category','icon','private','readOnly','allowMedia','slowmodeSeconds','userLimit','allowAttachments','cover','coverCrop'])});
-    refreshServerAccess(channel.serverId); updateWorkspace(serverUsers(channel.serverId)); res.json({ ok: true });
+    refreshServerAccess(channel.serverId); updateWorkspace(serverUsers(channel.serverId)); res.send({ ok: true });
   });
-  app.delete('/api/channels/:id', auth, (req, res) => {
+  app.delete('/api/channels/:id', { onRequest: auth }, (req, res) => {
     const channel = db.prepare('SELECT * FROM channels WHERE id = ?').get(req.params.id);
     if (!channel) throw new HttpError(404, 'Channel not found.');
     permission(channel.serverId, req.userId, 'deleteChannels');
@@ -802,9 +839,9 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     community.audit(channel.serverId,req.userId,'channel.deleted',channel.id,'',{targetName:channel.name});
     io?.to(room(channel.id)).emit('conversation:deleted', { id: channel.id, serverId: channel.serverId });
     io?.in(room(channel.id)).socketsLeave(room(channel.id));
-    updateWorkspace(serverUsers(channel.serverId)); res.json({ ok: true });
+    updateWorkspace(serverUsers(channel.serverId)); res.send({ ok: true });
   });
-  app.post('/api/dms', auth, (req, res) => {
+  app.post('/api/dms', { onRequest: auth }, (req, res) => {
     const peerId = text(req.body.userId, 80, 'User ID', 1);
     if (peerId === req.userId || !getUser(peerId)) throw new HttpError(404, 'Choose another Nexus user.');
     if (social.pairBlocked(req.userId,peerId)) throw new HttpError(403, 'You cannot start a conversation while a block is active.');
@@ -816,9 +853,9 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
       for (const userId of [req.userId, peerId]) db.prepare('INSERT INTO participants VALUES (?, ?)').run(conversation.id, userId);
     });
     [req.userId, peerId].forEach(userId => joinConversationRooms(userId, conversation.id));
-    updateWorkspace([req.userId, peerId]); res.json({ id: conversation.id });
+    updateWorkspace([req.userId, peerId]); res.send({ id: conversation.id });
   });
-  app.get('/api/conversations/:id/messages', auth, (req, res) => {
+  app.get('/api/conversations/:id/messages', { onRequest: auth }, (req, res) => {
     const conversation = access(req.params.id, req.userId);
     if(conversation.serverId)permission(conversation.serverId,req.userId,'readMessageHistory');
     const threadId = typeof req.query.threadId === 'string' ? req.query.threadId : '';
@@ -838,7 +875,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
       rows.push(...db.prepare(`SELECT * FROM messages WHERE ${where} AND id>@anchor ORDER BY id LIMIT ?`).all(around,Math.floor(config.messagePageSize/2)));
       const hasMore = Boolean(rows.length && db.prepare(`SELECT 1 FROM messages WHERE ${where} AND id<@anchor LIMIT 1`).get({...around,anchor:rows[0].id}));
       const hasNewer = Boolean(rows.length && db.prepare(`SELECT 1 FROM messages WHERE ${where} AND id>@anchor LIMIT 1`).get({...around,anchor:rows.at(-1).id}));
-      return res.json({messages:hydratedMessages(rows,req.userId),hasMore,hasNewer,messagePolicy:messagePolicy.snapshot(conversation,req.userId)});
+      return res.send({messages:hydratedMessages(rows,req.userId),hasMore,hasNewer,messagePolicy:messagePolicy.snapshot(conversation,req.userId)});
     }
     args.before = typeof req.query.before === 'string' ? req.query.before : '\uffff';
     let where = `${visible} AND id<@before`;
@@ -852,15 +889,15 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     const messages = db.prepare(`SELECT * FROM messages WHERE ${where} ORDER BY id DESC LIMIT ?`).all(args,config.messagePageSize+1);
     const hasMore = messages.length > config.messagePageSize;
     if (hasMore) messages.pop();
-    res.json({ messages: hydratedMessages(messages.reverse(),req.userId), hasMore, messagePolicy:messagePolicy.snapshot(conversation,req.userId) });
+    res.send({ messages: hydratedMessages(messages.reverse(),req.userId), hasMore, messagePolicy:messagePolicy.snapshot(conversation,req.userId) });
   });
-  app.get('/api/messages/:id', auth, (req,res) => res.json({message:hydratedMessage(messageFor(req.params.id,req.userId),req.userId)}));
-  app.post('/api/conversations/:id/read', auth, (req, res) => {
+  app.get('/api/messages/:id', { onRequest: auth }, (req,res) => res.send({message:hydratedMessage(messageFor(req.params.id,req.userId),req.userId)}));
+  app.post('/api/conversations/:id/read', { onRequest: auth }, (req, res) => {
     access(req.params.id, req.userId);
     db.prepare('INSERT INTO reads VALUES (?, ?, ?) ON CONFLICT(conversationId, userId) DO UPDATE SET readAt=excluded.readAt')
       .run(req.params.id, req.userId, now());
     emitUsers([req.userId], 'conversation:read', { conversationId: req.params.id });
-    res.json({ ok: true });
+    res.send({ ok: true });
   });
   function messageMentions(body,conversation,actorId) {
     const names=mentionTokens(body);if(!names.size)return [];
@@ -869,7 +906,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     if(everyone){permission(conversation.serverId,actorId,'mentionEveryone');limit(`group-mention:${actorId}`,config.groupMentionsPerMinute);}
     return recipients(conversation.id).filter(userId=>!social.pairBlocked(actorId,userId)&&(everyone||here||names.has(getUser(userId)?.username.toLowerCase())));
   }
-  app.post('/api/conversations/:id/messages', auth, (req, res) => {
+  app.post('/api/conversations/:id/messages', { onRequest: auth }, (req, res) => {
     const conversation = access(req.params.id, req.userId);
     if (conversation.serverId && conversation.readOnly && !hasPermission(conversation.serverId, req.userId, 'bypassReadOnly') && !(conversation.type==='announcement' && hasPermission(conversation.serverId,req.userId,'publishAnnouncements'))) throw new HttpError(403, 'This channel is read-only.');
     community.checkMute(conversation, req.userId);
@@ -929,9 +966,9 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     recentMessages.set(recentKey,{text:body,at:Date.now()});
     emitUsers([req.userId],'message:policy',{conversationId:conversation.id,messagePolicy:messagePolicy.snapshot(conversation,req.userId)});
     publishMessage(row,'message:new');
-    res.status(201).json({ message, messagePolicy: messagePolicy.snapshot(conversation,req.userId) });
+    res.status(201).send({ message, messagePolicy: messagePolicy.snapshot(conversation,req.userId) });
   });
-  app.patch('/api/messages/:id', auth, (req, res) => {
+  app.patch('/api/messages/:id', { onRequest: auth }, (req, res) => {
     const message = messageFor(req.params.id, req.userId);
     community.checkMute(access(message.conversationId, req.userId), req.userId);
     if(message.systemKind)throw new HttpError(403,'System welcome messages cannot be edited.');
@@ -942,9 +979,9 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     const mentions=messageMentions(body,access(message.conversationId,req.userId),req.userId),editedAt=now();
     const emojiIds=expressions.validateText(body,req.userId,message.id);
     transaction(db,()=>{db.prepare('UPDATE messages SET text = ?, editedAt = ?, mentions = ? WHERE id = ?').run(body,editedAt,JSON.stringify(mentions),message.id);expressions.record(message.id,emojiIds,JSON.parse(message.attachments));});
-    broadcastMessage(message.id); res.json({ message: hydratedMessage({ ...message,text:body,editedAt,mentions:JSON.stringify(mentions) },req.userId) });
+    broadcastMessage(message.id); res.send({ message: hydratedMessage({ ...message,text:body,editedAt,mentions:JSON.stringify(mentions) },req.userId) });
   });
-  app.delete('/api/messages/:id', auth, (req, res) => {
+  app.delete('/api/messages/:id', { onRequest: auth }, (req, res) => {
     const message = messageFor(req.params.id, req.userId);
     community.checkMute(access(message.conversationId, req.userId), req.userId);
     if (message.authorId !== req.userId || message.systemKind) {
@@ -965,16 +1002,16 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     });
     io?.to(room(message.conversationId)).emit('message:deleted', { id: message.id, conversationId: message.conversationId });
     pins.notify(message.conversationId);
-    res.json({ ok: true });
+    res.send({ ok: true });
   });
   installReactions(app,{auth,HttpError,db,limit,messageFor,access,permission,getUser,broadcastMessage,hydratedMessage,expressions});
-  app.post('/api/messages/:id/pin', auth, (req, res) => {
+  app.post('/api/messages/:id/pin', { onRequest: auth }, (req, res) => {
     const message = messageFor(req.params.id, req.userId);
     const conversation = access(message.conversationId, req.userId);
     if (conversation.serverId) permission(conversation.serverId, req.userId, 'pinMessages');
     if (!message.pinned && db.prepare('SELECT count(*) AS n FROM messages WHERE conversationId=? AND pinned=1').get(message.conversationId).n >= config.maxPins) throw new HttpError(400,`This conversation has ${config.maxPins} pins. Unpin one before adding another.`);
     transaction(db,()=>{const revision=message.pinned?message.pinRevision:pins.next(message.conversationId);db.prepare('UPDATE messages SET pinned=?,pinRevision=? WHERE id=?').run(message.pinned?0:1,revision,message.id);});
-    broadcastMessage(message.id);pins.notify(message.conversationId);res.json({ok:true,pins:pins.state(message.conversationId,req.userId)});
+    broadcastMessage(message.id);pins.notify(message.conversationId);res.send({ok:true,pins:pins.state(message.conversationId,req.userId)});
   });
   const closeUploads = installUploads(app, { db, config, auth, permission, HttpError, id, now, imageType, PROFILE_IMAGE_TYPES, limit, text });
   // Search can display assigned artwork before a DM or shared server exists.
@@ -1014,7 +1051,11 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
       }
       if(!allowed)throw new HttpError(404,'File not found.');
     }
-    else if(file.purpose==='role'){if(db.prepare('SELECT 1 FROM server_roles WHERE icon=? AND serverId=?').get(`/files/${file.id}`,file.serverId))member(file.serverId,session.userId);else if(file.ownerId!==session.userId)throw new HttpError(404,'File not found.');}
+    else if (file.purpose === 'role') {
+      const url = `/files/${file.id}`;
+      if (assignedRoleUpload.get(file.serverId, url, file.serverId, url)) member(file.serverId, session.userId);
+      else if (file.ownerId !== session.userId) throw new HttpError(404, 'File not found.');
+    }
     else if(file.purpose==='channel'){const channel=db.prepare('SELECT * FROM channels WHERE cover=?').get(`/files/${file.id}`);if(channel){access(channel.id,session.userId);}else if(file.ownerId!==session.userId)throw new HttpError(404,'File not found.');}
     else if (file.purpose === 'server') {
       const server = db.prepare('SELECT * FROM servers WHERE id = ?').get(file.serverId);
@@ -1034,32 +1075,36 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     }
     return file;
   }
-  app.get('/api/files/:id/playback',auth,async(req,res)=>{const file=readableFile(req);if(file.purpose!=='attachment'||!file.mime.startsWith('video/'))throw new HttpError(400,'Choose a video attachment.');res.set('Cache-Control','no-store').json(originalPlaybackStatus(file));});
-  app.post('/api/files/:id/playback',auth,async(req,res)=>{const file=readableFile(req);if(file.purpose!=='attachment'||!file.mime.startsWith('video/'))throw new HttpError(400,'Choose a video attachment.');res.set('Cache-Control','no-store').json(originalPlaybackStatus(file));});
+  app.get('/api/files/:id/playback',{ onRequest: auth },async(req,res)=>{const file=readableFile(req);if(file.purpose!=='attachment'||!file.mime.startsWith('video/'))throw new HttpError(400,'Choose a video attachment.');res.header('Cache-Control','no-store').send(originalPlaybackStatus(file));});
+  app.post('/api/files/:id/playback',{ onRequest: auth },async(req,res)=>{const file=readableFile(req);if(file.purpose!=='attachment'||!file.mime.startsWith('video/'))throw new HttpError(400,'Choose a video attachment.');res.header('Cache-Control','no-store').send(originalPlaybackStatus(file));});
   app.get('/files/:id',async(req,res)=>{
     const file=readableFile(req),download=req.query.download==='1';
-    if(req.query.info==='1')return res.json({url:`/files/${file.id}?download=1`,name:file.name,size:file.size});
-    const filename=path.join(config.uploadPath,file.diskName);
-    res.set({ 'Cache-Control': 'private, no-store', 'Content-Type': file.mime,
-      'Content-Disposition': `${!download && (PROFILE_IMAGE_TYPES.has(file.mime) || /^video\/|^audio\//.test(file.mime)) ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file.name)}` });
-    res.sendFile(filename);
+    if (path.basename(file.diskName) !== file.diskName) throw new HttpError(404, 'File unavailable.');
+    const stat = await fs.promises.stat(path.join(config.uploadPath, file.diskName)).catch(error => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (!stat?.isFile()) throw new HttpError(404, 'File unavailable.');
+    res.header('Cache-Control', 'private, no-store');
+    if(req.query.info==='1')return res.send({url:`/files/${file.id}?download=1`,name:file.name,size:file.size});
+    res.fileMime = file.mime;
+    res.header('Content-Disposition', `${!download && (PROFILE_IMAGE_TYPES.has(file.mime) || /^video\/|^audio\//.test(file.mime)) ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file.name)}`);
+    return res.sendFile(file.diskName, config.uploadPath, { cacheControl: false, lastModified: false, etag: false });
   });
-  app.use('/api', (req, res) => res.status(404).json({ error: 'Endpoint not found.' }));
+  app.all('/api/*', (req, res) => res.status(404).send({ error: 'Endpoint not found.' }));
   const publicDirectory = path.join(__dirname, '../public');
-  app.use('/compatibility-player',(req,res)=>res.status(404).set('Cache-Control','no-store').type('text/plain').send('This player has been removed.'));
   const publicAssets = installPublicAssets(app, publicDirectory, { publicOrigin: config.publicOrigin });
-  app.use('/assets/emoji/twemoji-17.0.3',express.static(path.join(publicDirectory,'assets/emoji/twemoji-17.0.3'),{maxAge:'1y',immutable:true,index:false,dotfiles:'deny'}));
-  app.use(express.static(publicDirectory, { index: false, maxAge: 0, dotfiles: 'deny' }));
-  app.get('/{*path}', publicAssets.sendIndex);
-  app.use((error, req, res, next) => {
-    if (res.headersSent) return next(error);
-    // Failed private image responses must never become a cached broken avatar.
-    res.set('Cache-Control', 'no-store');
-    const status = error instanceof multer.MulterError ? 400 : error.status || 500;
+  app.setErrorHandler((error, req, res) => {
+    if (res.sent) return;
+    res.removeHeader('Content-Disposition').type('application/json').header('Cache-Control', 'no-store');
+    const status = error.status || error.statusCode || 500;
     if (status >= 500 && !['SERVER_BUSY','UPLOAD_BUSY','STORAGE_FULL'].includes(error.publicCode)) console.error('[Nexus]', error);
-    const message = error instanceof multer.MulterError ? `Upload failed: ${error.code === 'LIMIT_FILE_SIZE' ? `the file exceeds ${Math.round(config.maxUploadBytes / 1024 ** 3)} GB` : 'too many files or fields'}.` : status >= 500 ? 'Something went wrong. Please try again.' : error.message;
-    if(error.details?.retryAfterMs)res.set('Retry-After',String(Math.ceil(error.details.retryAfterMs/1000)));
-    res.status(status).json({ error: message, ...(error.publicCode ? { code: error.publicCode } : {}), ...(error.details || {}) });
+    const message = status >= 500 ? 'Something went wrong. Please try again.' :
+      error instanceof HttpError ? error.message :
+      status === 413 ? 'The upload or request is too large.' :
+      status === 415 ? 'Unsupported content type.' : 'Invalid request.';
+    if(error.details?.retryAfterMs)res.header('Retry-After',String(Math.ceil(error.details.retryAfterMs/1000)));
+    res.status(status).send({ error: message, ...(error.publicCode ? { code: error.publicCode } : {}), ...(error.details || {}) });
   });
   function voiceState(conversationId, viewerId) {
     return { conversationId, participants: [...voice.values()].filter(v => v.conversationId === conversationId && (!viewerId || !social.pairBlocked(viewerId,v.userId))) };

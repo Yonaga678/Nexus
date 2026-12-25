@@ -4,8 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const url = name => 'data:text/javascript;base64,' + Buffer.from(fs.readFileSync(path.join(__dirname, '../public', name), 'utf8')).toString('base64');
-const load = name => import('data:text/javascript;base64,' + Buffer.from(fs.readFileSync(path.join(__dirname, '../public', name), 'utf8').replace("'./config.js'", JSON.stringify(url('config.js'))).replace("'./icons.js'", JSON.stringify(url('icons.js'))) + '\n//# sourceURL=nexus-' + name).toString('base64'));
+const load = name => import('../public/' + name);
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
 function element(selectors = [], parent = null) {

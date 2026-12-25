@@ -64,3 +64,25 @@ test('keyboard focus repairs root document panning without moving panels or focu
  f.visual.scale=2;f.win.scrollY=160;f.doc.scrollingElement.scrollTop=160;f.visual.dispatchEvent(new Event('scroll'));f.flush();assert.equal(resets.length,2);assert.equal(f.doc.scrollingElement.scrollTop,160);assert.equal(f.doc.activeElement,editor);
  controller.destroy();
 });
+
+test('overlay offsets track pinch panning without changing the layout viewport',async()=>{
+  const {ViewportLayout}=await load(),f=fixture();
+  f.win.innerWidth=390;Object.assign(f.visual,{width:195,height:422,scale:2,offsetTop:84,offsetLeft:64});
+  const owner=new ViewportLayout({window:f.win,document:f.doc});
+  assert.equal(f.values.get('--viewport-height'),'100dvh');assert.equal(f.values.get('--visual-top'),'0px');
+  assert.equal(f.values.get('--overlay-left'),'64px');assert.equal(f.values.get('--overlay-top'),'84px');
+  assert.equal(f.values.get('--overlay-width'),'195px');assert.equal(f.values.get('--overlay-height'),'422px');
+  f.visual.offsetLeft=129;f.visual.dispatchEvent(new Event('scroll'));f.flush();
+  assert.equal(f.values.get('--overlay-left'),'129px');assert.equal(f.values.get('--visual-top'),'0px');owner.destroy();
+});
+test('overlay bounds use symmetric screen cutout gutters and leave the keyboard unobstructed',async()=>{
+  const {overlayBounds}=await load(),f=fixture();f.win.innerWidth=740;
+  Object.assign(f.visual,{width:740,height:260,offsetTop:78});
+  f.win.getComputedStyle=()=>({getPropertyValue:key=>({'--settings-safe-left':'38px','--settings-safe-bottom':'20px'}[key]||'0px')});
+  assert.deepEqual(overlayBounds(f.win,12),{left:50,top:90,width:640,height:216});
+});
+test('invalid visual sizes retain the last overlay dimensions and stale offsets are clamped',async()=>{
+  const {overlayFrame}=await load(),previous={left:0,top:0,width:320,height:470};
+  const frame=overlayFrame({layoutWidth:320,layoutHeight:500,visual:{width:0,height:NaN,offsetTop:65,offsetLeft:-25},previous});
+  assert.deepEqual(frame,{left:0,top:30,width:320,height:470});
+});

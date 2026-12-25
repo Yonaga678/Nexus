@@ -1,6 +1,6 @@
 'use strict';
 const {test,before,after}=require('node:test'),assert=require('node:assert/strict');
-const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),http=require('node:http');
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {once}=require('node:events');
 const {createApp}=require('../server/app'),{CONFIG}=require('../server/config');
 // All credentials, accounts, images and databases below are disposable fixtures.
@@ -18,7 +18,7 @@ const token=()=>`<:${emoji.name}:${emoji.id}>`;
 before(async()=>{
  folder=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-ecosystem-'));
  app=createApp({...CONFIG,databasePath:path.join(folder,'fixture.sqlite'),uploadPath:path.join(folder,'uploads'),requestsPerMinute:10000,mutationsPerMinute:10000,authAttemptsPerMinute:1000,customStatusUpdatesPerMinute:1000,messagePolicy:{burstMessages:1000},messagesPerMinute:1000,mail:{},push:{...CONFIG.push,enabled:false}},{pushAutoStart:false});
- server=http.createServer(app.app);io=app.attachRealtime(server);server.listen(0,'127.0.0.1');await once(server,'listening');base='http://127.0.0.1:'+server.address().port;
+ server=(await app.app.ready()).server;io=app.attachRealtime(server);server.listen(0,'127.0.0.1');await once(server,'listening');base='http://127.0.0.1:'+server.address().port;
  owner=await register('eco_owner');sender=await register('eco_sender');recipient=await register('eco_recipient');stranger=await register('eco_stranger');
  await post('/api/servers',owner,{name:'Origin'});await post('/api/servers',owner,{name:'Target'});[origin,target]=(await api('/api/bootstrap',owner)).data.servers;
  for(const space of [origin,target])assert.equal((await post('/api/servers/join',sender,{invite:space.invite})).status,200);

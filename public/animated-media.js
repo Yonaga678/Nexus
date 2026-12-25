@@ -184,11 +184,14 @@ export class AnimatedMedia {
     if (!record.active) return;
     this.rememberGeometry(record);
     if (this.playing(record)) { this.apply(record, record.source, 'playing'); return; }
+    const provider = giphyIdentity(record.source);
+    // A cached poster must not hide a missing original from the image error
+    // handler. Let local lazy images load before capturing or reusing a frame.
+    if (!provider && record.kind === 'image' && record.applied === record.source &&
+        (!record.node.complete || !record.node.naturalWidth)) return;
     const poster = record.still || this.cache.get(record.source);
     if (poster) { this.apply(record, poster, 'paused'); return; }
-    // Lazy images below the viewport must not be loaded just to freeze them.
-    if(giphyIdentity(record.source))this.apply(record,FALLBACK,'paused');
-    else if(record.kind==='image'&&!record.node.complete)return;
+    if (provider) this.apply(record, FALLBACK, 'paused');
     if (record.waiting) return; record.waiting = true;
     this.poster(record.source, record.kind === 'image' ? record.node : null).then(url => {
       record.waiting = false;

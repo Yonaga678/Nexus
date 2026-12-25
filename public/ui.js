@@ -48,16 +48,7 @@ export function safeImage(value) {
   if (typeof value !== 'string') return '';
   return /^(https:\/\/|\/assets\/gifs\/|\/files\/|data:image\/(png|jpeg|gif|webp);base64,)/i.test(value) ? value : '';
 }
-export function serverImageFailed(image) {
-  if(!image?.matches?.('.server-art > img'))return false;
-  if(image._nexusMotion?.active&&image._nexusMotion.applied!==image._nexusMotion.source)return false;
-  const art=image.parentElement;if(!art)return false;art.textContent=art.dataset.serverInitials||'?';return true;
-}
-export function welcomeImageFailed(image) {
-  if(!image?.matches?.('.welcome-icon-picture > img'))return false;
-  if(image._nexusMotion?.active&&image._nexusMotion.applied!==image._nexusMotion.source)return false;
-  image.parentElement.innerHTML=nexusLogo();return true;
-}
+export { avatarImageFailed, serverImageFailed, welcomeImageFailed, imageFailed } from './image-fallback.js';
 export function welcomeIconMarkup(server={},data=null) {
   const selected=data?.icon||server.joinMessageIcon||'nexus';
   if(selected==='server')return serverAvatar(server.id?server:{...server,name:data?.serverName||server.name,icon:data?.serverIcon||server.icon,iconCrop:data?.serverIconCrop||server.iconCrop,accent:data?.serverAccent||server.accent});
@@ -77,13 +68,6 @@ export function avatar(user = {}, { status = false, className = '', focusable = 
   const initials=(user.displayName || user.username || '?').split(/\s+/).map(word=>Array.from(word)[0]).slice(0,2).join('').toUpperCase(),image=safeImage(user.avatar);
   const presence=user.status || 'offline';
   return uiHTML`<span data-user-id="${escape(user.id || '')}" class="avatar ${className} ${status?`presence-${escape(presence)}`:''}" style="--avatar-color:${color(user.accent)}" ${status?`data-tooltip="${escape(`${user.displayName || user.username || t('Nexus user')} · ${statusLabel(presence)}`)}" ${focusable?`tabindex="0" role="img" aria-label="${escape(`${user.displayName || user.username || t('Nexus user')} · ${statusLabel(presence)}`)}"`:''}`:''}><span class="avatar-art" data-avatar-initials="${escape(initials)}">${image?uiHTML`<img src="${escape(image)}" style="${cropStyle(user.avatarCrop)}" alt="" loading="lazy" decoding="async" draggable="false" referrerpolicy="no-referrer">`:escape(initials)}</span>${status?uiHTML`<svg class="presence-ring" viewBox="0 0 100 100" role="img" aria-label="${statusLabel(presence)}" focusable="false"><rect x="3" y="3" width="94" height="94" rx="29" pathLength="100"/></svg>`:''}</span>`;
-}
-export function avatarImageFailed(image) {
-  if (!image?.matches?.('.avatar-art > img')) return false;
-  if (image._nexusMotion?.active && image._nexusMotion.applied !== image._nexusMotion.source) return false;
-  const art = image.parentElement;
-  art.textContent = art.dataset.avatarInitials || '?';
-  return true;
 }
 export function iconButton(name, action, label, extra = '') {
   return uiHTML`<button class="icon-button" data-action="${action}" aria-label="${escape(t(label))}" title="${escape(t(label))}" ${extra}>${icon(name)}</button>`;
@@ -112,7 +96,7 @@ const LEGACY_PERMISSION_GRANTS=Object.freeze({manageChannels:['createChannels','
 export function hasServerPermission(server, key) { return server?.role === 'owner' || (Object.hasOwn(server?.permissions||{},key)?Boolean(server.permissions[key]):Object.entries(LEGACY_PERMISSION_GRANTS).some(([grant,keys])=>server?.permissions?.[grant]&&keys.includes(key))); }
 export function serverAvatar(server = {}, className = '') {
   const image = safeImage(server.icon);
-  return uiHTML`<span class="server-avatar ${className}" style="--server-accent:${color(server.accent)}"><span class="server-art" data-server-initials="${escape((server.name || '?').slice(0,2).toUpperCase())}">${image ? uiHTML`<img src="${escape(image)}" style="${cropStyle(server.iconCrop)}" alt="" loading="lazy" decoding="async" draggable="false" referrerpolicy="no-referrer">` : escape((server.name || '?').slice(0, 2).toUpperCase())}</span></span>`;
+  return uiHTML`<span class="server-avatar ${className}" style="--server-accent:${color(server.accent)}"><span class="server-art" data-server-initials="${escape(Array.from(server.name || '?').slice(0,2).join('').toUpperCase())}">${image ? uiHTML`<img src="${escape(image)}" style="${cropStyle(server.iconCrop)}" alt="" loading="lazy" decoding="async" draggable="false" referrerpolicy="no-referrer">` : escape(Array.from(server.name || '?').slice(0,2).join('').toUpperCase())}</span></span>`;
 }
 export function serverBadgeMarkup(server,{compact=false}={}) {
   return server.official ? compact?uiHTML`<span class="server-verified-badge" title="Official server" aria-label="Official server">${icon('shield',18)}</span>`:uiHTML`<span class="official-badge">${icon('shield',14)}Official server</span>` : '';
@@ -172,7 +156,12 @@ export function badgesMarkup(user) {
   const definitions = { creator: ['crown', t('Project creator')], 'community-owner': ['people', t('Community owner · Owns at least one server')], 'early-member': ['sparkle', t('Early member · Joined during the launch window')] };
   return uiHTML`<div class="profile-badges" data-user-badges="${escape(user.id)}" aria-label="Nexus badges">${(user.badges || []).map(badge => definitions[badge] ? uiHTML`<span class="profile-badge ${badge}" title="${definitions[badge][1]}" role="img" tabindex="0" data-tooltip="${definitions[badge][1]}" aria-label="${definitions[badge][1]}">${icon(definitions[badge][0], 16)}</span>` : '').join('')}</div>`;
 }
-export function roleGlyph(role,size=16) {return role.icon?.startsWith('/files/')?uiHTML`<span class="role-icon-art"><img src="${escape(role.icon)}" style="${cropStyle(role.iconCrop)}" alt=""></span>`:icon(role.icon||'shield',size);}
+export function roleGlyph(role, size=16) {
+  const fallback = role.ownerRole || role.id === '__owner__' ? 'crown' : 'shield';
+  if (typeof role.icon !== 'string' || !role.icon) return icon(fallback, size);
+  if (!/^\/files\/[a-zA-Z0-9_-]+$/.test(role.icon)) return icon(role.icon.startsWith('/') ? fallback : role.icon, size);
+  return uiHTML`<span class="role-icon-art"><img data-role-fallback="${fallback}" src="${escape(role.icon)}" style="${cropStyle(role.iconCrop)}" alt="" decoding="async" draggable="false"></span>`;
+}
 export function rolesMarkup(server, member) {
   const roles=(server?.roles||[]).filter(role=>member?.roleIds?.includes(role.id));
   if(member?.role==='owner')roles.push(orderedRoles(server).find(role=>role.ownerRole));
@@ -278,7 +267,7 @@ export function chatMarkup(s) {
   const user = dm ? userFor(s, conv.peerId) : null;
   const readOnly = !canWrite(s),attachmentsAllowed=dm||hasServerPermission(currentServer(s),'attachFiles')&&(conv?.allowAttachments!==false||hasServerPermission(currentServer(s),'bypassAttachmentRestrictions'));
 
-  return uiHTML`${chatHeader(s, name, { dm, topic: dm ? statusLabel(user.status) : conv?.topic })}${s.activeThread ? uiHTML`<div class="thread-heading"><button class="button-secondary" data-action="close-thread">${icon('back', 17)}All topics</button><strong>${escape(s.activeThread.text.split('\n')[0])}</strong></div>` : ''}<div class="message-scroll" id="message-scroll" tabindex="0" aria-label="Conversation history">${isForum(conv)&&!s.activeThread&&conv.cover?uiHTML`<button class="forum-cover" data-action="view-channel-cover" aria-label="Open forum cover"><img src="${escape(conv.cover)}" alt="" draggable="false"></button>`:''}<div id="message-list">${s.loadingMessages ? uiHTML`<div class="empty-state"><p>Loading messages…</p></div>` : messagesMarkup(s)}</div></div><button class="jump-latest" data-action="scroll-bottom" id="jump-latest" hidden>${icon('arrowDown', 18)}Jump to latest</button>${readOnly?(timeoutMarkup(currentServer(s)) || uiHTML`<div class="read-only-composer">${icon('lock',18)}This channel is read-only for your roles.</div>`):uiHTML`<div class="composer-area"><form id="composer" class="composer-box ${readOnly ? 'read-only' : ''}"><div id="reply-area"></div><div id="pending-area"></div><div class="composer-row">${attachmentsAllowed?uiHTML`<button type="button" class="icon-button attach-button" data-action="attach" aria-label="Attach a file">${icon('plus',14)}</button>`:''}<textarea id="message-input" enterkeyhint="enter" ${readOnly ? 'disabled' : ''} name="message" data-limit="${s.config.maxMessageLength || CONFIG.maxMessageLength}" rows="1" placeholder="${readOnly ? t('This channel is read-only') : dm ? `Message @${escape(user.username)}` : isForum(conv) && !s.activeThread ? t('Start a topic — first line is the title') : conv?.type === 'media' ? t('Add a caption and attach media') : `Message #${escape(name)}`}" aria-label="Message ${escape(name)}"></textarea><div class="composer-tools"><button type="button" class="icon-button" data-action="emoji" aria-label="Emoji, stickers and GIFs">${icon('smile', 19)}</button><button type="submit" class="icon-button send-button" aria-label="Send message">${icon('send', 16)}</button></div></div></form><div class="composer-hint" id="typing-hint"><span id="character-count"></span><span id="typing-status" class="typing-status" role="status" aria-live="polite" aria-atomic="true"></span><span class="composer-shortcuts" role="status" aria-live="polite" aria-atomic="true"><strong>Enter</strong> to send &nbsp;·&nbsp; <strong>Shift + Enter</strong> for a new line</span></div></div>`}`;
+  return uiHTML`${chatHeader(s, name, { dm, topic: dm ? statusLabel(user.status) : conv?.topic })}${s.activeThread ? uiHTML`<div class="thread-heading"><button class="button-secondary" data-action="close-thread">${icon('back', 17)}All topics</button><strong>${escape(s.activeThread.text.split('\n')[0])}</strong></div>` : ''}<div class="message-scroll" id="message-scroll" tabindex="0" aria-label="Conversation history">${isForum(conv)&&!s.activeThread&&conv.cover?uiHTML`<button class="forum-cover" data-action="view-channel-cover" aria-label="Open forum cover"><img src="${escape(conv.cover)}" alt="" draggable="false"></button>`:''}<div id="message-list">${s.loadingMessages ? uiHTML`<div class="empty-state"><p>Loading messages…</p></div>` : messagesMarkup(s)}</div></div><button class="jump-latest" data-action="scroll-bottom" id="jump-latest" hidden>${icon('arrowDown', 18)}Jump to latest</button>${readOnly?(timeoutMarkup(currentServer(s)) || uiHTML`<div class="read-only-composer">${icon('lock',18)}This channel is read-only for your roles.</div>`):uiHTML`<div class="composer-area"><form id="composer" class="composer-box ${readOnly ? 'read-only' : ''}"><div id="reply-area"></div><div id="pending-area"></div><div class="composer-row">${attachmentsAllowed?uiHTML`<button type="button" class="icon-button attach-button" data-action="attach" aria-label="Attach a file">${icon('plus',14)}</button>`:''}<textarea id="message-input" enterkeyhint="enter" ${readOnly ? 'disabled' : ''} name="message" data-limit="${s.config.maxMessageLength || CONFIG.maxMessageLength}" rows="1" placeholder="${readOnly ? t('This channel is read-only') : dm ? `Message @${escape(user.username)}` : isForum(conv) && !s.activeThread ? t('Start a topic — first line is the title') : conv?.type === 'media' ? t('Add a caption and attach media') : `Message #${escape(name)}`}" aria-label="Message ${escape(name)}"></textarea><div class="composer-tools"><button type="button" class="icon-button" data-action="emoji" aria-label="Emoji, stickers and GIFs">${icon('smile', 19)}</button><button type="submit" class="icon-button send-button" aria-label="Send message">${icon('send', 16)}</button></div></div></form><div class="composer-hint" id="typing-hint"><span id="character-count"></span><span id="typing-status" class="typing-status" role="status" aria-live="polite" aria-atomic="true"></span><span class="composer-shortcuts" role="status" aria-live="polite" aria-atomic="true"><span class="hint-long"><strong>Enter</strong> to send &nbsp;·&nbsp; <strong>Shift + Enter</strong> for a new line</span><span class="hint-short"><strong>Enter</strong> ${t('Send')} · <strong>Shift+Enter</strong> ${t('New line')}</span></span></div></div>`}`;
 }
 export function homeMarkup(s) {
   const server = currentServer(s);

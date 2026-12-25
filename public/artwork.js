@@ -25,11 +25,19 @@ export class ArtworkEditor {
     const ratio = kind === 'banner' ? CONFIG.artworkBannerRatio : kind === 'cover' ? CONFIG.artworkCoverRatio : kind === 'attachment' ? CONFIG.artworkMediaRatio : 1;
     this.root.innerHTML = uiHTML`<div class="artwork-overlay"><section class="artwork-dialog" role="dialog" aria-modal="true" aria-labelledby="artwork-title" tabindex="-1"><header><h2 id="artwork-title">${escape(title)}</h2><button type="button" class="icon-button" data-artwork="cancel" aria-label="Cancel image positioning">${icon('close',20)}</button></header><p>Drag the image or use the controls to choose its position.</p><div class="artwork-stage ${ratio === 1 ? 'square' : 'wide'}" style="aspect-ratio:${ratio}"><img src="${escape(url)}" alt="Image position preview" draggable="false"><span class="crop-guides" aria-hidden="true"></span></div><p class="artwork-error" role="status" hidden>This device could not preview this image. Cancel to keep the previous image.</p><div class="crop-controls">${[['zoom','Zoom',1,CONFIG.artworkMaxZoom,CONFIG.artworkZoomStep],['x','Horizontal position',0,100,1],['y','Vertical position',0,100,1]].map(([key,label,min,max,step])=>uiHTML`<label><span>${label}<output data-crop-output="${key}"></output></span><input type="range" data-crop="${key}" min="${min}" max="${max}" step="${step}" aria-label="${label}"></label>`).join('')}</div><footer><button type="button" class="button-secondary" data-artwork="reset">Reset position</button><button type="button" class="button-primary" data-artwork="apply">Use this position</button></footer></section></div>`;
     const dialog = this.root.querySelector('.artwork-dialog'),stage = this.root.querySelector('.artwork-stage'),image = stage.querySelector('img');
-    image.addEventListener('error',()=>{this.root.querySelector('.artwork-error').hidden=false;});
     this.controller = new AbortController();const signal = this.controller.signal;
+    const apply = dialog.querySelector('[data-artwork="apply"]'), error = dialog.querySelector('.artwork-error');
+    apply.disabled = true;
+    image.addEventListener('load', () => {
+      if (!image.dataset.imageUnavailable && image.naturalWidth > 0) { apply.disabled = false; error.hidden = true; }
+    }, {signal});
+    image.addEventListener('error', () => {
+      if (image._nexusMotion?.active && image._nexusMotion.applied !== image._nexusMotion.source) return;
+      apply.disabled = true; error.hidden = false;
+    }, {signal});
     return new Promise(resolve=>{
       const finish = value => {this.controller.abort();this.root.replaceChildren();this.active=false;if(this.parent?.isConnected)this.parent.inert=Boolean(this.wasInert)||Boolean(document.querySelector('#auth-screen'));if(this.focus?.isConnected)this.focus.focus({preventScroll:true});resolve(value);};
-      this.root.addEventListener('click',event=>{event.stopPropagation();const action=event.target.closest('[data-artwork]')?.dataset.artwork;if(action==='cancel')finish(null);if(action==='apply')finish({...this.value});if(action==='reset'){this.value={...DEFAULT_CROP};this.update();}},{signal});
+      this.root.addEventListener('click',event=>{event.stopPropagation();const action=event.target.closest('[data-artwork]')?.dataset.artwork;if(action==='cancel')finish(null);if(action==='apply'&&!apply.disabled)finish({...this.value});if(action==='reset'){this.value={...DEFAULT_CROP};this.update();}},{signal});
       this.root.addEventListener('input',event=>{event.stopPropagation();if(event.target.dataset.crop){this.value[event.target.dataset.crop]=Number(event.target.value);this.update();}},{signal});
       this.root.addEventListener('keydown',event=>{
         event.stopPropagation();if(event.key==='Escape'){event.preventDefault();finish(null);return;}

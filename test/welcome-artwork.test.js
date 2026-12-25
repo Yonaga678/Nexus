@@ -1,6 +1,6 @@
 'use strict';
 const {test,before,after}=require('node:test'),assert=require('node:assert/strict');
-const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),http=require('node:http'),{once}=require('node:events');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{once}=require('node:events');
 const {createApp}=require('../server/app'),{CONFIG}=require('../server/config'),{orphanedUploads}=require('../server/uploads');
 const PASSWORD='Disposable-welcome-artwork-73!';
 let instance,server,io,directory,base,owner,member,outsider,space,channel,customFile,welcomeMessage;
@@ -14,7 +14,7 @@ async function upload(account,target,purpose='server'){const form=new FormData()
 const patch=(target,account,body)=>api('/api/servers/'+target.id,account.cookie,body,'PATCH');
 const join=(target,account)=>api('/api/servers/join',account.cookie,{invite:target.invite});
 before(async()=>{
- directory=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-welcome-artwork-'));instance=createApp({...CONFIG,databasePath:path.join(directory,'test.sqlite'),uploadPath:path.join(directory,'uploads'),requestsPerMinute:60000,mutationsPerMinute:60000,authAttemptsPerMinute:1000,mail:{},push:{...CONFIG.push,enabled:false},playback:{...CONFIG.playback,enabled:false}},{pushAutoStart:false,videoAutoStart:false});server=http.createServer(instance.app);io=instance.attachRealtime(server);server.listen(0,'127.0.0.1');await once(server,'listening');base='http://127.0.0.1:'+server.address().port;
+ directory=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-welcome-artwork-'));instance=createApp({...CONFIG,databasePath:path.join(directory,'test.sqlite'),uploadPath:path.join(directory,'uploads'),requestsPerMinute:60000,mutationsPerMinute:60000,authAttemptsPerMinute:1000,mail:{},push:{...CONFIG.push,enabled:false},playback:{...CONFIG.playback,enabled:false}},{pushAutoStart:false,videoAutoStart:false});server=(await instance.app.ready()).server;io=instance.attachRealtime(server);server.listen(0,'127.0.0.1');await once(server,'listening');base='http://127.0.0.1:'+server.address().port;
  owner=await register('artwork_owner');member=await register('artwork_member');outsider=await register('artwork_outsider');space=await createSpace(owner,'Welcome artwork');channel=space.channels.find(c=>c.type==='text');
 });
 after(async()=>{await new Promise(resolve=>io.close(resolve));instance.close();fs.rmSync(directory,{recursive:true,force:true});});
@@ -45,7 +45,50 @@ test('every accepted rejoin is welcomed, including more than twenty joins, while
 });
 test('deleting a former manager removes their custom artwork and resets both saved and event icon references safely',async()=>{
  const uploader=await register('icon_uploader'),successor=await register('icon_successor'),target=await createSpace(uploader,'Transferred artwork'),text=target.channels.find(c=>c.type==='text'),file=await upload(uploader,target);
+ const uploadOwner=await upload(uploader,target,'role'), uploadRole=await upload(uploader,target,'role');
+ assert.equal((await api('/api/servers/'+target.id+'/owner-role',uploader.cookie,{icon:uploadOwner.url},'PATCH')).status,200);
+ assert.equal((await api('/api/servers/'+target.id+'/roles',uploader.cookie,{name:'Manager',icon:uploadRole.url})).status,201);
  assert.equal((await patch(target,uploader,{welcomeChannelId:text.id,joinMessageIcon:file.url,joinMessageIconCrop:{zoom:1.5}})).status,200);assert.equal((await join(target,successor)).status,200);
  assert.equal((await api('/api/servers/'+target.id+'/transfer',uploader.cookie,{userId:successor.id})).status,200);assert.equal((await api('/api/account',uploader.cookie,{confirmUsername:uploader.username,password:PASSWORD},'DELETE')).status,200);
+ assert.equal(instance.db.prepare('SELECT ownerRoleIcon FROM servers WHERE id=?').get(target.id).ownerRoleIcon,'crown');
+ assert.equal(instance.db.prepare("SELECT icon FROM server_roles WHERE serverId=? AND name='Manager'").get(target.id).icon,'shield');
  const saved=instance.db.prepare('SELECT joinMessageIcon,joinMessageIconCrop FROM servers WHERE id=?').get(target.id);assert.equal(saved.joinMessageIcon,'nexus');assert.equal(saved.joinMessageIconCrop,'{}');const event=instance.db.prepare("SELECT systemData FROM messages WHERE conversationId=? AND systemKind='member-joined'").get(text.id);assert.equal(JSON.parse(event.systemData).icon,'nexus');assert.equal(instance.db.prepare('SELECT 1 FROM files WHERE id=?').get(file.id),undefined);assert.equal(instance.db.prepare('PRAGMA foreign_key_check').all().length,0);
+});
+
+test('owner and regular role uploads survive cleanup, respect membership and recover from missing storage', async () => {
+  const target = await createSpace(owner, 'Role artwork');
+  assert.equal((await join(target,member)).status,200);
+  const route = '/api/servers/' + target.id;
+  const get = async (file,account) => {
+    const response = await fetch(base + file.url, { headers:{ Cookie: account.cookie } });
+    await response.arrayBuffer();
+    return response;
+  };
+  const icon = await upload(owner,target,'role'), regular = await upload(owner,target,'role');
+  assert.equal((await get(icon,member)).status,404);
+  assert.equal((await api(route+'/owner-role',owner.cookie,{icon:icon.url},'PATCH')).status,200);
+  assert.equal((await api(route+'/roles',owner.cookie,{name:'Helper',icon:regular.url})).status,201);
+  const expired = () => orphanedUploads(instance.db,'9999-12-31T23:59:59.999Z').map(item=>item.id);
+  for (const file of [icon,regular]) {
+    assert.ok(!expired().includes(file.id));
+    const visible = await get(file,member);
+    assert.equal(visible.status,200);
+    assert.equal(visible.headers.get('content-type'),'image/png');
+    assert.equal((await get(file,outsider)).status,404);
+  }
+  assert.equal((await api('/api/servers/'+space.id+'/owner-role',owner.cookie,{icon:icon.url},'PATCH')).status,400);
+  fs.unlinkSync(path.join(directory,'uploads',icon.id));
+  const missing = await get(icon,member);
+  assert.equal(missing.status,404);
+  assert.equal((await api(icon.url+'?info=1',member.cookie)).status,404);
+  assert.match(missing.headers.get('cache-control'),/no-store/);
+  assert.equal(instance.db.prepare('SELECT ownerRoleIcon FROM servers WHERE id=?').get(target.id).ownerRoleIcon,icon.url);
+  instance.db.prepare('DELETE FROM files WHERE id=?').run(icon.id);
+  const saved = (await api('/api/bootstrap',member.cookie)).data.servers.find(s=>s.id===target.id);
+  assert.equal(saved.ownerRoleIcon,'crown');
+  assert.equal(saved.roles.find(role=>role.name==='Helper').icon,regular.url);
+  assert.equal((await api(route+'/owner-role',owner.cookie,{name:'Founder'},'PATCH')).status,200);
+  assert.equal(instance.db.prepare('SELECT ownerRoleIcon FROM servers WHERE id=?').get(target.id).ownerRoleIcon,'crown');
+  assert.equal((await api(route+'/roles/'+saved.roles.find(role=>role.name==='Helper').id,owner.cookie,{icon:'shield'},'PATCH')).status,200);
+  assert.ok(expired().includes(regular.id));
 });

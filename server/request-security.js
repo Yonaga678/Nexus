@@ -44,7 +44,7 @@ function createRequestSecurity(config,{isTrustedProxy=()=>false}={}) {
     if (!/^[a-f0-9]{64}$/.test(nonce)) nonce = randomBytes(NONCE_BYTES).toString('hex');
     res.cookie(NONCE_COOKIE, nonce, {
       httpOnly: true, sameSite: 'strict', secure: config.secureCookies,
-      maxAge: lifetimeMs, path: '/',
+      maxAge: Math.ceil(lifetimeMs / 1000), path: '/',
     });
     const expiry = (Date.now() + lifetimeMs).toString(36);
     return `${expiry}.${sign(nonce, expiry, req.session?.hash)}`;
@@ -61,7 +61,7 @@ function createRequestSecurity(config,{isTrustedProxy=()=>false}={}) {
     return timingSafeEqual(expected, Buffer.from(parts[1], 'hex'));
   }
   function targetOrigins(req) {
-    const protocol = req.protocol || (req.socket?.encrypted ? 'https' : 'http');
+    const protocol = req.socket ? (req.socket.encrypted ? 'https' : 'http') : (req.protocol || 'http');
     const targets = [normalizeOrigin(config.publicOrigin), normalizeOrigin(`${protocol}://${header(req, 'host')}`)];
     if (config.trustProxy && isTrustedProxy(req)) {
       const forwardedHost = firstHeaderValue(header(req, 'x-forwarded-host')) || header(req, 'host');

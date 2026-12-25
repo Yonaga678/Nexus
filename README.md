@@ -1,6 +1,18 @@
 # Nexus
 
-A website for communities, direct messages and WebRTC calls, with one persistent Node.js backend. This archive contains the website and its server; application trials and their build files are excluded.
+Nexus is a website for communities, direct messages and WebRTC calls. A single Bun process runs Fastify, Socket.IO and SQLite.
+
+## In-app notifications and small screens · 2.65.0
+
+Feedback appears at the top center of the visible screen. Narrow screens leave space for the top bar. Swipe a notification sideways or select its close button to dismiss it. On a desktop, hovering over a notification or focusing its controls pauses its timer. When space is tight, menus and long messages can scroll.
+
+The update keeps the existing Bun and Fastify setup, account preferences and database schema.
+
+## Reliable artwork and server migration · 2.64.0
+
+Install **Bun 1.5.0 or later** on the host. See [Start](#start) and [Update an existing installation](#update-an-existing-installation) before upgrading. Keep the existing private configuration and storage paths. This release uses schema 20.
+
+A server owner’s local role icon is now retained during automatic cleanup and visible to members. Missing or damaged artwork falls back to a crown, a shield or initials. The editor keeps the saved selection during a temporary failure. A file already deleted by an older build needs to be uploaded again.
 
 ## Roomier expression browsing and shortcut search · 2.63.2
 
@@ -27,21 +39,11 @@ Selecting a channel, including a `#channel` mention, expands its collapsed
 category and scrolls the channel into its own sidebar. Presence updates do not
 continually move that scroll position.
 
-## Startup resource controls · 2.60.1
+## Startup resource controls
 
-Run `start.bat` on Windows or `bash start.sh` on Linux/macOS. Both launchers use an automatic V8 old-space ceiling of up to 3072 MiB. Automatic sizing uses 60% of detected host memory, including a process memory constraint when Node reports one. It rounds down in 64 MiB steps and uses a minimum of 128 MiB. A detected 1 GiB memory budget produces a 576 MiB old-space ceiling.
+The Windows and shell launchers use Bun’s automatic memory management. The existing `NEXUS_HEAP_MB` setting is a profile hint. At 1024 MiB or below, the launcher uses `bun --smol` for more frequent garbage collection. Larger values use the standard profile. The automatic hint uses 60% of detected host memory, rounded down to 64 MiB steps and capped at 3072 MiB. Explicit values from 128 to 32768 remain valid. No RAM is reserved. For a strict memory limit use your host’s process controls.
 
-Set optional overrides in your existing `.env` file.
-
-```dotenv
-NEXUS_HEAP_MB=3072
-UV_THREADPOOL_SIZE=8
-NEXUS_CPU_PRIORITY=above-normal
-```
-
-`NEXUS_HEAP_MB=auto` restores automatic sizing. Explicit values range from 128 to 32768 MiB. Node uses memory as needed, and buffers, native allocations, SQLite and the young generation contribute to the total process memory. The console shows the selected old-space ceiling and actual V8 heap limit.
-
-Omit `UV_THREADPOOL_SIZE` for 4 to 8 asynchronous workers based on the CPUs reported by Node. An explicit value can range from 1 to 32. The pool serves work such as filesystem operations and asynchronous password hashing. Choose `normal`, `above-normal`, or `below-normal` for `NEXUS_CPU_PRIORITY`. Priority affects scheduling when processes compete for CPU time. If the operating system declines a priority change, Nexus reports it and continues with the existing priority. Both launchers apply the resource settings to a single server process.
+The launchers retain `UV_THREADPOOL_SIZE` for compatible libraries and accept `NEXUS_CPU_PRIORITY` values `normal`, `above-normal` or `below-normal`. The operating system may refuse a priority change.
 
 ## Dark and Light appearance · 2.60.0
 
@@ -51,9 +53,9 @@ Conversation and collection headers keep their controls beside the title as the 
 
 ## Production performance and security · 2.59.0
 
-Message history and member hydration now use indexed, batched reads. Password hashing is stronger and bounded, uploads reserve capacity before buffering, disk space is checked before accepting bytes, proxy trust is restricted to configured peers, and live reactions respect blocks in both directions. New hashes are versioned; existing passwords upgrade after a successful sign-in. Run `npm run preflight` before public deployment. See [the audit, measurements and deployment checklist](docs/PRODUCTION_AUDIT.md).
+Message history and member hydration now use indexed, batched reads. Password hashing is stronger and bounded, uploads reserve capacity before buffering, disk space is checked before accepting bytes, proxy trust is restricted to configured peers, and live reactions respect blocks in both directions. New hashes are versioned; existing passwords upgrade after a successful sign-in. Run `bun run preflight` before public deployment. See [the audit, measurements and deployment checklist](docs/PRODUCTION_AUDIT.md).
 
-This supplied private package retains your original `data/` bytes and changes only `TRUST_PROXY=loopback` and `SECURE_COOKIES=true` in the existing HTTPS configuration. Keep it private. Stop the old process, back up the complete installation, apply this complete release, retain the intended persistent paths, install dependencies with `npm ci --omit=dev`, run preflight and restart. Additive indexes are created automatically; no account reset, media conversion or historical-data rewrite is required.
+Before publishing, run `bun run preflight` with the production configuration. The previous performance measurements in [the production review](docs/PRODUCTION_AUDIT.md) refer to the runtime used for that release.
 
 ## Server overview alignment · 2.58.2
 
@@ -61,7 +63,7 @@ The live online/total member indicator now sits at the far right of the server i
 
 ## Recreate a deleted community · 2.58.1
 
-After deleting your prepared Skypixel Framework server, stop Nexus and run **setup-community.bat** or **setup-community.sh** again. The launchers explicitly enable recreation of a missing earlier import, building a fresh server with all 19 channels, 6 roles and 15 starting posts. Existing imported servers are never reset by this option. Direct npm/Node commands can opt in with `--recreate`; `--dry-run` previews the rebuild. A database snapshot precedes changes. Ordinary Nexus startup never recreates a deleted server. See [community setup](docs/COMMUNITY_SETUP.md).
+After deleting your prepared Skypixel Framework server, stop Nexus and run **setup-community.bat** or **setup-community.sh** again. The launchers explicitly enable recreation of a missing earlier import, building a fresh server with all 19 channels, 6 roles and 15 starting posts. Existing imported servers are never reset by this option. Direct Bun commands can opt in with `--recreate`; `--dry-run` previews the rebuild. A database snapshot precedes changes. Ordinary Nexus startup never recreates a deleted server. See [community setup](docs/COMMUNITY_SETUP.md).
 
 ## Skypixel Framework community setup · 2.58.0
 
@@ -97,7 +99,7 @@ Account, server and channel settings, Server rules and Before you join use wider
 
 Uploads stay exactly as sent. The server stores original files on disk and only metadata/access records in SQLite. There is no FFmpeg dependency, conversion worker, historical scan, derivative generation or viewer readiness polling. Native browser decoding handles playback, with an original-download action where permitted when a codec is unavailable. Disk space, upload/download bandwidth and ordinary metadata writes still apply. See [original media behavior](docs/VIDEO_PLAYBACK.md).
 
-Apply the complete archive, preserve `.env`, `data/` and any external data paths, restart Nexus and reload clients. Schema 18, dependency pins, supported Node versions, production sounds and all original community setup assets are retained. Legacy conversion rows/caches are left untouched and inactive. See [validation](docs/VALIDATION.md).
+Apply the complete archive, preserve `.env`, `data/` and any external data paths, restart Nexus and reload clients. Schema 18, dependency pins, production sounds and all original community setup assets are retained. Legacy conversion rows/caches are left untouched and inactive. See [validation](docs/VALIDATION.md).
 
 ## Language, time format and settings search · 2.55.0
 
@@ -105,7 +107,7 @@ Apply the complete archive, preserve `.env`, `data/` and any external data paths
 
 Account, server and channel settings share a search field in their navigation. Search English or the selected interface language, select a result to open its section and highlight the option. Server permission names are searchable individually. Phone settings expose the same search in the sections drawer. Search never changes a control, submits a form or discards unsaved edits.
 
-Apply the full archive, keep `.env` and `data/`, restart Nexus and reload clients. Schema 18, dependency pins, supported Node versions and original setup assets remain compatible. See [language and search](docs/LANGUAGE_AND_SETTINGS.md) and [validation](docs/VALIDATION.md).
+Apply the full archive, keep `.env` and `data/`, restart Nexus and reload clients. Schema 18, dependency pins, original setup assets remain compatible. See [language and search](docs/LANGUAGE_AND_SETTINGS.md) and [validation](docs/VALIDATION.md).
 
 ## Background-call card visibility · 2.54.3
 
@@ -121,7 +123,7 @@ Blocked users and server moderation lists display the current profile picture wi
 
 **Install Nexus** lives in the top navigation on every device before installation, using the native prompt or platform guidance. Account has no duplicate Nexus app section. **Open floating call** has one entry in the green call card, including while viewing the connected room. The normal voice control row keeps microphone, speaker, camera, screen and leave actions. The green card skips its extra video preview while the main call view is open.
 
-Apply the complete archive, preserve `.env` and `data/`, restart Nexus and reload clients. Schema 18, dependency pins, supported Node versions, original setup assets and production audio are retained. New acoustic samples are auditioned separately until selected. See [validation](docs/VALIDATION.md).
+Apply the complete archive, preserve `.env` and `data/`, restart Nexus and reload clients. Schema 18, dependency pins, original setup assets and production audio are retained. New acoustic samples are auditioned separately until selected. See [validation](docs/VALIDATION.md).
 
 ## Symmetric picture frames and clear presence · 2.54.1
 
@@ -139,7 +141,7 @@ Connected calls gain **Open floating call** in their normal controls and return-
 
 A browser with video-only picture-in-picture receives a muted live-video preview when a source exists; an unsupported browser retains its ordinary call view. Preview tracks are borrowed, never recaptured or stopped by the pop-out, and call audio keeps its existing output/volume route. Leaving the call, signing out, changing account or closing the source page releases the view. Closing only the pop-out preserves the call.
 
-Apply the complete archive, preserve `.env` and `data/`, restart Nexus and reload clients. Database schema 18, dependency pins, Node engine ranges, original community setup files and production sound source are retained. See [installation and floating calls](docs/INSTALL_AND_FLOATING_CALL.md) and [validation](docs/VALIDATION.md).
+Apply the complete archive, preserve `.env` and `data/`, restart Nexus and reload clients. Database schema 18, dependency pins, original community setup files and production sound source are retained. See [installation and floating calls](docs/INSTALL_AND_FLOATING_CALL.md) and [validation](docs/VALIDATION.md).
 
 ## Welcome artwork and presence clarity · 2.53.0
 
@@ -149,7 +151,7 @@ The Server icon choice uses the server’s current picture, including legacy wel
 
 User presence uses a constant-width outline separated from the complete profile picture by a small gap. Server pictures fill their frame without a presence gap, with larger sidebar, discovery, overview and editor sizes across all four themes. Custom welcome images remain retained while referenced by settings or historical events and are safely cleared when the uploader deletes their account.
 
-Apply the complete archive, preserve `.env` and persistent storage, restart Nexus and reload clients. The additive schema-18 crop column preserves existing records. Dependency pins, Node engine ranges, restored rule-dialog proportions, original community setup assets and production sounds are retained. New sound samples are auditioned separately pending selection. See [validation](docs/VALIDATION.md).
+Apply the complete archive, preserve `.env` and persistent storage, restart Nexus and reload clients. The additive schema-18 crop column preserves existing records. Dependency pins, restored rule-dialog proportions, original community setup assets and production sounds are retained. New sound samples are auditioned separately pending selection. See [validation](docs/VALIDATION.md).
 
 ## Consistent welcome icon picker · 2.52.2
 
@@ -170,7 +172,7 @@ The single X close control, responsive mobile reading, scoped section links, wri
 - Automatic welcomes create a real unread mention for the joined member, including live/background notification eligibility, while normal self-authored messages remain silent. Existing notification permission, Do not disturb, read, block and access gates remain enforced.
 - **Server settings → General → Welcome icon** chooses Nexus, the server picture or one of eight local glyphs. New welcome posts retain the chosen icon as an event snapshot. Only server managers may change the choice.
 - User/server artwork covers its frame consistently, with an opaque backing for transparent pixels and a presence outline meeting the picture. Failed server artwork restores safe initials.
-- Reply swipes also work over inline mentions and author controls. A new deliberate touch is accepted immediately after a gesture. Success notices no longer cover dialog controls; visible error feedback allows taps through its text.
+- Reply swipes also work over inline mentions and author controls. A new deliberate touch is accepted immediately after a gesture. The notification overlay can be dismissed independently of an open dialog.
 
 Apply the complete archive, preserve `.env` and persistent storage, restart the backend and reload clients. The additive schema-17 migration preserves existing records. Dependency pins and current production sounds are retained; replacement audio is being auditioned separately. See [validation](docs/VALIDATION.md).
 
@@ -222,18 +224,11 @@ Device thresholds are in `public/media-diagnostics.js` and quality targets in `p
 
 ## Start
 
-Use Node.js 26.x (tested with 26.12.1) or Node.js 24.15+ in the Node 24 release line. Extract the complete ZIP.
+Install [Bun](https://bun.sh/) 1.5.0 or later and reopen the terminal. Confirm `bun --version`. Extract the complete ZIP. Run `start.bat` on Windows or `bash start.sh` on Linux or macOS. The launcher checks the release, installs missing dependencies from `bun.lock` and prints the URL, version, installation folder and storage paths. The default local address is http://localhost:3000.
 
-- Windows: run `start.bat`.
-- Linux/macOS: run `bash start.sh`.
+For a new deployment, use `.env.example` as a reference. Bun reads the local `.env` automatically. Keep the existing file when upgrading. A service must use the Bun executable and the correct project working directory. See [VPS deployment](deploy/README.md).
 
-The launcher prints the selected Node executable, verifies release files, installs missing/mismatched dependencies and starts Nexus. Open http://localhost:3000 by default. Copy `.env.example` to `.env` for your own deployment settings. Sign in appears first; registration signs you in immediately.
-
-Startup prints the website version, exact installation folder, client build and storage paths. Settings → Account shows the loaded page version. If the port is occupied, stop the old Nexus terminal/service before starting the update. Copying files or refreshing a browser does not restart a Node process.
-
-For development, use `npm ci` then `npm run dev` to edit source without release fingerprint enforcement. Production `npm start` verifies the packaged executable source.
-
-Node 26.12.1 is supported. This release also repairs a previous Multer lock-entry mismatch that could prevent a clean `npm ci` installation. If `package-lock.json` was only reformatted or its line endings/key order changed, production startup still accepts the same JSON content. Actual dependency changes, invalid/missing lock files and mixed executable source remain rejected. Repair those by copying the affected application files from the same complete ZIP; include `release.json` when replacing the application. Keep `.env` and persistent storage. Do not remove `release.json` or regenerate its fingerprints. Runtime errors identify the detected version/path, while release errors identify the affected files.
+For development run `bun install --frozen-lockfile` then `bun run dev`. Use `bun run check` and `bun run test`. For a packaged service run `bun install --frozen-lockfile --production --ignore-scripts` and `bun start`. Updates require a process restart.
 
 ## Editing dialogs and message input
 
@@ -258,10 +253,11 @@ Existing accounts receive an empty custom status through an additive database mi
 ## Update an existing installation
 
 1. Stop the existing Nexus terminal or VPS service. Back up your `.env`, database, uploads and any personal `setup/` edits.
-2. Extract the ZIP and copy the **contents of its Nexus folder** over your existing installation, replacing the application files. Copy `package.json`, `package-lock.json` and `release.json` together with the complete `public/`, `server/` and `scripts/` folders.
+2. Extract the ZIP and copy the **contents of its Nexus folder** over your existing installation, replacing the application files. Copy `package.json`, `bun.lock`, `bunfig.toml` and `release.json` together with the complete `public/`, `server/` and `scripts/` folders.
 3. Keep your existing `.env`, `data/` and any externally configured storage. The ZIP does not contain or reset these private files. Retain your personal `setup/` files if you have customized them.
-4. Start that same installation with `start.bat` or `bash start.sh`, or restart its service. The launcher installs missing/mismatched dependencies when needed.
-5. Reload the website once. Settings → Account should show **Nexus 2.48.0**.
+4. If migrating an existing service, switch its executable to Bun and install the new dependencies in the application folder. The old `package-lock.json` and `scripts/require-node.js` are no longer used.
+5. Start that same installation with `start.bat` or `bash start.sh`, or restart its service. The launcher installs missing/mismatched dependencies when needed.
+6. Reload the website once. Settings → Account should show **Nexus 2.65.0**.
 
 No separate update command or installer is required. An overlay copy can leave retired files from earlier packages on disk. If present from an older release, you can remove `update.bat`, `update.sh`, `scripts/update.js` and `test/update.test.js` once; the current website does not load or require them. Use the current ZIP as the application-file inventory and preserve your private configuration/storage when removing older application files.
 
@@ -305,7 +301,7 @@ Sign in with the permanent username, with or without `@`; capitalization and sur
 
 For email delivery, configure `PUBLIC_ORIGIN` and the `MAIL_*` values in your private `.env`, then restart Nexus. Use your provider's SMTP credentials and approved sender. See [account recovery setup](docs/ACCOUNT_RECOVERY.md) for exact steps. The ZIP contains no provider credentials and does not send mail until configured.
 
-Existing accounts do not gain a verified email or recovery codes automatically. If a member loses both methods, Forgot password → I cannot access either method explains host-assisted recovery. The operator of the VPS must independently verify ownership, then run `recover-account.bat`, `bash recover-account.sh` or `npm run recover:account` in the private host terminal. The tool issues a private 15-minute single-use link; it does not immediately change the account. It is unavailable to website users and community moderators. Knowing a username alone is insufficient. See the recovery guide for identity checks and private-file handling; never reset the database to recover an account.
+Existing accounts do not gain a verified email or recovery codes automatically. If a member loses both methods, Forgot password → I cannot access either method explains host-assisted recovery. The operator of the VPS must independently verify ownership, then run `recover-account.bat`, `bash recover-account.sh` or `bun run recover:account` in the private host terminal. The tool issues a private 15-minute single-use link; it does not immediately change the account. It is unavailable to website users and community moderators. Knowing a username alone is insufficient. See the recovery guide for identity checks and private-file handling; never reset the database to recover an account.
 
 ## Functionality
 
@@ -363,9 +359,9 @@ See [community setup](docs/COMMUNITY_SETUP.md) and [creator identity](docs/CREAT
 | `release.json` | Fingerprints for a consistent release |
 | `licenses/`, `LICENSE.txt` | Required license material |
 
-Private `.env`, `data/`, backups, installed dependencies, native app projects and historical databases are excluded from the ZIP. The database upgrades additively to schema 15; existing account IDs, password hashes, servers and messages are retained.
+Private `.env`, `data/`, backups, installed dependencies, native app projects and historical databases are excluded from the ZIP. The database uses schema 20; existing account IDs, password hashes, servers and messages are retained.
 
-Use `npm run check` and `npm test`. See [changes](docs/CHANGES.md), [coverage](docs/FEATURE_STATUS.md), [validation](docs/VALIDATION.md), [permissions](docs/PERMISSIONS.md), [context menus](docs/CONTEXT_MENUS.md), [GIF search](docs/GIF_SEARCH.md), [security](docs/SECURITY.md) and [VPS deployment](deploy/README.md).
+Use `bun run check` and `bun run test`. See [changes](docs/CHANGES.md), [coverage](docs/FEATURE_STATUS.md), [validation](docs/VALIDATION.md), [permissions](docs/PERMISSIONS.md), [context menus](docs/CONTEXT_MENUS.md), [GIF search](docs/GIF_SEARCH.md), [security](docs/SECURITY.md) and [VPS deployment](deploy/README.md).
 
 The original proprietary `LICENSE.txt` and required library/icon/font notices remain intact. Browser-delivered source and viewable images cannot be made uncopyable through DevTools restrictions; secrets and database access stay on the backend.
 

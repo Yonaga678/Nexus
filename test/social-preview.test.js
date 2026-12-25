@@ -3,9 +3,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
-const http = require('node:http');
 const { once } = require('node:events');
-const express = require('express');
+const Fastify = require('fastify');
 const { PREVIEW, publicOrigin, previewOrigin, socialPreview } = require('../server/social-preview');
 const { installPublicAssets } = require('../server/public-assets');
 
@@ -24,10 +23,10 @@ test('social origins prefer the configured HTTPS address and never trust forward
 });
 
 test('unauthenticated link crawlers receive complete branded metadata and a real PNG without running JavaScript', async t => {
-  const directory = path.join(__dirname, '../public'), app = express();
+  const directory = path.join(__dirname, '../public'), app = Fastify();
   const assets = installPublicAssets(app, directory, { publicOrigin: 'https://my-nexus.ngrok-free.app' });
-  app.use(express.static(directory, { index: false })); app.get('/{*path}', assets.sendIndex);
-  const server = http.createServer(app); server.listen(0, '127.0.0.1'); await once(server, 'listening');
+
+  const server = (await app.ready()).server; server.listen(0, '127.0.0.1'); await once(server, 'listening');
   t.after(() => new Promise(resolve => server.close(resolve)));
   const base = `http://127.0.0.1:${server.address().port}`;
   const page = await fetch(base + '/?invite=do-not-publish', { headers: { 'User-Agent': 'Discordbot/2.0' } }), html = await page.text();

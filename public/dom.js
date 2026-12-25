@@ -1,3 +1,4 @@
+import { preserveImageFallback } from './image-fallback.js';
 import { preserveInlineVideo } from './inline-video.js';
 import { preserveMotionSource } from './animated-media.js';
 
@@ -13,6 +14,7 @@ function nodeKey(node) {
 function compatible(a,b){return a?.nodeType===b.nodeType&&(a.nodeType!==1||a.tagName===b.tagName)&&nodeKey(a)===nodeKey(b);}
 function patchNode(current,desired) {
   if(current.nodeType!==1){if(current.nodeValue!==desired.nodeValue)current.nodeValue=desired.nodeValue;return;}
+  const keepArtwork = preserveImageFallback(current,desired);
   preserveMotionSource(current,desired);
   preserveInlineVideo(current,desired);
   for(const attribute of [...current.attributes]){
@@ -20,7 +22,7 @@ function patchNode(current,desired) {
     if(!desired.hasAttribute(attribute.name) && !editorHeight)current.removeAttribute(attribute.name);
   }
   for(const attribute of desired.attributes)if(current.getAttribute(attribute.name)!==attribute.value)current.setAttribute(attribute.name,attribute.value);
-  reconcile(current,desired);
+  if (!keepArtwork) reconcile(current,desired);
   // A parent reconciliation can replace a child's contents while that child
   // retains its node identity. Its previous markup shortcut is no longer valid.
   delete current._nexusMarkup;delete current._typingMarkup;

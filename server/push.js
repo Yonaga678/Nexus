@@ -79,25 +79,25 @@ function installPush(app, { db, config, auth, HttpError, limit, access, social, 
     });
     return { ...status(), userId: req.userId, bindingId, deviceId };
   }
-  app.get('/api/push/status', auth, (req, res) => {
+  app.get('/api/push/status', { onRequest: auth }, (req, res) => {
     const deviceId = req.query.deviceId === undefined ? null : device(req.query.deviceId);
     const enrolled = deviceId ? Boolean(db.prepare('SELECT 1 FROM push_subscriptions WHERE userId=? AND sessionHash=? AND deviceId=?').get(req.userId, req.session.hash, deviceId)) : false;
-    res.json({ ...status(), enrolled });
+    res.send({ ...status(), enrolled });
   });
-  app.post('/api/push/subscription', auth, (req, res) => { limit(`push:settings:${req.userId}`, options.settingsPerMinute); res.json(subscribe(req, req.body.subscription)); });
-  app.post('/api/push/renew', auth, (req, res) => {
+  app.post('/api/push/subscription', { onRequest: auth }, (req, res) => { limit(`push:settings:${req.userId}`, options.settingsPerMinute); res.send(subscribe(req, req.body.subscription)); });
+  app.post('/api/push/renew', { onRequest: auth }, (req, res) => {
     limit(`push:settings:${req.userId}`, options.settingsPerMinute);
     if (typeof req.body.previousEndpoint !== 'string' || !allowedEndpoint(req.body.previousEndpoint)) throw new HttpError(400, 'Open Nexus to renew notifications.');
-    res.json(subscribe(req, req.body.subscription, hash(req.body.previousEndpoint)));
+    res.send(subscribe(req, req.body.subscription, hash(req.body.previousEndpoint)));
   });
-  app.delete('/api/push/subscription', auth, (req, res) => { limit(`push:settings:${req.userId}`, options.settingsPerMinute); const found = current(req); if (found) db.prepare('DELETE FROM push_subscriptions WHERE id=?').run(found.id); res.json({ ok: true }); });
+  app.delete('/api/push/subscription', { onRequest: auth }, (req, res) => { limit(`push:settings:${req.userId}`, options.settingsPerMinute); const found = current(req); if (found) db.prepare('DELETE FROM push_subscriptions WHERE id=?').run(found.id); res.send({ ok: true }); });
   function insertJob(subscription, message, kind = 'message') {
     const conversationId = message?.conversationId || 'test', id = hash(subscription.id + ':' + conversationId), at = clock();
     db.prepare(`INSERT INTO push_outbox(id,subscriptionId,messageId,conversationId,kind,createdAt,nextAttemptAt,expiresAt) VALUES (?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET messageId=excluded.messageId,kind=excluded.kind,createdAt=excluded.createdAt,expiresAt=excluded.expiresAt,attempts=0`)
       .run(id, subscription.id, message?.id || null, conversationId, kind, at, at + (kind === 'test' ? 0 : options.graceMs), at + options.ttlSeconds * 1000);
   }
-  app.post('/api/push/test', auth, (req, res) => { ensureConfigured(); limit(`push:test:${req.userId}`, options.testsPerMinute); const found = current(req); if (!found) throw new HttpError(409, 'Enable notifications on this device first.'); if (db.prepare('SELECT status FROM users WHERE id=?').get(req.userId)?.status === 'dnd') throw new HttpError(409, 'Turn off Do not disturb before testing notifications.'); insertJob(found, null, 'test'); res.status(202).json({ queued: true }); });
+  app.post('/api/push/test', { onRequest: auth }, (req, res) => { ensureConfigured(); limit(`push:test:${req.userId}`, options.testsPerMinute); const found = current(req); if (!found) throw new HttpError(409, 'Enable notifications on this device first.'); if (db.prepare('SELECT status FROM users WHERE id=?').get(req.userId)?.status === 'dnd') throw new HttpError(409, 'Turn off Do not disturb before testing notifications.'); insertJob(found, null, 'test'); res.status(202).send({ queued: true }); });
   function eligible(message, subscription, checkRead = true) {
     if (!message || message.authorId === subscription.userId && message.systemKind !== 'member-joined') return null;
     if (db.prepare('SELECT status FROM users WHERE id=?').get(subscription.userId)?.status === 'dnd') return null;

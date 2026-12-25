@@ -5,7 +5,7 @@ const {VERSION,ROOT,digest,jsonDigest,safeRelative}=require('../server/release')
 // Refresh after authorized source edits or replacing separately licensed libraries.
 // Private configuration, storage, dependencies and linked files are never read.
 const SKIP=new Set(['.git','node_modules','data','backups','release.json','dist','build','.DS_Store']);
-const JSON_MANIFESTS=new Set(['package.json','package-lock.json']);
+const JSON_MANIFESTS=new Set(['package.json']);
 function collect(folder,relative=''){
  const result={};
  for(const entry of fs.readdirSync(folder,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name))){

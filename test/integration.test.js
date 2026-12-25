@@ -2,7 +2,6 @@
 
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const http = require('node:http');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -66,7 +65,7 @@ function connect(cookie) {
 before(async () => {
   folder = fs.mkdtempSync(path.join(os.tmpdir(), 'nexus-test-'));
   instance = createApp({ ...CONFIG, port: 0, databasePath: path.join(folder, 'nexus.sqlite'), uploadPath: path.join(folder, 'uploads'), authAttemptsPerMinute: 200, requestsPerMinute: 3000, mutationsPerMinute: 3000, creatorClaimToken: 'disposable-creator-token', giphyApiKey: 'disposable-public-web-key' });
-  server = http.createServer(instance.app); io = instance.attachRealtime(server);
+  server = (await instance.app.ready()).server; io = instance.attachRealtime(server);
   server.listen(0, '127.0.0.1'); await once(server, 'listening'); base = `http://127.0.0.1:${server.address().port}`;
 });
 after(async () => {
@@ -330,7 +329,7 @@ test('message pagination is bounded; logout revokes the corresponding socket ses
 
 test('a new application instance reads the real persisted account and conversation history', async () => {
   const second = createApp({ ...CONFIG, databasePath: path.join(folder, 'nexus.sqlite'), uploadPath: path.join(folder, 'uploads') });
-  const secondServer = http.createServer(second.app);
+  const secondServer = (await second.app.ready()).server;
   try {
     secondServer.listen(0, '127.0.0.1'); await once(secondServer, 'listening');
     const origin = `http://127.0.0.1:${secondServer.address().port}`;

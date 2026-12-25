@@ -2,14 +2,13 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const http = require('node:http');
 const { once } = require('node:events');
-const express = require('express');
+const Fastify = require('fastify');
 const { installPublicAssets } = require('../server/public-assets');
 
 test('the browser receives a dark canvas before external CSS and installed-site metadata has real Nexus icons', async t => {
-  const folder = path.join(__dirname, '../public'), app = express(); installPublicAssets(app, folder); app.use(express.static(folder));
-  const server = http.createServer(app); server.listen(0, '127.0.0.1'); await once(server, 'listening'); t.after(() => new Promise(resolve => server.close(resolve)));
+  const folder = path.join(__dirname, '../public'), app = Fastify(); installPublicAssets(app, folder);
+  const server = (await app.ready()).server; server.listen(0, '127.0.0.1'); await once(server, 'listening'); t.after(() => new Promise(resolve => server.close(resolve)));
   const base = `http://127.0.0.1:${server.address().port}`, html = await (await fetch(base)).text();
   assert.ok(html.includes('interactive-widget=resizes-content')); assert.ok(html.includes('name="color-scheme" content="dark"'));
   assert.ok(html.includes('id="startup-screen"')); assert.ok(!html.includes('html[data-starting] #app{visibility:hidden}')); assert.ok(html.includes('class="app-shell" inert aria-hidden="true"'));

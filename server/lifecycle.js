@@ -40,7 +40,7 @@ function installLifecycle(app, ctx) {
       io?.in(`conversation:${conversationId}`).socketsLeave(`conversation:${conversationId}`);
     }
   }
-  app.delete('/api/servers/:id', auth, (req,res) => {
+  app.delete('/api/servers/:id', { onRequest: auth }, (req,res) => {
     owner(req.params.id,req.userId);
     const current = db.prepare('SELECT * FROM servers WHERE id=?').get(req.params.id);
     if (req.body.confirmName !== current.name) throw new HttpError(400,'Type the exact server name to confirm deletion.');
@@ -48,9 +48,9 @@ function installLifecycle(app, ctx) {
     // Disconnect before deleting channel records so membership publication can resolve them.
     notifyConversations(removal.channels,'This server was permanently deleted.');
     transaction(db,()=>clearServer(current.id)); removeBytes(removal.files);
-    updateWorkspace(users); ctx.refreshUserBadges([req.userId], users); getIO()?.emit('discovery:updated',{}); res.json({ok:true});
+    updateWorkspace(users); ctx.refreshUserBadges([req.userId], users); getIO()?.emit('discovery:updated',{}); res.send({ok:true});
   });
-  app.delete('/api/account', auth, async (req,res) => {
+  app.delete('/api/account', { onRequest: auth }, async (req,res) => {
     limit(`account-delete:${req.userId}`,config.authAttemptsPerMinute);
     const current = db.prepare('SELECT * FROM users WHERE id=?').get(req.userId);
     const supplied = typeof req.body.password === 'string' ? req.body.password : '';
@@ -82,7 +82,11 @@ function installLifecycle(app, ctx) {
         db.prepare("UPDATE servers SET joinMessageIcon='nexus',joinMessageIconCrop='{}' WHERE joinMessageIcon=?").run(url);
         db.prepare(`UPDATE messages SET systemData=json_set(systemData,'$.icon','nexus','$.iconCrop',json('{}'))
           WHERE systemKind='member-joined' AND json_extract(CASE WHEN json_valid(systemData) THEN systemData ELSE '{}' END,'$.icon')=?`).run(url);
-        for (const [table,columns] of [['servers',['icon','banner']],['channels',['cover']],['server_roles',['icon']]]) for (const column of columns) db.prepare(`UPDATE ${table} SET ${column}='' WHERE ${column}=?`).run(url);
+        db.prepare("UPDATE servers SET ownerRoleIcon='crown',ownerRoleIconCrop='{}' WHERE ownerRoleIcon=?").run(url);
+        db.prepare("UPDATE server_roles SET icon='shield',iconCrop='{}' WHERE icon=?").run(url);
+        for (const [table,column] of [['servers','icon'],['servers','banner'],['channels','cover']]) {
+          db.prepare(`UPDATE ${table} SET ${column}='',${column}Crop='{}' WHERE ${column}=?`).run(url);
+        }
       }
       for(const fileId of orphanAttachments)db.prepare('DELETE FROM files WHERE id=?').run(fileId);
       db.prepare('DELETE FROM files WHERE ownerId=?').run(req.userId);
@@ -97,7 +101,7 @@ function installLifecycle(app, ctx) {
     for(const message of authored)getIO()?.to(`conversation:${message.conversationId}`).emit('message:deleted',{id:message.id,conversationId:message.conversationId});
     for(const socket of getIO()?.sockets.sockets.values() || [])if(socket.userId===req.userId){socket.emit('account:deleted');socket.disconnect(true);}
     updateWorkspace(users);getIO()?.emit('discovery:updated',{});
-    res.clearCookie(COOKIE_NAME,{path:'/',secure:config.secureCookies,httpOnly:true,sameSite:'strict'});res.json({ok:true});
+    res.clearCookie(COOKIE_NAME,{path:'/',secure:config.secureCookies,httpOnly:true,sameSite:'strict'});res.send({ok:true});
   });
 }
 module.exports = { installLifecycle };

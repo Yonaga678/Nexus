@@ -1,4 +1,5 @@
 import { CONFIG } from './config.js';
+import { overlayBounds } from './viewport.js';
 
 // Delegation includes status avatars and existing descriptive title attributes.
 const TARGETS = '[data-tooltip],button[aria-label],a[aria-label],[title]';
@@ -14,16 +15,19 @@ export class Tooltips {
   constructor(root = document) {
     this.root = root; this.anchor = null; this.timer = null; this.originalTitle = null;
     this.node = root.createElement('div'); this.node.id = TOOLTIP_ID; this.node.className = 'nexus-tooltip';
-    this.node.style.maxWidth = `min(${CONFIG.tooltipMaxWidth}px,calc(100vw - ${CONFIG.tooltipSafeInset * 2}px))`;
+    this.node.style.setProperty('--tooltip-width',`${CONFIG.tooltipMaxWidth}px`);
+    this.node.style.setProperty('--tooltip-gutter',`${CONFIG.tooltipSafeInset * 2}px`);
     this.node.setAttribute('role', 'tooltip'); this.node.hidden = true; root.body.append(this.node);
     root.addEventListener('pointerover', event => { if (event.pointerType !== 'touch') this.open(event.target, false); });
     root.addEventListener('pointerout', event => { if (this.anchor && !this.anchor.contains(event.relatedTarget)) this.hide(); });
-    root.addEventListener('focusin', event => {if(!this.touchInteraction)this.open(event.target,true);});
+    root.addEventListener('focusin', event => {if(this.keyboardInteraction)this.open(event.target,true);});
     root.addEventListener('focusout', () => this.hide());
-    root.addEventListener('pointerdown', event => {this.touchInteraction=event.pointerType==='touch';this.hide();}, true);
-    root.addEventListener('keydown', event => { this.touchInteraction=false;if (event.key === 'Escape') this.hide(); }, true);
+    root.addEventListener('pointerdown', event => {this.keyboardInteraction=false;this.hide();}, true);
+    root.addEventListener('keydown', event => { this.keyboardInteraction=true;if (event.key === 'Escape') this.hide(); }, true);
     root.addEventListener('scroll', () => this.hide(), true);
     globalThis.addEventListener('resize', () => this.hide());
+    globalThis.visualViewport?.addEventListener('resize', () => this.hide());
+    globalThis.visualViewport?.addEventListener('scroll', () => this.hide());
     this.observer = new MutationObserver(() => { if (this.anchor && !this.anchor.isConnected) this.hide(); });
     this.observer.observe(root.body, { childList: true, subtree: true });
     this.anchorObserver = new MutationObserver(() => this.refresh());
@@ -49,9 +53,9 @@ export class Tooltips {
     if (!this.anchor?.isConnected) { this.hide(); return; }
     const label = this.label(); if (!label) { this.hide(); return; }
     this.node.textContent = label; this.node.hidden = false;
-    const viewport = globalThis.visualViewport, origin = { left: viewport?.offsetLeft || 0, top: viewport?.offsetTop || 0 };
+    const origin = overlayBounds(window, 0);
     const rect = this.anchor.getBoundingClientRect(), size = this.node.getBoundingClientRect();
-    const position = tooltipPosition({ left: rect.left - origin.left, top: rect.top - origin.top, bottom: rect.bottom - origin.top, width: rect.width }, size, { width: viewport?.width || globalThis.innerWidth, height: viewport?.height || globalThis.innerHeight });
+    const position = tooltipPosition({ left: rect.left - origin.left, top: rect.top - origin.top, bottom: rect.bottom - origin.top, width: rect.width }, size, origin);
     this.node.style.left = `${position.left + origin.left}px`; this.node.style.top = `${position.top + origin.top}px`;
     const describedBy = (this.anchor.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
     this.anchor.setAttribute('aria-describedby', [...new Set([...describedBy, TOOLTIP_ID])].join(' '));

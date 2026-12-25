@@ -34,8 +34,8 @@ function installPreferences(app,{db,auth,HttpError,emitUsers}) {
     const active = Object.fromEntries(Object.keys(PREFERENCE_DEFAULTS).filter(key => Object.hasOwn(stored,key)).map(key => [key,stored[key]]));
     return { preferences: {...PREFERENCE_DEFAULTS,...active,colorMode:active.colorMode === 'light' ? 'light' : 'dark',theme:canonicalTheme(active.theme??PREFERENCE_DEFAULTS.theme),sounds:true,soundVolume:100,gestures:true}, revision: row?.revision || 0, updatedAt: row?.updatedAt || null };
   }
-  app.get('/api/preferences',auth,(req,res)=>res.json(snapshot(req.userId)));
-  app.patch('/api/preferences',auth,(req,res)=>{
+  app.get('/api/preferences',{ onRequest: auth },(req,res)=>res.send(snapshot(req.userId)));
+  app.patch('/api/preferences',{ onRequest: auth },(req,res)=>{
     let patch;
     try { patch=normalizePreferences(req.body.preferences); } catch(error) { throw new HttpError(400,error.message); }
     // A stale tab can change settings without clearing a newer acknowledged release.
@@ -44,9 +44,9 @@ function installPreferences(app,{db,auth,HttpError,emitUsers}) {
     if (Object.keys(patch).some(key=>(key==='shortcuts'?JSON.stringify(current.preferences[key])!==JSON.stringify(values[key]):current.preferences[key]!==values[key])) || !current.revision) {
       db.prepare('INSERT INTO user_preferences (userId,preferences,revision,updatedAt) VALUES (?,?,?,?) ON CONFLICT(userId) DO UPDATE SET preferences=excluded.preferences,revision=excluded.revision,updatedAt=excluded.updatedAt')
         .run(req.userId,JSON.stringify(values),current.revision+1,new Date().toISOString());
-      const result=snapshot(req.userId);emitUsers([req.userId],'preferences:updated',result);return res.json(result);
+      const result=snapshot(req.userId);emitUsers([req.userId],'preferences:updated',result);return res.send(result);
     }
-    res.json(current);
+    res.send(current);
   });
   return {snapshot};
 }

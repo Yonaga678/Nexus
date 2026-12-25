@@ -25,7 +25,7 @@ function previewOrigin(req, configured = '') {
   try {
     const url = new URL(`https://${host}`);
     if (url.host !== host.toLowerCase()) return '';
-    return `${loopback(url.hostname) && !req.secure ? 'http:' : 'https:'}//${url.host}`;
+    return `${loopback(url.hostname) && req.protocol !== 'https' && !req.secure ? 'http:' : 'https:'}//${url.host}`;
   } catch { return ''; }
 }
 function socialPreview(req, { origin = '', imageRevision = '' } = {}) {

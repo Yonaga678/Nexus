@@ -5,8 +5,7 @@ const {readFileSync}=require('node:fs');
 const path=require('node:path');
 const {mentionTokens,markSpoilers}=require('../server/message-content');
 const {normalizePreferences}=require('../server/preferences');
-const CONFIG_URL='data:text/javascript;base64,'+readFileSync(path.join(__dirname,'../public/config.js')).toString('base64');
-async function browserModule(name){const source=readFileSync(path.join(__dirname,'../public',name),'utf8').replace("'./config.js'",JSON.stringify(CONFIG_URL));return import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));}
+const browserModule = name => import('../public/' + name);
 function replaceGlobal(t,key,value){const original=Object.getOwnPropertyDescriptor(globalThis,key);Object.defineProperty(globalThis,key,{value,writable:true,configurable:true});t.after(()=>{if(original)Object.defineProperty(globalThis,key,original);else delete globalThis[key];});}
 
 test('Markdown formats messages without interpreting raw HTML, executable links or code mentions',async()=>{

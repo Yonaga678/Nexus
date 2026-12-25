@@ -3,7 +3,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const {DatabaseSync}=require('node:sqlite');
 const {VERSION,ROOT,verifyRelease}=require('../server/release');
-const {assertSupportedNode}=require('./require-node');
+const {assertSupportedBun}=require('./require-bun');
 
 // Read-only deployment checks. No account, file, token, mail or push is changed.
 const PREFLIGHT_LIMITS=Object.freeze({minimumFreeBytes:128*1024**2,schemaVersion:20});
@@ -11,7 +11,7 @@ function inside(candidate,parent){const relative=path.relative(parent,candidate)
 function nearestDirectory(filename){let current=path.resolve(filename);while(!fs.existsSync(current)){const parent=path.dirname(current);if(parent===current)break;current=parent;}return current;}
 function inspectDeployment(config,{root=ROOT,verify=true}={}){
  const checks=[],add=(name,status,detail)=>checks.push({name,status,detail});
- try{assertSupportedNode();add('Node runtime','pass','Supported runtime.');}catch{add('Node runtime','fail','Use the supported Node 24 or 26 release line.');}
+ try{assertSupportedBun();add('Bun runtime','pass','Supported runtime.');}catch{add('Bun runtime','fail','Use Bun 1.5.0 or later.');}
  if(verify){try{verifyRelease(root);add('Release integrity','pass','Application source and dependency metadata match this release.');}catch{add('Release integrity','fail','Restore the complete application files from one release; retain private settings and storage.');}}
  let origin;try{origin=new URL(config.publicOrigin);if(origin.username||origin.password||origin.pathname!=='/'||origin.search||origin.hash)origin=null;}catch{}
  if(!origin||origin.protocol!=='https:')add('Public HTTPS origin','fail','Set PUBLIC_ORIGIN to the exact public HTTPS origin without a path.');else add('Public HTTPS origin','pass','An HTTPS origin is configured.');

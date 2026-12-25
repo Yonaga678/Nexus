@@ -1,5 +1,5 @@
 'use strict';
-const {test,before,after}=require('node:test'),assert=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),{once}=require('node:events');
+const {test,before,after}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),{once}=require('node:events');
 const {createApp}=require('../server/app'),{CONFIG}=require('../server/config');
 const PASSWORD='Disposable-reaction-list-73!';
 let app,server,io,folder,base,owner,member,outsider,space,channel,message;
@@ -7,7 +7,7 @@ async function api(route,{cookie,body,method='GET'}={}) {const response=await fe
 const post=(route,cookie,body)=>api(route,{cookie,body,method:'POST'});
 async function register(username){const result=await post('/api/auth/register',null,{username,password:PASSWORD});assert.equal(result.status,201);return {...result.data.user,cookie:result.cookie};}
 before(async()=>{
- folder=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-reaction-list-'));app=createApp({...CONFIG,databasePath:path.join(folder,'test.sqlite'),uploadPath:path.join(folder,'uploads'),requestsPerMinute:10000,mutationsPerMinute:10000,authAttemptsPerMinute:500,mail:{},push:{...CONFIG.push,enabled:false},playback:{...CONFIG.playback,enabled:false}},{pushAutoStart:false,videoAutoStart:false});server=http.createServer(app.app);io=app.attachRealtime(server);server.listen(0,'127.0.0.1');await once(server,'listening');base='http://127.0.0.1:'+server.address().port;
+ folder=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-reaction-list-'));app=createApp({...CONFIG,databasePath:path.join(folder,'test.sqlite'),uploadPath:path.join(folder,'uploads'),requestsPerMinute:10000,mutationsPerMinute:10000,authAttemptsPerMinute:500,mail:{},push:{...CONFIG.push,enabled:false},playback:{...CONFIG.playback,enabled:false}},{pushAutoStart:false,videoAutoStart:false});server=(await app.app.ready()).server;io=app.attachRealtime(server);server.listen(0,'127.0.0.1');await once(server,'listening');base='http://127.0.0.1:'+server.address().port;
  owner=await register('reactionowner');member=await register('reactionmember');outsider=await register('reactionoutsider');await post('/api/servers',owner.cookie,{name:'Reaction community'});space=(await api('/api/bootstrap',{cookie:owner.cookie})).data.servers[0];channel=space.channels.find(item=>item.type==='text').id;assert.equal((await post('/api/servers/join',member.cookie,{invite:space.invite})).status,200);
  message=(await post('/api/conversations/'+channel+'/messages',owner.cookie,{text:'A persistent reacted message.'})).data.message;
  const hash=app.db.prepare('SELECT passwordHash FROM users WHERE id=?').get(owner.id).passwordHash;

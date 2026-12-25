@@ -2,11 +2,11 @@
 
 ## Current behavior
 
-A new user registers, receives a secure session and enters a real, initially empty workspace. Communities, direct messages and files use the Node.js server and SQLite. Voice and video use WebRTC with Socket.IO signaling. A new process can read the saved account and conversation history. Server icons and banners, original local sounds, adjustable volume and optional interface animations are implemented. Version 2.8 simplifies channel types, adds saved image positions, forum publishing/grid-list choices, document spoilers and ordered member display, and refines floating notices, gestures and mobile viewport behavior. The registry and additive schema are extension points; they are not a guarantee that future scaling or product requirements need no migration.
+A new user registers, receives a secure session and enters a real, initially empty workspace. Communities, direct messages and files use the Bun server and SQLite. Voice and video use WebRTC with Socket.IO signaling. A new process can read the saved account and conversation history. Server icons and banners, original local sounds, adjustable volume and optional interface animations are implemented. Version 2.8 simplifies channel types, adds saved image positions, forum publishing/grid-list choices, document spoilers and ordered member display, and refines floating notices, gestures and mobile viewport behavior. The registry and additive schema are extension points; they are not a guarantee that future scaling or product requirements need no migration.
 
 ## Reliability and release preparation
 
-1. Validate the chosen Node.js hosting, HTTPS proxy and persistent storage. Test WebSocket upgrades and shutdown behavior.
+1. Validate the chosen Bun hosting, HTTPS proxy and persistent storage. Test WebSocket upgrades and shutdown behavior.
 2. Provision TURN with expiring credentials, then test calls across two real devices, browsers and restrictive networks.
 3. Add email verification, password recovery, account deletion and device/session management.
 4. Add reporting, community deletion and per-channel action overrides on top of the 25-capability server/role model.

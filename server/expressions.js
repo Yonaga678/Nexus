@@ -60,8 +60,8 @@ function installExpressions(app, ctx) {
   function statusEmoji(value,userId){if(typeof value!=='string')throw new HttpError(400,'Choose a valid status emoji.');if(!value)return '';if(require('./status-emoji').nativeStatusEmoji(value))return value;const expression=forUser(reactionId(value),userId);if(expression?.kind!=='emoji')throw new HttpError(400,'Choose an emoji from a server you belong to.');return value;}
   function managed(req) {member(req.params.id,req.userId);permission(req.params.id,req.userId,'manageServer');limit('expressions:'+req.userId,EXPRESSION_LIMITS.mutationsPerMinute);}
   function name(value) {const result=typeof value==='string'?value.trim().toLowerCase():'';if(!/^[a-z0-9_]{2,32}$/.test(result))throw new HttpError(400,'Use 2–32 letters, numbers or underscores for the name.');return result;}
-  app.get('/api/servers/:id/expressions',auth,(req,res)=>{member(req.params.id,req.userId);res.json({expressions:forServer(req.params.id),limits:EXPRESSION_LIMITS});});
-  app.post('/api/servers/:id/expressions',auth,(req,res)=>{
+  app.get('/api/servers/:id/expressions',{ onRequest: auth },(req,res)=>{member(req.params.id,req.userId);res.send({expressions:forServer(req.params.id),limits:EXPRESSION_LIMITS});});
+  app.post('/api/servers/:id/expressions',{ onRequest: auth },(req,res)=>{
     managed(req);const kind=req.body.kind,expressionName=name(req.body.name);
     if(!['emoji','sticker'].includes(kind))throw new HttpError(400,'Choose emoji or sticker.');
     const file=db.prepare("SELECT * FROM files WHERE id=? AND ownerId=? AND serverId=? AND purpose='expression' AND conversationId IS NULL").get(String(req.body.fileId),req.userId,req.params.id);
@@ -76,23 +76,23 @@ function installExpressions(app, ctx) {
       db.prepare('UPDATE files SET ownerId=(SELECT ownerId FROM servers WHERE id=?) WHERE id=?').run(req.params.id,file.id);
     });
     audit?.(req.params.id,req.userId,'expression.created',expressionId,'',{targetName:expressionName});
-    updateWorkspace(serverUsers(req.params.id));res.status(201).json({expression:publicExpression(find(expressionId,req.params.id))});
+    updateWorkspace(serverUsers(req.params.id));res.status(201).send({expression:publicExpression(find(expressionId,req.params.id))});
   });
-  app.patch('/api/servers/:id/expressions/:expressionId',auth,(req,res)=>{
+  app.patch('/api/servers/:id/expressions/:expressionId',{ onRequest: auth },(req,res)=>{
     managed(req);const expression=find(req.params.expressionId,req.params.id),expressionName=name(req.body.name);
     if(!expression)throw new HttpError(404,'Emoji or sticker not found.');
     if(db.prepare('SELECT 1 FROM server_expressions WHERE serverId=? AND kind=? AND name=? AND id<>? AND deletedAt IS NULL').get(req.params.id,expression.kind,expressionName,expression.id))throw new HttpError(409,'This name is already in use.');
     db.prepare('UPDATE server_expressions SET name=? WHERE id=?').run(expressionName,expression.id);
     audit?.(req.params.id,req.userId,'expression.updated',expression.id,'',{targetName:expressionName,changes:[{label:'Name',before:expression.name,after:expressionName}]});
-    updateWorkspace(serverUsers(req.params.id));res.json({expression:publicExpression(find(expression.id,req.params.id))});
+    updateWorkspace(serverUsers(req.params.id));res.send({expression:publicExpression(find(expression.id,req.params.id))});
   });
-  app.delete('/api/servers/:id/expressions/:expressionId',auth,(req,res)=>{
+  app.delete('/api/servers/:id/expressions/:expressionId',{ onRequest: auth },(req,res)=>{
     managed(req);const expression=find(req.params.expressionId,req.params.id);
     if(!expression)throw new HttpError(404,'Emoji or sticker not found.');
     // Existing messages and reactions keep their artwork; deleted media cannot be reused.
     db.prepare('UPDATE server_expressions SET deletedAt=? WHERE id=?').run(now(),expression.id);
     audit?.(req.params.id,req.userId,'expression.deleted',expression.id,'',{targetName:expression.name});
-    updateWorkspace(serverUsers(req.params.id));res.json({ok:true});
+    updateWorkspace(serverUsers(req.params.id));res.send({ok:true});
   });
   function prune() {
     const retired=db.prepare(`SELECT e.id,e.fileId,f.diskName FROM server_expressions e JOIN files f ON f.id=e.fileId WHERE e.deletedAt IS NOT NULL

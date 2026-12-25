@@ -1,18 +1,18 @@
 {
-  "version": "2.63.2",
-  "summary": "Roomier emoji browsing and cleaner controls.",
+  "version": "2.65.0",
+  "summary": "Clearer notifications and more room on small screens.",
   "items": [
     {
+      "title": "Notifications in one place",
+      "body": "Look at the top center for confirmations and errors. Closing a notification keeps the open menu in place."
+    },
+    {
       "title": "More space for emoji",
-      "body": "A compact category strip and a taller responsive picker leave more room for emoji. Arrows, scrolling and keyboard navigation reach every category."
+      "body": "On short screens, search and server filters sit side by side so you can see more results."
     },
     {
-      "title": "Find your shortcuts",
-      "body": "Search keyboard shortcuts by action name or assigned keys. Your filter stays in place while you change a binding."
-    },
-    {
-      "title": "Balanced status and media controls",
-      "body": "Status emoji clear buttons sit over the corner again, without using extra text space. Viewer icons, titles and media edges share consistent alignment."
+      "title": "Easier to tap",
+      "body": "Larger controls and flexible button labels make chat and settings easier to use on smaller screens."
     }
   ]
 }

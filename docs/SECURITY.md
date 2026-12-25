@@ -117,4 +117,4 @@ Upload work is admitted globally and per account before body buffers are allocat
 
 Only configured proxy peers can supply trusted forwarded target headers. API source/rate checks run before JSON inflation. Engine.IO verifies a current session before allocating a transport; namespace source proofs and event access checks still apply. Reactions are filtered against incoming and outgoing blocks for both history and live updates, without returning incoming block identities.
 
-Run `npm run preflight` before public deployment and read [the production review](PRODUCTION_AUDIT.md) for measured improvements, configuration, backup/update steps and limits. It does not publish this private installation, send notifications or certify global capacity.
+Run `bun run preflight` before public deployment and read [the production review](PRODUCTION_AUDIT.md) for measured improvements, configuration, backup/update steps and limits. It does not publish this private installation, send notifications or certify global capacity.

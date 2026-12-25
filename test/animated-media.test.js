@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
-const load = () => import('data:text/javascript;base64,' + Buffer.from(readFileSync(path.join(__dirname, '../public/animated-media.js'))).toString('base64'));
+const load = () => import('../public/animated-media.js');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 async function until(predicate) {
   const deadline = performance.now() + 1000;
@@ -133,4 +133,23 @@ test('a failed source decode preserves the displayed still rather than flashing 
  await until(()=>decoding.length===1);decoding.shift().onload();await until(()=>node.getAttribute('src')===poster);
  manager.setMotion(true);await until(()=>decoding.length===1);decoding.shift().onerror();await until(()=>manager.sourceRunning===0);assert.equal(node.getAttribute('src'),poster);
  manager.update(manager.records.get(node));await until(()=>decoding.length===1);decoding.shift().onload();await until(()=>node.getAttribute('src')==='/files/decode_failure');manager.destroy();
+});
+
+test('reduced motion waits for a successful local image before showing a cached still', async () => {
+  const { AnimatedMedia } = await load(), env = environment(), source = '/files/role', poster = 'data:image/webp;base64,fixture';
+  const manager = new AnimatedMedia({ ...env, motion:false }), node = new Element(source, env.doc);
+  manager.cache.set(source, poster);
+  node.complete = false;
+  node.naturalWidth = 0;
+  manager.register(node);
+  const record = manager.records.get(node);
+  assert.equal(node.getAttribute('src'), source);
+  node.complete = true;
+  manager.update(record);
+  assert.equal(node.getAttribute('src'), source);
+  assert.equal(manager.pending.size, 0);
+  node.naturalWidth = 64;
+  manager.update(record);
+  assert.equal(node.getAttribute('src'), poster);
+  manager.destroy();
 });

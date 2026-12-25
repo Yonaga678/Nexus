@@ -42,8 +42,7 @@ class Node {
  removeAttribute(name){this.attributes=this.attributes.filter(a=>a.name!==name);}
 }
 test('parent reconciliation cannot leave an old message/typing cache that skips the next content update',async t=>{
- const moduleSource=fs.readFileSync(path.join(__dirname,'../public/dom.js'),'utf8').replace("import { preserveMotionSource } from './animated-media.js';",'const preserveMotionSource=()=>{};');
- const {syncMarkup}=await import('data:text/javascript;base64,'+Buffer.from(moduleSource).toString('base64'));
+ const {syncMarkup} = await import('../public/dom.js');
  const trees={old:new Node('SPAN').append(new Node(null,{text:'Old message'})),loading:new Node('DIV').append(new Node('DIV',{id:'message-list'}).append(new Node(null,{text:'Loading'})))};
  const descriptor=Object.getOwnPropertyDescriptor(globalThis,'document');Object.defineProperty(globalThis,'document',{configurable:true,value:{createElement(){const template={};Object.defineProperty(template,'innerHTML',{set(value){template.content=trees[value].cloneNode(true);}});return template;}}});t.after(()=>descriptor?Object.defineProperty(globalThis,'document',descriptor):delete globalThis.document);
  const host=new Node('MAIN'),list=new Node('DIV',{id:'message-list'});host.append(list);list.append(new Node(null,{text:'Old message'}));list._nexusMarkup='old';list._typingMarkup='old';

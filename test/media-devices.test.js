@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
-const URL = 'data:text/javascript;base64,' + readFileSync(path.join(__dirname, '../public/media-devices.js')).toString('base64');
+const URL = '../public/media-devices.js';
 const moduleUnderTest = () => import(URL);
 const storage = () => { const values = new Map(); return { values, getItem: key => values.get(key), setItem: (key, value) => values.set(key, value) }; };
 

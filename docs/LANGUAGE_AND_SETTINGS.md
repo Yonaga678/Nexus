@@ -28,4 +28,4 @@ Configurable limits live at the top of `public/settings-search.js`; the option r
 
 Apply the complete release archive using the existing manual-update workflow. Preserve `.env`, `data/`, uploads and any external database paths. Restart Nexus and reload clients to receive the matching interface and catalogs. No database migration or new package is required.
 
-Run `npm run check` and `npm test`. The test command preloads `scripts/browser-test-import.mjs`: existing instrumented data-URL tests can resolve shared browser dependencies through a temporary ESM copy, without repeated nested base64 catalog copies. It is test-only and does not change the production module graph. See [validation](VALIDATION.md) for tested layouts and update preservation.
+Run `bun run check` and `bun run test`. Bun loads shared browser modules directly from the public directory. See [validation](VALIDATION.md) for tested layouts and update preservation.

@@ -1,7 +1,7 @@
 'use strict';
 const {test,before,after}=require('node:test');
 const assert=require('node:assert/strict');
-const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {once}=require('node:events');
 const {createApp}=require('../server/app');
 const {CONFIG}=require('../server/config');
@@ -14,7 +14,7 @@ async function register(username){const result=await post('/api/auth/register',n
 async function acceptedJoin(account,target=space,invite=false){const preview=await api(invite?'/api/invites/'+target.invite:'/api/servers/'+target.id+'/join-preview',{cookie:account.cookie});assert.equal(preview.status,200);return post(invite?'/api/servers/join':'/api/servers/'+target.id+'/join-public',account.cookie,{...(invite?{invite:target.invite}:{}),rulesAccepted:true,rulesVersion:preview.data.server.rulesVersion});}
 before(async()=>{
   folder=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-community-features-'));
-  instance=createApp({...CONFIG,databasePath:path.join(folder,'test.sqlite'),uploadPath:path.join(folder,'uploads'),requestsPerMinute:10000,mutationsPerMinute:10000,authAttemptsPerMinute:500,mail:{},push:{...CONFIG.push,enabled:false},playback:{...CONFIG.playback,enabled:false}},{pushAutoStart:false,videoAutoStart:false});server=http.createServer(instance.app);io=instance.attachRealtime(server);server.listen(0,'127.0.0.1');await once(server,'listening');base='http://127.0.0.1:'+server.address().port;
+  instance=createApp({...CONFIG,databasePath:path.join(folder,'test.sqlite'),uploadPath:path.join(folder,'uploads'),requestsPerMinute:10000,mutationsPerMinute:10000,authAttemptsPerMinute:500,mail:{},push:{...CONFIG.push,enabled:false},playback:{...CONFIG.playback,enabled:false}},{pushAutoStart:false,videoAutoStart:false});server=(await instance.app.ready()).server;io=instance.attachRealtime(server);server.listen(0,'127.0.0.1');await once(server,'listening');base='http://127.0.0.1:'+server.address().port;
   owner=await register('communityowner');member=await register('communitymember');visitor=await register('communityvisitor');
   await post('/api/servers',owner.cookie,{name:'Community features'});await post('/api/servers',owner.cookie,{name:'Private community'});
   const spaces=(await api('/api/bootstrap',{cookie:owner.cookie})).data.servers;space=spaces[0];privateSpace=spaces[1];channel=space.channels.find(item=>item.type==='text').id;voice=space.channels.find(item=>item.type==='voice').id;

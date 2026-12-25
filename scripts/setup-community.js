@@ -33,7 +33,7 @@ function setupCommunity(manifest = SETUP.manifest, config = CONFIG, options = {}
     const creatorId = preview.prepare("SELECT value FROM app_settings WHERE key='creatorUserId'").get()?.value;
     if (!creatorId || !preview.prepare('SELECT 1 FROM users WHERE id=?').get(creatorId)) throw new Error('Identify your creator account in Nexus first, then stop Nexus and run community setup.');
     const plan = createCommunityInstaller(preview,setupConfig).plan(creatorId,options), result = { ...plan.summary, backup, dryRun: options.dryRun === true };
-    if (result.action === 'deleted') throw new Error('This imported community was deliberately deleted. Run setup-community.bat, setup-community.sh, or npm run setup:community -- --recreate to build a fresh prepared community.');
+    if (result.action === 'deleted') throw new Error('This imported community was deliberately deleted. Run setup-community.bat, setup-community.sh, or bun run setup:community -- --recreate to build a fresh prepared community.');
     if (options.dryRun === true) {
       console.info('[Nexus] Community preview:',JSON.stringify(result,null,2));
       return result;
@@ -58,7 +58,7 @@ function parseArguments(args) {
     if (arg === '--dry-run') dryRun = true;
     else if (arg === '--recreate') recreate = true;
     else if (arg === '--help' || arg === '-h') help = true;
-    else if (arg.startsWith('-') || supplied) throw new Error('Use: node scripts/setup-community.js [path/to/community.json] [--dry-run] [--recreate]');
+    else if (arg.startsWith('-') || supplied) throw new Error('Use: bun scripts/setup-community.js [path/to/community.json] [--dry-run] [--recreate]');
     else { manifest = arg; supplied = true; }
   }
   return { manifest, dryRun, recreate, help };
@@ -67,7 +67,7 @@ function parseArguments(args) {
 if (require.main === module) {
   try {
     const options = parseArguments(process.argv.slice(2));
-    if (options.help) console.info('Stop Nexus first. Run setup-community.bat on Windows or ./setup-community.sh on Linux/macOS.\nThe launchers include --recreate: a deleted earlier import is rebuilt from the prepared bundle. Existing communities are never deleted or reset by this option.\nFor direct Node/npm commands, add --recreate explicitly to rebuild a deleted import.\nOptional: --dry-run previews without writes; a JSON path selects another local bundle.\nAn automatic database snapshot is kept beside DATABASE_PATH before changes. Existing uploads are retained.');
+    if (options.help) console.info('Stop Nexus first. Run setup-community.bat on Windows or ./setup-community.sh on Linux/macOS.\nThe launchers include --recreate: a deleted earlier import is rebuilt from the prepared bundle. Existing communities are never deleted or reset by this option.\nFor direct Bun commands, add --recreate explicitly to rebuild a deleted import.\nOptional: --dry-run previews without writes; a JSON path selects another local bundle.\nAn automatic database snapshot is kept beside DATABASE_PATH before changes. Existing uploads are retained.');
     else setupCommunity(options.manifest,CONFIG,options);
   } catch (error) { console.error('[Nexus community setup]',error.message); process.exitCode = 1; }
 }

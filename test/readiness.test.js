@@ -4,7 +4,6 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const os=require('node:os');
-const http=require('node:http');
 const {once}=require('node:events');
 const {createApp}=require('../server/app');
 const {CONFIG}=require('../server/config');
@@ -12,7 +11,7 @@ const {CONFIG}=require('../server/config');
 test('signed-in readiness heartbeats use account limits rather than exhausting a shared NAT address',async t=>{
  const folder=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-ready-'));
  const instance=createApp({...CONFIG,databasePath:path.join(folder,'db.sqlite'),uploadPath:path.join(folder,'uploads'),requestsPerMinute:2,authAttemptsPerMinute:20});
- const server=http.createServer(instance.app),io=instance.attachRealtime(server);server.listen(0,'127.0.0.1');await once(server,'listening');
+ const server=(await instance.app.ready()).server,io=instance.attachRealtime(server);server.listen(0,'127.0.0.1');await once(server,'listening');
  t.after(async()=>{await new Promise(resolve=>io.close(resolve));instance.close();fs.rmSync(folder,{recursive:true,force:true});});
  const base=`http://127.0.0.1:${server.address().port}`,cookies=[];
  for(const username of ['ready_alice','ready_bob']){

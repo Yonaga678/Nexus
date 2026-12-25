@@ -14,7 +14,7 @@ function installDMContacts(app, { db, config, auth, HttpError, publicUser }) {
       AND NOT EXISTS (SELECT 1 FROM blocks WHERE (ownerId=@owner AND targetId=users.id) OR (ownerId=users.id AND targetId=@owner))
       AND (@at='' OR contacts.lastInteractionAt<@at OR (contacts.lastInteractionAt=@at AND contacts.peerId>@peer))
     ORDER BY contacts.lastInteractionAt DESC,contacts.peerId ASC LIMIT @limit`);
-  app.get('/api/dms/contacts', auth, (req, res) => {
+  app.get('/api/dms/contacts', { onRequest: auth }, (req, res) => {
     let cursor = { at: '', peer: '' };
     if (req.query.cursor !== undefined) {
       const raw = req.query.cursor;
@@ -28,7 +28,7 @@ function installDMContacts(app, { db, config, auth, HttpError, publicUser }) {
     const hasMore = rows.length > config.dmContactsPageSize;
     if (hasMore) rows.pop();
     const last = rows.at(-1);
-    res.json({users:rows.map(publicUser),nextCursor:hasMore?Buffer.from(JSON.stringify({at:last.contactAt,peer:last.id})).toString('base64url'):null});
+    res.send({users:rows.map(publicUser),nextCursor:hasMore?Buffer.from(JSON.stringify({at:last.contactAt,peer:last.id})).toString('base64url'):null});
   });
   return { record(conversationId, at) { record.run(at, conversationId); } };
 }

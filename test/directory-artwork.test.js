@@ -1,7 +1,7 @@
 'use strict';
 const {test,before,after}=require('node:test');
 const assert=require('node:assert/strict');
-const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {once}=require('node:events');
 const {createApp}=require('../server/app');
 const {CONFIG}=require('../server/config');
@@ -20,7 +20,7 @@ async function block(actor,user){assert.equal((await api('/api/blocks/'+user.id,
 async function unblock(actor,user){assert.equal((await api('/api/blocks/'+user.id,{cookie:actor.cookie,method:'DELETE'})).status,200);}
 async function assigned(url){assert.equal((await api('/api/profile',{cookie:target.cookie,method:'PATCH',body:{avatar:url,avatarCrop:CROP,banner:banner.url}})).status,200);}
 before(async()=>{
- folder=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-directory-artwork-'));instance=createApp({...CONFIG,databasePath:path.join(folder,'test.sqlite'),uploadPath:path.join(folder,'uploads'),requestsPerMinute:30000,mutationsPerMinute:30000,authAttemptsPerMinute:1000,mail:{},push:{...CONFIG.push,enabled:false},playback:{...CONFIG.playback,enabled:false}},{pushAutoStart:false,videoAutoStart:false});server=http.createServer(instance.app);io=instance.attachRealtime(server);server.listen(0,'127.0.0.1');await once(server,'listening');base='http://127.0.0.1:'+server.address().port;
+ folder=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-directory-artwork-'));instance=createApp({...CONFIG,databasePath:path.join(folder,'test.sqlite'),uploadPath:path.join(folder,'uploads'),requestsPerMinute:30000,mutationsPerMinute:30000,authAttemptsPerMinute:1000,mail:{},push:{...CONFIG.push,enabled:false},playback:{...CONFIG.playback,enabled:false}},{pushAutoStart:false,videoAutoStart:false});server=(await instance.app.ready()).server;io=instance.attachRealtime(server);server.listen(0,'127.0.0.1');await once(server,'listening');base='http://127.0.0.1:'+server.address().port;
  owner=await register('directory_owner');viewer=await register('directory_viewer');target=await register('directory_target');stranger=await register('directory_stranger');
  assert.equal((await api('/api/servers',{cookie:owner.cookie,method:'POST',body:{name:'Directory community'}})).status,201);space=(await api('/api/bootstrap',{cookie:owner.cookie})).data.servers[0];
  for(const account of [viewer,target])assert.equal((await api('/api/servers/join',{cookie:account.cookie,method:'POST',body:{invite:space.invite}})).status,200);

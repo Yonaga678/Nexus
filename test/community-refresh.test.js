@@ -263,6 +263,7 @@ test('the executable shell wrapper finds its own spaced folder, loads .env and f
   const f = fixture(t,{ disk: true }); f.close();
   const installation = path.join(f.folder,'Nexus folder with spaces'); fs.mkdirSync(installation);
   fs.cpSync(path.join(ROOT,'scripts'),path.join(installation,'scripts'),{ recursive: true }); fs.cpSync(path.join(ROOT,'server'),path.join(installation,'server'),{ recursive: true }); fs.cpSync(path.join(ROOT,'setup'),path.join(installation,'setup'),{ recursive: true });
+  fs.copyFileSync(path.join(ROOT,'package.json'),path.join(installation,'package.json'));
   fs.copyFileSync(path.join(ROOT,'setup-community.sh'),path.join(installation,'setup-community.sh')); fs.chmodSync(path.join(installation,'setup-community.sh'),0o755);
   fs.symlinkSync(fs.realpathSync(path.join(ROOT,'node_modules')),path.join(installation,'node_modules'),'dir');
   fs.writeFileSync(path.join(installation,'.env'),`DATABASE_PATH=${JSON.stringify(f.config.databasePath)}\nUPLOAD_PATH=${JSON.stringify(f.config.uploadPath)}\n`);

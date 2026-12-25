@@ -99,7 +99,7 @@ const CONFIG = Object.freeze({
   creatorUsername: 'maxultimat3',
   earlyMemberWindowDays: Number(process.env.EARLY_MEMBER_WINDOW_DAYS || 90),
   earlyMemberEndsAt: (process.env.EARLY_MEMBER_ENDS_AT || '').trim(),
-  jsonBodyLimit: '256kb',
+  jsonBodyLimit: 256 * 1024,
   idleAfterMs: 5 * 60 * 1000,
   mutationsPerMinute: 100,
   maxCategories: 40,

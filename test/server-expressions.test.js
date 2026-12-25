@@ -1,7 +1,7 @@
 'use strict';
 const {test,before,after}=require('node:test');
 const assert=require('node:assert/strict');
-const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),http=require('node:http');
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {once}=require('node:events');
 const {createApp}=require('../server/app');
 const {CONFIG}=require('../server/config');
@@ -27,7 +27,7 @@ const token=expression=>`<:${expression.name}:${expression.id}>`;
 before(async()=>{
   folder=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-expressions-'));
   instance=createApp({...CONFIG,databasePath:path.join(folder,'fixture.sqlite'),uploadPath:path.join(folder,'uploads'),requestsPerMinute:10000,mutationsPerMinute:10000,authAttemptsPerMinute:500,uploadsPerMinute:500,messagePolicy:{burstMessages:100},messagesPerMinute:500,mail:{},push:{...CONFIG.push,enabled:false}},{pushAutoStart:false});
-  server=http.createServer(instance.app);io=instance.attachRealtime(server);server.listen(0,'127.0.0.1');await once(server,'listening');base='http://127.0.0.1:'+server.address().port;
+  server=(await instance.app.ready()).server;io=instance.attachRealtime(server);server.listen(0,'127.0.0.1');await once(server,'listening');base='http://127.0.0.1:'+server.address().port;
   owner=await register('expression_owner');member=await register('expression_member');visitor=await register('expression_guest');
   await post('/api/servers',owner,{name:'Expression fixtures'});await post('/api/servers',owner,{name:'Other fixture'});
   [space,other]=(await api('/api/bootstrap',{cookie:owner.cookie})).data.servers;channel=space.channels.find(item=>item.type==='text').id;

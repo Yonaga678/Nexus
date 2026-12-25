@@ -10,7 +10,7 @@ const MODULE_ROOT=path.join(__dirname,'../public');
 function sourceUrl(name) {
  // The shared browser-test hook copies modules once and preserves real ESM identity.
  const directory=process.env.NEXUS_TEST_BROWSER_MODULES;
- if(!directory)throw new Error('Run browser module tests with npm test.');
+ if(!directory)throw new Error('Run browser module tests with bun test.');
  return require('node:url').pathToFileURL(path.join(directory,name)).href;
 }
 const browserModule=name=>import(sourceUrl(name));
@@ -254,27 +254,54 @@ test('shared tooltip geometry keeps labels inside narrow viewport edges',async()
  const bottom=tooltipPosition({left:300,top:450,bottom:480,width:20},{width:200,height:40},{width:320,height:480});assert.ok(bottom.left+200<=312);assert.ok(bottom.top+40<450);
 });
 
-test('notices stay above the composer while message controls scroll and stack height changes',async t=>{
- const {Notices}=await browserModule('notices.js');let height=80;
- const visual={width:390,height:844,scale:1,offsetTop:0,offsetLeft:0},composer={getBoundingClientRect:()=>({top:740,bottom:844,width:390,height:104})};
- globalValue(t,'window',{innerWidth:390,innerHeight:844,visualViewport:visual});globalValue(t,'document',{querySelector:()=>null,querySelectorAll:selector=>{assert.ok(!selector.includes('button'));return[composer];}});
- const root={children:[{}],style:{},getBoundingClientRect:()=>({height:Math.min(height,parseFloat(root.style.maxHeight)||Infinity)})},notices=Object.create(Notices.prototype);notices.root=root;
- notices.resize();const original={top:root.style.top,left:root.style.left,width:root.style.width};
- for(let index=0;index<12;index++){notices.resize(true);assert.deepEqual({top:root.style.top,left:root.style.left,width:root.style.width},original);}
- const bottom=parseFloat(root.style.top)+height;height=140;notices.resize();assert.equal(parseFloat(root.style.top)+height,bottom);
- window.innerHeight=visual.height=390;notices.resize();assert.ok(parseFloat(root.style.top)>=12);assert.ok(parseFloat(root.style.top)+140<=378);
+function noticeFixture(t,Notices) {
+ const root={children:[],setAttribute(){},append(node){this.children.push(node);node.isConnected=true;}};
+ const timers=new Map();let sequence=0;
+ globalValue(t,'setTimeout',(fn,ms)=>{const id=++sequence;timers.set(id,{fn,ms});return id;});
+ globalValue(t,'clearTimeout',id=>timers.delete(id));
+ globalValue(t,'document',{createElement(){
+  const message={},events={};
+  return {message,events,dataset:{},querySelector:selector=>selector==='.toast-message'?message:null,
+   insertBefore(button){this.action=button;},addEventListener(key,handler){events[key]=handler;},
+   contains:()=>false,remove(){this.isConnected=false;root.children=root.children.filter(item=>item!==this);}};
+ }});
+ return {root,timers,notices:new Notices(root)};
+}
+test('notices do not inspect a modal, menu or composer and identical messages reuse one timer',async t=>{
+ const {Notices}=await browserModule('notices.js'),{notices,root,timers}=noticeFixture(t,Notices);
+ const one=notices.show('<em>user text</em>');const two=notices.show('<em>user text</em>',false,{duration:700});
+ assert.equal(one,two);assert.equal(root.children.length,1);assert.equal(one.message.textContent,'<em>user text</em>');
+ assert.equal(timers.size,1);const [timer]=timers.values();assert.equal(timer.ms,700);timer.fn();
+ assert.equal(root.children.length,0);assert.equal(notices.items.size,0);assert.equal(timers.size,0);
 });
-test('modal notices keep a deterministic bottom anchor without reading scrolling inner buttons',async t=>{
- const {Notices}=await browserModule('notices.js'),box={left:12,width:296,bottom:468},modal={getBoundingClientRect:()=>box,querySelectorAll:()=>{throw new Error('Do not scan scrolling controls');}};
- globalValue(t,'window',{innerWidth:320,innerHeight:480});globalValue(t,'document',{querySelector:selector=>selector==='#modal-root .modal'?modal:null});
- const root={children:[{}],style:{},getBoundingClientRect:()=>({height:80})},notices=Object.create(Notices.prototype);notices.root=root;
- notices.resize();const original={top:root.style.top,left:root.style.left,width:root.style.width};assert.equal(root.style.top,'296px');
- for(let index=0;index<8;index++){notices.resize(true);assert.deepEqual({top:root.style.top,left:root.style.left,width:root.style.width},original);}
+test('a pointer leaving cannot restart the timer while the close button has focus',async t=>{
+ const {Notices}=await browserModule('notices.js'),{notices,timers}=noticeFixture(t,Notices);
+ const node=notices.show('Saved');node.events.pointerenter({pointerType:'mouse'});node.events.focusin();
+ node.events.pointerleave();notices.show('Saved');assert.equal(timers.size,0);
+ node.events.focusout({relatedTarget:null});assert.equal(timers.size,1);
+ node.events.pointerenter({pointerType:'touch'});assert.equal(timers.size,1);
+ notices.dismiss(node);assert.equal(timers.size,0);
 });
-test('a tall notice stack does not overlap dialog actions through an insufficient gap below the dialog',async t=>{
- const {Notices}=await browserModule('notices.js'),modal={getBoundingClientRect:()=>({left:12,width:296,bottom:380}),querySelector:()=>({getBoundingClientRect:()=>({top:320})})};
- globalValue(t,'window',{innerWidth:320,innerHeight:480});globalValue(t,'document',{querySelector:selector=>selector==='#modal-root .modal'?modal:null});
- const root={children:[{}],style:{},getBoundingClientRect:()=>({height:140})},notices=Object.create(Notices.prototype);notices.root=root;notices.resize();assert.ok(parseFloat(root.style.top)+140<320);
+test('bounded feedback preserves a pending update and ignores a stale disconnect callback',async t=>{
+ const {Notices}=await browserModule('notices.js'),{notices,root,timers}=noticeFixture(t,Notices);
+ const update=notices.show('Update',false,{duration:0,action:{name:'reload-client',label:'Reload'}});
+ assert.equal(timers.size,0);assert.equal(update.action.dataset.action,'reload-client');
+ const stale=notices.show('Lost connection',true);
+ notices.show('Saved');const current=notices.show('Lost connection',true);notices.dismiss(stale);
+ assert.deepEqual(root.children,[update,current]);assert.equal(timers.size,1);
+ assert.equal(notices.show('Lost connection',true),current);
+});
+test('viewport-based feedback stays above menus without changing workspace geometry',()=>{
+ const css=readFileSync(path.join(MODULE_ROOT,'styles.css'),'utf8'),js=readFileSync(path.join(MODULE_ROOT,'notices.js'),'utf8');
+ const block=css.match(/#toasts\s*\{([^}]+)\}/)[1];assert.match(block,/position:fixed/);assert.match(block,/--overlay-left/);assert.match(block,/--overlay-width/);assert.match(block,/--overlay-top/);
+ assert.doesNotMatch(js,/MutationObserver|ResizeObserver|getBoundingClientRect/);
+ assert.doesNotMatch(css,/body:has\([^\n]*#toasts|--menu-feedback-z:|--notice-height:/);
+});
+test('the themed reaction selector shows each Unicode emoji once and retains custom emoji names',async()=>{
+ const {optionLabel}=await browserModule('select-menus.js');
+ for(const emoji of ['👍','🧑🏽‍💻','🇷🇴'])assert.equal(optionLabel({dataset:{reactionEmoji:emoji},textContent:emoji+' · 12'}),'12');
+ assert.equal(optionLabel({dataset:{reactionEmoji:'custom:abc'},textContent:':working: · 2'}),':working: · 2');
+ assert.equal(optionLabel({dataset:{},textContent:'Account'}),'Account');
 });
 test('Appearance renders two labeled modes and selects Dark for a legacy preference',async()=>{
  const ui=await browserModule('ui.js');

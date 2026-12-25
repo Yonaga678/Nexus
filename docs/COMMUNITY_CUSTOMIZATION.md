@@ -30,6 +30,8 @@ Private previews require a valid invitation or existing membership. Preview resp
 
 ## Owner identity and administration
 
+Owner artwork is stored separately from assignable roles. A saved owner or regular role image remains available to server members and protected from upload cleanup. Removed or unreadable files show a crown for the owner and a shield for other roles. Profiles and server pictures use initials. Failed previews cannot be applied in the crop editor. Select another built-in icon or upload a replacement to change the saved choice.
+
 In **Server settings → Roles**, the actual owner can edit the reserved owner's name, color, glyph/custom icon and separate-member-group setting. It follows ownership automatically and cannot be assigned, duplicated or used to grant permissions. Ownership transfer remains a separate operation. The Members section shows a contained transfer card with a distinct action; changing the display never transfers the server.
 
 **Blocked users** supports name/`@username` search and 20 visible results per page. **Server settings → Moderation** searches bans and mutes, filters their kind and requests bounded pages from the backend. Moderation access and revocation still require the relevant capabilities. Search queries use bound SQL values.

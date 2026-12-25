@@ -14,8 +14,8 @@ The server accepts an acknowledgment only for its current release version. A sta
 
 ## Preparing a future release
 
-Update package/package-lock version metadata and `public/release-notes.json` together. The JSON contains the same version, one brief member-facing summary and up to twelve title/body highlights. Keep implementation/deployment details in `docs/CHANGES.md`; retain its earlier history. Add translations for new source-owned note text to the existing four non-English catalogs; English remains the default.
+Update package.json version metadata and `public/release-notes.json` together. The JSON contains the same version, one brief member-facing summary and up to twelve title/body highlights. Keep implementation/deployment details in `docs/CHANGES.md`; retain its earlier history. Add translations for new source-owned note text to the existing four non-English catalogs; English remains the default.
 
-`npm run check` rejects missing or mismatched current-version notes. The release manifest and full ZIP must include the source/controller, JSON data and translations. Existing clients retain their current complete build until normal safe reload; busy calls/forms keep the existing Reload notice. A new running version then becomes eligible once under the preference above.
+`bun run check` rejects missing or mismatched current-version notes. The release manifest and full ZIP must include the source/controller, JSON data and translations. Existing clients retain their current complete build until normal safe reload; busy calls/forms keep the existing Reload notice. A new running version then becomes eligible once under the preference above.
 
 Announcement delay/retry/validation limits are configurable near the top of `public/release-announcements.js`. Styling uses the existing modal shell and the release-note size variable near the top of `public/styles.css`. The read-only dialog supports its normal close/keyboard controls and header dismissal on touch. Original file storage, uploads, calls, notifications and installation are independent.

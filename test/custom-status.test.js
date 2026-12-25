@@ -2,7 +2,6 @@
 
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const http = require('node:http');
 const { once } = require('node:events');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const WebSocket = require('ws');
@@ -25,7 +24,7 @@ async function register(username) {
 }
 async function start() {
   instance = createApp(configuration(), { pushAutoStart: false, videoAutoStart: false });
-  server = http.createServer(instance.app); io = instance.attachRealtime(server);
+  server = (await instance.app.ready()).server; io = instance.attachRealtime(server);
   server.listen(0, '127.0.0.1'); await once(server, 'listening'); base = `http://127.0.0.1:${server.address().port}`;
 }
 async function stop() {

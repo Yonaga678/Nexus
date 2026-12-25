@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const multer = require('multer');
+const { pipeline } = require('node:stream/promises');
 const { EXPRESSION_LIMITS } = require('./expressions');
 
 // Bound raw-body memory, disk writers and periodic cleanup independently.
@@ -17,11 +17,12 @@ function isoMediaType(header) {
   return null;
 }
 
-// Custom welcome artwork remains referenced by both saved settings and events.
+// The owner identity lives on servers, separate from ordinary server_roles.
+// Welcome events can also keep older versions of their artwork alive.
 function orphanedUploads(db,cutoff,limit=Number.MAX_SAFE_INTEGER) {
   return db.prepare(`SELECT f.* FROM files f WHERE f.conversationId IS NULL AND f.createdAt<?
     AND NOT EXISTS (SELECT 1 FROM users u WHERE u.avatar='/files/'||f.id OR u.banner='/files/'||f.id)
-    AND NOT EXISTS (SELECT 1 FROM servers s WHERE s.icon='/files/'||f.id OR s.banner='/files/'||f.id OR s.joinMessageIcon='/files/'||f.id)
+    AND NOT EXISTS (SELECT 1 FROM servers s WHERE s.icon='/files/'||f.id OR s.banner='/files/'||f.id OR s.joinMessageIcon='/files/'||f.id OR s.ownerRoleIcon='/files/'||f.id)
     AND NOT EXISTS (SELECT 1 FROM server_expressions e WHERE e.fileId=f.id)
     AND NOT EXISTS (SELECT 1 FROM channels c WHERE c.cover='/files/'||f.id)
     AND NOT EXISTS (SELECT 1 FROM server_roles r WHERE r.icon='/files/'||f.id)
@@ -41,15 +42,15 @@ function installUploads(app, ctx) {
     activeWork++;accountWork.set(req.userId,(accountWork.get(req.userId)||0)+1);
     if(uploadId)locks.add(uploadId);
     let released=false,diskBytes=0;
-    const release=()=>{if(released)return;released=true;req.removeListener('aborted',abort);if(uploadId)locks.delete(uploadId);reservedDisk-=diskBytes;activeWork--;const count=accountWork.get(req.userId)-1;if(count)accountWork.set(req.userId,count);else accountWork.delete(req.userId);};
-    const abort=()=>{if(!req.uploadWorking)release();};req.once('aborted',abort);
+    const release=()=>{if(released)return;released=true;req.raw.removeListener('aborted',abort);if(uploadId)locks.delete(uploadId);reservedDisk-=diskBytes;activeWork--;const count=accountWork.get(req.userId)-1;if(count)accountWork.set(req.userId,count);else accountWork.delete(req.userId);};
+    const abort=()=>{if(!req.uploadWorking)release();};req.raw.once('aborted',abort);
     req.uploadRelease=release;
     return async incomingBytes=>{
       try {
         const stats=await fs.promises.statfs(config.uploadPath,{bigint:true});
         const needed=BigInt(config.uploadMinFreeBytes??UPLOAD_RUNTIME.minimumFreeBytes)+BigInt(reservedDisk)+BigInt(incomingBytes);
         if(stats.bavail*stats.bsize<needed){const error=new HttpError(507,'Storage is almost full. Please contact the service operator.');error.publicCode='STORAGE_FULL';throw error;}
-        if(req.aborted)throw new HttpError(400,'Upload cancelled.');
+        if(req.raw.aborted)throw new HttpError(400,'Upload cancelled.');
         diskBytes=incomingBytes;reservedDisk+=diskBytes;
       }catch(error){release();throw error;}
     };
@@ -77,30 +78,40 @@ function installUploads(app, ctx) {
     return { id: fileId, url: `/files/${fileId}`, name: file.originalname, type: mime, size: file.size };
   }
   const cleanName = name => text(name, 160, 'File name', 1).replace(/[\x00-\x1f\x7f/\\]/g, '_');
-  const storage = multer.diskStorage({ destination: config.uploadPath, filename: (req, file, done) => done(null, `.upload-${id('tmp')}`) });
-  const multipartFor = purpose => multer({ storage, limits: { fileSize: maximum(purpose), files: config.maxAttachments, fields: 0, parts: config.maxAttachments } });
-  app.post('/api/uploads', auth, async (req, res, next) => {
+  app.post('/api/uploads', { onRequest: auth }, async (req, res) => {
     limit(`upload:${req.userId}`, config.uploadsPerMinute);
-    req.uploadPurpose = purposeFor(req); req.uploadServerId = validateTarget(req, req.uploadPurpose);
-    const checkStorage=reserve(req,res);
-    // Multipart normally carries Content-Length. Unknown lengths reserve one file
-    // limit; chunked uploads remain the recommended path for large originals.
-    const length=Number(req.headers['content-length']);
-    await checkStorage(Number.isSafeInteger(length)&&length>0?length:maximum(req.uploadPurpose));
-    multipartFor(req.uploadPurpose).array('files', config.maxAttachments)(req, res, error=>{if(error){req.uploadRelease();return next(error);}req.uploadWorking=true;next();});
-  }, async (req, res) => {
-    const completed = [];
+    const purpose = purposeFor(req), serverId = validateTarget(req, purpose);
+    if (!req.isMultipart()) throw new HttpError(400, 'Choose a file to upload.');
+    const checkStorage = reserve(req, res), length = Number(req.headers['content-length']);
+    await checkStorage(Number.isSafeInteger(length) && length > 0 ? length : maximum(purpose));
+    req.uploadWorking = true;
+    const pending = [], completed = [];
     try {
-      if (!req.files?.length) throw new HttpError(400, 'Choose a file to upload.');
-      for (const file of req.files) completed.push(await commit({ ...file, originalname: cleanName(file.originalname) }, req.userId, req.uploadPurpose, req.uploadServerId));
-      res.status(201).json({ files: completed });
+      // Stream into unique staging files. Do not publish a partial multipart request.
+      const limits = { fields: 0, files: config.maxAttachments, parts: config.maxAttachments + 1, fileSize: maximum(purpose) + 1 };
+      for await (const part of req.parts({ limits })) {
+        if (part.type !== 'file' || part.fieldname !== 'files') {
+          part.file?.resume();
+          throw new HttpError(400, 'Unexpected upload field.');
+        }
+        const file = { path: location(`.upload-${id('tmp')}`), originalname: cleanName(part.filename) };
+        pending.push(file);
+        const output = fs.createWriteStream(file.path, { flags: 'wx', mode: 0o600 });
+        await pipeline(part.file, output);
+        file.size = output.bytesWritten;
+        if (part.file.truncated || file.size > maximum(purpose)) throw new HttpError(413, 'File exceeds the upload limit.');
+      }
+      if (!pending.length || req.raw.aborted) throw new HttpError(400, 'Choose a file to upload.');
+      for (const file of pending) completed.push(await commit(file, req.userId, purpose, serverId));
+      return res.status(201).send({ files: completed });
     } catch (error) {
-      for (const file of req.files||[]) await fs.promises.rm(file.path, { force: true });
+      for (const file of pending) await remove(path.basename(file.path));
       for (const file of completed) { db.prepare('DELETE FROM files WHERE id=?').run(file.id); await remove(file.id); }
+      if (error.code?.startsWith('FST_') || /unexpected end of (?:form|multipart)/i.test(error.message)) throw new HttpError(400, 'Invalid or incomplete upload.');
       throw error;
     } finally { req.uploadRelease(); }
   });
-  app.post('/api/uploads/start', auth, (req, res) => {
+  app.post('/api/uploads/start', { onRequest: auth }, (req, res) => {
     limit(`upload:${req.userId}`, config.uploadsPerMinute);
     const purpose = purposeFor(req), serverId = validateTarget(req, purpose);
     const name = cleanName(req.body.name), size = Number(req.body.size);
@@ -110,7 +121,7 @@ function installUploads(app, ctx) {
     fs.closeSync(fs.openSync(location(`.${uploadId}`), 'wx'));
     try { db.prepare('INSERT INTO upload_sessions(id,ownerId,serverId,purpose,name,size,expiresAt) VALUES (?,?,?,?,?,?,?)').run(uploadId, req.userId, serverId, purpose, name, size, Date.now() + config.uploadExpiryMs); }
     catch(error){fs.rmSync(location(`.${uploadId}`),{force:true});throw error;}
-    res.status(201).json({ id: uploadId, received: 0, chunkBytes: config.uploadChunkBytes });
+    res.status(201).send({ id: uploadId, received: 0, chunkBytes: config.uploadChunkBytes });
   });
   function session(req) {
     const upload = db.prepare('SELECT * FROM upload_sessions WHERE id=? AND ownerId=? AND expiresAt>?').get(req.params.id, req.userId, Date.now());
@@ -119,8 +130,13 @@ function installUploads(app, ctx) {
     return upload;
   }
   const publicFile = file => { if(!file) throw new HttpError(410,'This attachment has already been removed.'); return {id:file.id,url:`/files/${file.id}`,name:file.name,type:file.mime,size:file.size}; };
-  app.get('/api/uploads/:id', auth, (req, res) => { const upload = session(req); res.json({ id: upload.id, received: upload.received, size: upload.size, chunkBytes: config.uploadChunkBytes, ...(upload.completedFileId ? {files:[publicFile(db.prepare('SELECT * FROM files WHERE id=?').get(upload.completedFileId))]} : {}) }); });
-  app.put('/api/uploads/:id/chunks', auth, async (req, res, next) => {
+  app.get('/api/uploads/:id', { onRequest: auth }, (req, res) => { const upload = session(req); res.send({ id: upload.id, received: upload.received, size: upload.size, chunkBytes: config.uploadChunkBytes, ...(upload.completedFileId ? {files:[publicFile(db.prepare('SELECT * FROM files WHERE id=?').get(upload.completedFileId))]} : {}) }); });
+  app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (req, body, done) => {
+    if (req.routeOptions.url !== '/api/uploads/:id/chunks') return done(new HttpError(415, 'Unsupported content type.'));
+    done(null, body);
+  });
+  async function admitChunk(req, res) {
+    if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/octet-stream') throw new HttpError(400, 'Invalid upload chunk.');
     limit(`chunk:${req.userId}`, config.uploadChunksPerMinute);
     const upload=session(req),offset=Number(req.query.offset);
     if(upload.completedFileId)throw new HttpError(409,'This upload is already complete.');
@@ -128,9 +144,13 @@ function installUploads(app, ctx) {
     if(!Number.isSafeInteger(offset)||offset!==upload.received)throw new HttpError(409,'Upload position changed. Resume from the server position.');
     const checkStorage=reserve(req,res,upload.id);
     await checkStorage(config.uploadChunkBytes);
-    // Lock and reserve capacity before express.raw allocates a chunk buffer.
-    require('express').raw({type:'application/octet-stream',limit:config.uploadChunkBytes})(req,res,error=>{if(error){req.uploadRelease();return next(error);}req.uploadWorking=true;next();});
+  }
+  // Acquire the per-upload lock before Fastify allocates the chunk buffer.
+  app.put('/api/uploads/:id/chunks', {
+    onRequest: [auth, admitChunk], bodyLimit: config.uploadChunkBytes,
+    onError(req, res, error, done) { req.uploadRelease?.(); done(); }
   }, async (req, res) => {
+    req.uploadWorking = true;
     try {
       const upload=session(req),offset=Number(req.query.offset);
       if(!Buffer.isBuffer(req.body)||!req.body.length||req.body.length>config.uploadChunkBytes)throw new HttpError(400,'Invalid upload chunk.');
@@ -139,26 +159,26 @@ function installUploads(app, ctx) {
       const handle=await fs.promises.open(location(`.${upload.id}`),'r+');
       try {let written=0;while(written<req.body.length){const result=await handle.write(req.body,written,req.body.length-written,offset+written);if(!result.bytesWritten)throw new Error('The upload could not be written.');written+=result.bytesWritten;}}finally{await handle.close();}
       db.prepare('UPDATE upload_sessions SET received=?,expiresAt=? WHERE id=?').run(offset+req.body.length,Date.now()+config.uploadExpiryMs,upload.id);
-      res.json({received:offset+req.body.length});
+      res.send({received:offset+req.body.length});
     } finally {req.uploadRelease();}
   });
-  app.post('/api/uploads/:id/complete', auth, async (req, res) => {
+  app.post('/api/uploads/:id/complete', { onRequest: auth }, async (req, res) => {
     const upload = session(req);
-    if (upload.completedFileId) return res.json({files:[publicFile(db.prepare('SELECT * FROM files WHERE id=?').get(upload.completedFileId))]});
+    if (upload.completedFileId) return res.send({files:[publicFile(db.prepare('SELECT * FROM files WHERE id=?').get(upload.completedFileId))]});
     if (locks.has(upload.id)) throw new HttpError(409, 'Wait for the current chunk to finish.');
     if (upload.received !== upload.size) throw new HttpError(409, 'The file is still uploading.');
     reserve(req,res,upload.id);req.uploadWorking=true;
     try {
       const file = await commit({ path: location(`.${upload.id}`), size: upload.size, originalname: upload.name }, upload.ownerId, upload.purpose, upload.serverId);
-      db.prepare('UPDATE upload_sessions SET completedFileId=? WHERE id=?').run(file.id,upload.id); res.status(201).json({ files: [file] });
+      db.prepare('UPDATE upload_sessions SET completedFileId=? WHERE id=?').run(file.id,upload.id); res.status(201).send({ files: [file] });
     } catch (error) { db.prepare('DELETE FROM upload_sessions WHERE id=?').run(upload.id); await remove(`.${upload.id}`); throw error; }
     finally { req.uploadRelease(); }
   });
-  app.delete('/api/uploads/:id', auth, async (req, res) => { const upload = session(req); if (locks.has(upload.id)) throw new HttpError(409, 'Wait for the current chunk to finish.'); db.prepare('DELETE FROM upload_sessions WHERE id=?').run(upload.id); await remove(`.${upload.id}`); res.json({ ok: true }); });
-  app.delete('/api/files/:id', auth, async (req, res) => {
+  app.delete('/api/uploads/:id', { onRequest: auth }, async (req, res) => { const upload = session(req); if (locks.has(upload.id)) throw new HttpError(409, 'Wait for the current chunk to finish.'); db.prepare('DELETE FROM upload_sessions WHERE id=?').run(upload.id); await remove(`.${upload.id}`); res.send({ ok: true }); });
+  app.delete('/api/files/:id', { onRequest: auth }, async (req, res) => {
     const file = db.prepare("SELECT * FROM files WHERE id=? AND ownerId=? AND purpose='attachment' AND conversationId IS NULL").get(req.params.id,req.userId);
     if (!file) throw new HttpError(404,'Unsent attachment not found.');
-    db.prepare('DELETE FROM files WHERE id=?').run(file.id); await remove(file.diskName); res.json({ok:true});
+    db.prepare('DELETE FROM files WHERE id=?').run(file.id); await remove(file.diskName); res.send({ok:true});
   });
   async function cleanup() {
     if(stopped||cleaning)return;cleaning=true;
@@ -169,10 +189,11 @@ function installUploads(app, ctx) {
       }
       if(stopped)return;
       const cutoff=new Date(Date.now()-config.uploadExpiryMs).toISOString();
-      for(const file of orphanedUploads(db,cutoff,work.janitorBatch)) {
-        if(stopped)break;
-        db.prepare('DELETE FROM files WHERE id=?').run(file.id);await remove(file.diskName);
-      }
+      // A settings save must not race a stale orphan list while disk I/O yields.
+      const unused = orphanedUploads(db, cutoff, work.janitorBatch);
+      const forget = db.prepare('DELETE FROM files WHERE id=?');
+      for (const file of unused) forget.run(file.id);
+      for (const file of unused) await remove(file.diskName);
     }catch(error){if(!stopped)console.error('[Nexus upload cleanup]',error.code||'Cleanup failed.');}
     finally{cleaning=false;}
   }

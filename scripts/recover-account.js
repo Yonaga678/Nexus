@@ -11,9 +11,9 @@ const {issueSupportRecovery,revokeSupportRecovery}=require('../server/support-re
 // This console is host-only. It never accepts passwords or publishes a reset secret.
 const CONSOLE_CONFIG=Object.freeze({confirmationPrefix:'VERIFIED @',revokePrefix:'REVOKE @',maximumSearchLength:128});
 const HELP=`Nexus host-assisted account recovery
-Usage: npm run recover:account
-       npm run recover:account -- --find @username
-       npm run recover:account -- --revoke ACCOUNT_ID
+Usage: bun run recover:account
+       bun run recover:account --find @username
+       bun run recover:account --revoke ACCOUNT_ID
 
 Issue a link only after independently establishing the account owner's identity.
 A username, display name, shared server or badge does not prove ownership.

@@ -1,7 +1,6 @@
 'use strict';
 const {test,before,after}=require('node:test');
 const assert=require('node:assert/strict');
-const http=require('node:http');
 const fs=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
@@ -21,7 +20,7 @@ const post=(route,cookie,body)=>api(route,{cookie,body,method:'POST'});
 before(async()=>{
   folder=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-communication-api-'));
   instance=createApp({...CONFIG,databasePath:path.join(folder,'test.sqlite'),uploadPath:path.join(folder,'uploads'),creatorClaimToken:CLAIM,authAttemptsPerMinute:200,requestsPerMinute:10000,mutationsPerMinute:10000,mail:{},push:{...CONFIG.push,enabled:false},playback:{...CONFIG.playback,enabled:false}},{pushAutoStart:false,videoAutoStart:false});
-  server=http.createServer(instance.app);io=instance.attachRealtime(server);server.listen(0,'127.0.0.1');await once(server,'listening');base='http://127.0.0.1:'+server.address().port;
+  server=(await instance.app.ready()).server;io=instance.attachRealtime(server);server.listen(0,'127.0.0.1');await once(server,'listening');base='http://127.0.0.1:'+server.address().port;
   owner=await register('policyowner');member=await register('policymember');creator=await register('maxultimat3',{creatorClaimToken:CLAIM});
   const created=await post('/api/servers',owner.cookie,{name:'Communication policy test'});assert.equal(created.status,201);
   space=(await api('/api/bootstrap',{cookie:owner.cookie})).data.servers.find(item=>item.id===created.data.id);channel=space.channels.find(item=>item.type==='text').id;

@@ -3,8 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
-const MEDIA_URL = 'data:text/javascript;base64,' + readFileSync(path.join(__dirname, '../public/media-devices.js')).toString('base64');
-const MODULE_URL = 'data:text/javascript;base64,' + Buffer.from(readFileSync(path.join(__dirname, '../public/rtc.js'), 'utf8').replace("'./media-devices.js'", JSON.stringify(MEDIA_URL))).toString('base64');
+const MODULE_URL = '../public/rtc.js';
 const TEST_CONNECTION_TIMEOUT_MS = 5000;
 let nextTrack = 0;
 class Stream {

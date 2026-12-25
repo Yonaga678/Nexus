@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
-const url = 'data:text/javascript;base64,' + readFileSync(path.join(__dirname,'../public/participant-audio.js')).toString('base64');
+const url = '../public/participant-audio.js';
 const moduleUnderTest = () => import(url);
 const fixedVolumeAudio = audio => Object.defineProperty(audio, 'volume', { get: () => 1, set() {}, configurable: true });
 const storage = () => { const values=new Map();return {values,getItem:key=>values.get(key),setItem:(key,value)=>values.set(key,value)}; };

@@ -1,11 +1,11 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-node scripts\require-node.js
+bun scripts\require-bun.js
 if errorlevel 1 goto failed
-node scripts\verify-release.js
+bun scripts\verify-release.js
 if errorlevel 1 goto failed
-node --env-file-if-exists=.env scripts\recover-account.js %*
+bun scripts\recover-account.js %*
 if errorlevel 1 goto failed
 pause
 exit /b 0

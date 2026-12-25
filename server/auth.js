@@ -64,6 +64,6 @@ function createSession(db, res, userId, config) {
   db.prepare('DELETE FROM sessions WHERE expiresAt <= ?').run(at);
   db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(digest(token),userId,at+maxAge);
   db.prepare('DELETE FROM sessions WHERE userId=? AND hash IN (SELECT hash FROM sessions WHERE userId=? ORDER BY expiresAt DESC,rowid DESC LIMIT -1 OFFSET ?)').run(userId,userId,config.maxSessionsPerUser || 32);
-  res.cookie(COOKIE_NAME,token,{ httpOnly: true, sameSite: 'strict', secure: config.secureCookies, maxAge, path: '/' });
+  res.cookie(COOKIE_NAME,token,{ httpOnly: true, sameSite: 'strict', secure: config.secureCookies, maxAge: Math.ceil(maxAge / 1000), path: '/' });
 }
 module.exports = { COOKIE_NAME, normalizeLoginUsername, validPasswordHash, needsPasswordUpgrade, hashPassword, checkPassword, dummyPasswordHash, findSession, createSession, PASSWORD_PROFILES };
