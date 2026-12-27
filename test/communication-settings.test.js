@@ -113,3 +113,72 @@ test('reply controls and touch gestures use the same effective server permission
   server.permissions=resolvePermissions();assert.equal(ui.canReply(state),true);
   server.permissions=resolvePermissions({sendMessages:false});assert.equal(ui.canReply(state),false);
 });
+
+test('game and microphone meters share signal levels, percentage, decay and hidden-tab cleanup without taking ownership',async t=>{
+  const {MediaDiagnostics,CaptureAudioMeter,DIAGNOSTIC_CONFIG}=await load('media-diagnostics.js');
+  const {audioMeterMarkup}=await load('media-ui.js'),f=diagnosticsFixture(MediaDiagnostics);
+  const input=f.stream(),game=new CaptureAudioMeter(input,{getRoot:()=>f.root,document:f.settings.doc,createContext:f.settings.createContext});
+  t.after(()=>{game.destroy();f.settings.destroy();});
+  for(const kind of ['game','microphone']){
+    const markup=audioMeterMarkup(kind);
+    assert.match(markup,/class="audio-meter-label"/);assert.match(markup,/max="100"/);
+    assert.ok(markup.includes(`data-meter-value="${kind}"`));
+  }
+  game.open();assert.equal(f.streams.length,1);await f.settings.open();
+  assert.equal(f.streams.length,2);
+  const gameTrack=input.getTracks()[0];
+  const sample=(expected)=>{
+    for(const [monitor,kind] of [[game,'game'],[f.settings,'microphone']]){
+      const analyser=monitor.entries.get(kind).analyser;
+      analyser.getFloatTimeDomainData=samples=>samples.fill(10**(DIAGNOSTIC_CONFIG.floorDb*.28/20));
+      monitor.sample();
+      assert.equal(f.nodes.get(`[data-audio-meter="${kind}"]`).value,expected);
+      assert.equal(f.nodes.get(`[data-meter-value="${kind}"]`).textContent,expected+'%');
+    }
+  };
+  sample(72);
+  gameTrack.muted=true;f.settings.microphone.getTracks()[0].enabled=false;
+  sample(52);sample(37);
+  game.doc.hidden=true;game.visibility();
+  assert.equal(game.timer,null);assert.equal(game.entries.size,0);assert.equal(f.contexts[0].closed,true);
+  assert.equal(gameTrack.stops,0);assert.equal(f.nodes.get('[data-meter-value="game"]').textContent,'0%');
+  game.doc.hidden=false;game.visibility();assert.equal(game.entries.size,1);
+  game.destroy();assert.equal(gameTrack.stops,0);assert.equal(game.entries.size,0);
+  assert.equal(f.settings.entries.size,1);
+});
+
+test('tied HTTP and socket timestamps cannot clear or restart a media wait',async()=>{
+  const {MessageCooldowns}=await load('message-cooldowns.js');
+  let now=100;const client=new MessageCooldowns({clock:()=>now});
+  try {
+    const notice={serverTime:1000,nextSendAt:9000,accountNextSendAt:4000};
+    client.accept('room',notice);now+=600;
+    client.accept('room',notice);client.accept('room',{serverTime:1000,nextSendAt:0,accountNextSendAt:0});
+    assert.equal(client.remaining('room').milliseconds,7400);
+    assert.equal(client.remaining('dm').milliseconds,2400);
+    client.accept('room',{serverTime:1620,nextSendAt:0,accountNextSendAt:4000});
+    assert.equal(client.remaining('room').milliseconds,2380);
+    now+=2380;assert.equal(client.remaining('room').milliseconds,0);
+  }finally{client.clear();}
+});
+test('repeating media across chats respects the 30 second window and rejected attempts never extend it',t=>{
+  const f=policyFixture(t),media={stickers:[{expressionId:'shared'}]};
+  const dm=id=>({id,type:'dm'}),last=dm('retry');
+  for(let n=0;n<MESSAGE_POLICY_CONFIG.repeatMessages;n++){
+    const c=dm('dm-'+n);
+    f.policy.record(c,'member',f.policy.check(c,'member','Caption '+n,media));f.advance(1000);
+  }
+  const until=200000+MESSAGE_POLICY_CONFIG.repeatWindowMs;
+  assert.throws(()=>f.policy.check(last,'member','',media),error=>error.status===429&&error.details.messagePolicy.accountNextSendAt===until);
+  f.advance(MESSAGE_POLICY_CONFIG.repeatWindowMs-1000*MESSAGE_POLICY_CONFIG.repeatMessages-1);
+  assert.throws(()=>f.policy.check(last,'member','Still waiting'),error=>error.details.retryAfterMs===1);
+  f.advance(1);assert.doesNotThrow(()=>f.policy.check(last,'member','',media));
+});
+test('emoji aliases, case, blank space and zero-width spaces cannot defeat immediate duplicates',t=>{
+  const f=policyFixture(t),dm={id:'dm',type:'dm'},id='x_'+('a'.repeat(36));
+  f.policy.record(dm,'member',f.policy.check(dm,'member',`Hello <:first:${id}>`));
+  const retry=()=>f.policy.check(dm,'member',`he\u200bllo   <:renamed:${id}>`);
+  assert.throws(retry,error=>error.details.retryAfterMs===MESSAGE_POLICY_CONFIG.duplicateWindowMs);
+  f.advance(MESSAGE_POLICY_CONFIG.duplicateWindowMs);
+  assert.doesNotThrow(retry);
+});

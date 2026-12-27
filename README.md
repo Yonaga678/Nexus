@@ -2,6 +2,24 @@
 
 Nexus is a website for communities, direct messages and WebRTC calls. A single Bun process runs Fastify, Socket.IO and SQLite.
 
+## Members and notifications · 2.66.4
+
+The member panel follows the chat layout on the first visit to voice. Use **Toggle members** in voice to keep a separate choice. Returning from a voice room or the server overview restores the current member list.
+
+Notifications float above the profile or call card and leave the channel list in place. On phones with the drawer closed, they appear above the message box or call controls. See the [verification report](docs/VALIDATION.md).
+
+## Audio levels and message cooldowns · 2.66.1
+
+**Capture Device** uses the Voice & video level meter for both preview and live controls. Messages sent from the picker use the same channel cooldown and account spam protection as the composer. The update requires no configuration changes. See the [2.66.1 verification report](docs/LAUNCH-REPORT-2.66.1.md).
+
+## Capture devices and large communities · 2.66.0
+
+In a call, choose **Share screen → Screen / Window** for the browser picker or **Capture Device** for an HDMI card. Select the video input and optional game audio, then preview and share. The share arrow opens the live capture controls. Your microphone and webcam keep their own controls.
+
+The website keeps Bun 1.5.0, Fastify 5.12.10 and the existing SQLite schema. Nodemailer moves to 11.4.0. Large member panels load in batches of 80. The Web client uses a compact account directory and retains the original API response for other clients.
+
+See [capture setup and volume controls](docs/VOICE_DEPLOYMENT.md), [release validation and limits](docs/LAUNCH-REPORT-2.66.0.md) and [upgrade instructions](#update-an-existing-installation).
+
 ## In-app notifications and small screens · 2.65.0
 
 Feedback appears at the top center of the visible screen. Narrow screens leave space for the top bar. Swipe a notification sideways or select its close button to dismiss it. On a desktop, hovering over a notification or focusing its controls pauses its timer. When space is tight, menus and long messages can scroll.
@@ -257,7 +275,7 @@ Existing accounts receive an empty custom status through an additive database mi
 3. Keep your existing `.env`, `data/` and any externally configured storage. The ZIP does not contain or reset these private files. Retain your personal `setup/` files if you have customized them.
 4. If migrating an existing service, switch its executable to Bun and install the new dependencies in the application folder. The old `package-lock.json` and `scripts/require-node.js` are no longer used.
 5. Start that same installation with `start.bat` or `bash start.sh`, or restart its service. The launcher installs missing/mismatched dependencies when needed.
-6. Reload the website once. Settings → Account should show **Nexus 2.65.0**.
+6. Reload the website once. Settings → Account should show **Nexus 2.66.4**.
 
 No separate update command or installer is required. An overlay copy can leave retired files from earlier packages on disk. If present from an older release, you can remove `update.bat`, `update.sh`, `scripts/update.js` and `test/update.test.js` once; the current website does not load or require them. Use the current ZIP as the application-file inventory and preserve your private configuration/storage when removing older application files.
 

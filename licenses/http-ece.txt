@@ -1,8 +1,7 @@
-http_ece 1.2.0
-
+http_ece 1.2.1
 License declared by the pinned npm package: MIT
 Author: {"name": "Martin Thomson", "email": "martin.thomson@gmail.com"}
 Contributors: [{"name": "Marco Castelluccio", "email": "mcastelluccio@mozilla.com"}]
-Source: https://github.com/martinthomson/encrypted-content-encoding
-
-The npm 1.2.0 tarball includes the MIT license declaration in package.json; it does not include a separate license text. This record preserves that upstream declaration and attribution.
+Repository: {"type": "git", "url": "https://github.com/martinthomson/encrypted-content-encoding.git"}
+Homepage: "https://github.com/martinthomson/encrypted-content-encoding"
+The npm package declares this license in package.json but ships no separate license text. This notice records the upstream declaration and attribution. Installed dependency files are not included in the Nexus source archive.

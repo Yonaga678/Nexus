@@ -382,7 +382,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-=== @isaacs/nonrecursive-glob-match 1.1.11 (BlueOak-1.0.0) ===
+=== @isaacs/nonrecursive-glob-match 1.1.13 (BlueOak-1.0.0) ===
 
 # Blue Oak Model License
 
@@ -615,7 +615,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
-=== agent-base 7.1.4 (MIT) ===
+=== agent-base 9.0.1 (MIT) ===
 
 (The MIT License)
 
@@ -1374,7 +1374,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-=== fast-deep-equal 3.1.3 (MIT) ===
+=== fast-deep-equal 3.1.5 (MIT) ===
 
 MIT License
 
@@ -1707,19 +1707,18 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 
-=== http_ece 1.2.0 (MIT) ===
+=== http_ece 1.2.1 (MIT) ===
 
-http_ece 1.2.0
-
+http_ece 1.2.1
 License declared by the pinned npm package: MIT
 Author: {"name": "Martin Thomson", "email": "martin.thomson@gmail.com"}
 Contributors: [{"name": "Marco Castelluccio", "email": "mcastelluccio@mozilla.com"}]
-Source: https://github.com/martinthomson/encrypted-content-encoding
+Repository: {"type": "git", "url": "https://github.com/martinthomson/encrypted-content-encoding.git"}
+Homepage: "https://github.com/martinthomson/encrypted-content-encoding"
+The npm package declares this license in package.json but ships no separate license text. This notice records the upstream declaration and attribution. Installed dependency files are not included in the Nexus source archive.
 
-The npm 1.2.0 tarball includes the MIT license declaration in package.json; it does not include a separate license text. This record preserves that upstream declaration and attribution.
 
-
-=== https-proxy-agent 7.0.6 (MIT) ===
+=== https-proxy-agent 9.1.1 (MIT) ===
 
 (The MIT License)
 
@@ -1915,7 +1914,7 @@ The complete list of contributors can be found at:
 - https://github.com/fastify/light-my-request/graphs/contributors
 
 
-=== lru-cache 11.6.6 (BlueOak-1.0.0) ===
+=== lru-cache 11.6.8 (BlueOak-1.0.0) ===
 
 # Blue Oak Model License
 
@@ -2070,7 +2069,7 @@ OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 
 
-=== minimatch 11.0.23 (BlueOak-1.0.0) ===
+=== minimatch 11.0.27 (BlueOak-1.0.0) ===
 
 # Blue Oak Model License
 
@@ -2127,28 +2126,6 @@ No contributor can revoke this license.
 without any warranty or condition, and no contributor
 will be liable to anyone for any damages related to this
 software or this license, under any kind of legal claim._**
-
-
-=== minimist 1.2.8 (MIT) ===
-
-This software is released under the MIT license:
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of
-this software and associated documentation files (the "Software"), to deal in
-the Software without restriction, including without limitation the rights to
-use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software is furnished to do so,
-subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
-FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
-COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
-IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
-CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
 === minipass 7.1.3 (BlueOak-1.0.0) ===
@@ -2291,7 +2268,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
-=== nodemailer 10.2.1 (MIT-0) ===
+=== nodemailer 11.4.0 (MIT-0) ===
 
 Copyright (c) 2011-2023 Andris Reinman
 
@@ -2504,6 +2481,15 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+=== proxy-agent-negotiate 1.1.1 (MIT) ===
+
+proxy-agent-negotiate 1.1.1
+License declared by the pinned npm package: MIT
+Author: "Nathan Rajlich <nathan@tootallnate.net> (http://n8.io/)"
+Repository: {"type": "git", "url": "https://github.com/TooTallNate/proxy-agents.git", "directory": "packages/negotiate"}
+The npm package declares this license in package.json but ships no separate license text. This notice records the upstream declaration and attribution. Installed dependency files are not included in the Nexus source archive.
 
 
 === quick-format-unescaped 4.0.4 (MIT) ===
@@ -3100,37 +3086,13 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
-=== web-push 3.6.7 (MPL-2.0) ===
+=== web-push 4.0.0 (MPL-2.0) ===
 
 Copyright 2015 Marco Castelluccio
 
 This Source Code Form is subject to the terms of the Mozilla Public
 License, v. 2.0. If a copy of the MPL was not distributed with this
 file, You can obtain one at http://mozilla.org/MPL/2.0/.
-
-
-=== ws 8.21.3 (MIT) ===
-
-Copyright (c) 2011 Einar Otto Stangvik <einaros@gmail.com>
-Copyright (c) 2013 Arnout Kazemier and contributors
-Copyright (c) 2016 Luigi Pinca and contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of
-this software and associated documentation files (the "Software"), to deal in
-the Software without restriction, including without limitation the rights to
-use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software is furnished to do so,
-subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
-FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
-COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
-IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
-CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
 === ws 8.23.4 (MIT) ===

@@ -43,6 +43,15 @@ function reconcile(parent,desiredParent) {
   for(const old of previous)if(!used.has(old))old.remove();
 }
 export function syncMarkup(root,html) {
-  if(!root||root._nexusMarkup===html)return;
+  if(!root)return;
+  // A detached view can be cleared before identical data is shown again.
+  // Check child presence in constant time without serializing the live DOM.
+  if(root._nexusMarkup===html && Boolean(root.firstChild)===Boolean(html))return;
+  if(html===''){
+    if(root.firstChild)root.replaceChildren();
+    root._nexusMarkup='';
+    delete root._typingMarkup;
+    return;
+  }
   const template=document.createElement('template');template.innerHTML=html;reconcile(root,template.content);root._nexusMarkup=html;
 }

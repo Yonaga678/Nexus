@@ -1,18 +1,14 @@
 {
-  "version": "2.65.0",
-  "summary": "Clearer notifications and more room on small screens.",
+  "version": "2.66.4",
+  "summary": "Members and notifications",
   "items": [
     {
-      "title": "Notifications in one place",
-      "body": "Look at the top center for confirmations and errors. Closing a notification keeps the open menu in place."
+      "title": "Keep Members in view",
+      "body": "An open member list stays visible as you join voice and return to chat. You can still hide it separately in voice."
     },
     {
-      "title": "More space for emoji",
-      "body": "On short screens, search and server filters sit side by side so you can see more results."
-    },
-    {
-      "title": "Easier to tap",
-      "body": "Larger controls and flexible button labels make chat and settings easier to use on smaller screens."
+      "title": "No more channel jumps",
+      "body": "Notifications float above your profile or call card. Your channels stay in place as notifications appear and disappear."
     }
   ]
 }

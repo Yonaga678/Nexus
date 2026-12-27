@@ -1,4 +1,4 @@
-# Request coverage · Nexus 2.58.2
+# Request coverage · Nexus 2.66.0
 
 Explicit community setup can now recreate a deleted bound import. BAT/SH include `--recreate`; direct CLI invocation opts in, and an existing server is never reset.
 
@@ -24,6 +24,7 @@ The optional Skypixel Framework setup now supports Windows and POSIX shell launc
 | Call navigation | Green sidebar card on desktop; reserved footer on phones only away from the active room/DM call view; no card or footer gap inside the call; muted live screen/camera preview away from the main call view; shuffled screen-preview rotation and manual cycling; return and disconnect |
 | Moderation | Searchable paged block/ban/mute lists with scoped current-avatar access and square phone artwork; kick/ban; timed/permanent restrictions; mute countdown; voice/stage disconnection; blocking |
 | Calls | Live room state survives late workspace snapshots; initial join roster precedes peer offers; one stable card per participant with switchable main camera/screen view and inset; independent microphone/camera/screen/presentation-audio tracks; offered-slot negotiation without speculative stop loops; stage restrictions; separate per-person voice/screen levels and mute/deafen gates and icons; speaking overlays above video; one tile-action row; separate mobile media scrolling; incoming calls |
+| Capture Device | Explicit HDMI/USB video and optional audio, preview, level meter, four independent WebRTC tracks and separate listener volume controls. See [setup](VOICE_DEPLOYMENT.md). |
 | Devices | Local microphone/output meters, selected-output speaker test, automatic device refresh, 100 Mbps upper video targets; automatic input permission requests through use; attached input/output/camera selectors; screen quality/audio menu with actual audio status; Voice & video settings; live camera orientation refresh; local account preferences |
 | Quality | 480p–4K; 15/24/30/60 FPS; automatic high-quality budgets and manual ceilings through 100 Mbps |
 | Listening audio | Per-person 0–200% volume; native reductions; muted raw receive driver for amplification/fixed-volume gain; native 100% fallback on unavailable amplification; immediate local mute/reset and slider synchronization; account/device storage; member/message context actions |
@@ -37,7 +38,7 @@ The optional Skypixel Framework setup now supports Windows and POSIX shell launc
 | Updates | Manual ZIP replacement; source checks; startup diagnostics; page version; visible/idle server-build refresh with editor/draft protection; reload confirmation without duplicate update toast |
 | Community recovery | Explicit setup-community.bat and original editable Skypixel Framework bundle |
 
-This package targets the website and its persistent Node/SQLite service. Browser API support determines capture/output availability. Real throughput needs HTTPS/TURN and physical-device checks. Native applications, app stores, background call services and an SFU are outside this package. See [validation](VALIDATION.md) and [voice deployment](VOICE_DEPLOYMENT.md).
+This package targets the website and its persistent Bun/Fastify/SQLite service. Browser API support determines capture/output availability. Real throughput needs HTTPS/TURN and physical-device checks. Native applications, app stores, background call services and an SFU are outside this package. See [validation](VALIDATION.md) and [voice deployment](VOICE_DEPLOYMENT.md).
 
 Email recovery needs a configured SMTP sender and a previously verified address. Codes need to be generated and saved before losing access. See [account recovery](ACCOUNT_RECOVERY.md).
 

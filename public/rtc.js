@@ -1,3 +1,4 @@
+import { CAPTURE, captureAudio, captureFormat, checkCapture, checkInput, release as stopStream } from './capture-device.js';
 import { t } from './i18n.js';
 import { MEDIA_CONFIG, normalizeMediaPreferences, microphoneConstraints, videoConstraints, videoEncoding, screenCaptureConstraints } from './media-devices.js';
 
@@ -7,7 +8,6 @@ export const RTC_CONFIG = Object.freeze({
   maxPendingSignals: 80,
   orientationDelayMs:150,
 });
-const stopStream = stream => stream?.getTracks().forEach(track => { track.onended = null; track.stop(); });
 
 export class NexusCall {
   constructor({ getSocket, getConfig, onChange, onIncoming, onError, mediaDevices = globalThis.navigator?.mediaDevices,
@@ -17,6 +17,11 @@ export class NexusCall {
     this.localStream = null; this.cameraStream = null; this.screenStream = null;
     this.preferredMuted = false; this.muted = false; this.deafened = false; this.video = false; this.sharing = false; this.joining = false;
     this.connectionIssue = ''; this.cameraPending = false; this.screenPending = false; this.devicePending = false; this.resumeAfterReconnect = null; this.stageListener = false;
+    this.capture=null;
+    this.captureDevicesChanged=()=>{
+      clearTimeout(this.captureTimer);
+      this.captureTimer=setTimeout(()=>this.inspectCaptureDevices().catch(error=>this.onError(error.message)),CAPTURE.deviceSettleMs);
+    };
     this.orientationPending=false;this.orientationTimer=null;this.orientationTask=null;
     this.orientationChanged=()=>{this.orientationPending=true;clearTimeout(this.orientationTimer);this.orientationTimer=setTimeout(()=>this.refreshCameraOrientation(),RTC_CONFIG.orientationDelayMs);};
     globalThis.window?.screen?.orientation?.addEventListener?.('change',this.orientationChanged);
@@ -109,7 +114,16 @@ export class NexusCall {
   }
   watchInputTracks() {
     for (const track of [...(this.localStream?.getAudioTracks() || []), ...(this.currentCameraTrack() ? [this.currentCameraTrack()] : [])]) {
-      track.onended = () => { if (this.active) { this.onError(`${track.kind === 'audio' ? t('Microphone') : t('Camera')} disconnected. Choose a connected device from the call controls.`); this.onChange(); } };
+      track.onended = () => {
+        if(!this.active)return;
+        if(track.kind==='video' && !this.currentCameraTrack()) {
+          this.video=false;
+          this.replaceSources([['cameraTransceiver',null]]).catch(error=>this.onError(error.message));
+          this.update().catch(error=>this.onError(error.message));
+        }
+        this.onError(t('{0} disconnected. Choose a connected device from the call controls.',[track.kind==='audio'?t('Microphone'):t('Camera')]));
+        this.onChange();
+      };
     }
   }
   currentCameraTrack() { return this.cameraStream?.getVideoTracks().find(track => track.readyState === 'live') || this.localStream?.getVideoTracks().find(track => track.readyState === 'live') || null; }
@@ -152,7 +166,7 @@ export class NexusCall {
     pc.onicecandidateerror = event => console.warn('[Nexus media] ICE gathering issue', { code: event.errorCode, candidates: peer.localCandidates });
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'connected') {
-        clearTimeout(peer.timer); clearTimeout(peer.restartTimer); peer.reportedIssue = false;
+        clearTimeout(peer.timer); clearTimeout(peer.restartTimer); peer.restartTimer=null; peer.restarts=0; peer.reportedIssue = false;
         if (![...this.peers.values()].some(item => item.reportedIssue)) this.connectionIssue = '';
       } else if (['failed', 'disconnected'].includes(pc.connectionState) && !peer.restartTimer) {
         peer.restartTimer = setTimeout(() => {
@@ -177,9 +191,9 @@ export class NexusCall {
     peer.reportedIssue = true; this.connectionIssue = message; this.onError(message); this.onChange();
   }
   async configureSenders(peer, preferences = this.getMediaSettings()) {
-    for (const [sender, encoding] of [[peer.audioTransceiver?.sender, { maxBitrate: MEDIA_CONFIG.audioBitrate }], [peer.cameraTransceiver?.sender, videoEncoding('camera', preferences)], [peer.screenTransceiver?.sender, videoEncoding('screen', preferences)], [peer.screenAudioTransceiver?.sender, { maxBitrate: MEDIA_CONFIG.screenAudioBitrate }]]) {
+    for (const [sender, encoding] of [[peer.audioTransceiver?.sender, { maxBitrate: MEDIA_CONFIG.audioBitrate }], [peer.cameraTransceiver?.sender, videoEncoding('camera', preferences)], [peer.screenTransceiver?.sender, videoEncoding('screen', this.capture ? {...preferences,screenResolution:this.capture.screenResolution,screenFps:this.capture.screenFps} : preferences)], [peer.screenAudioTransceiver?.sender, { maxBitrate: MEDIA_CONFIG.screenAudioBitrate }]]) {
       if (!sender?.getParameters || !sender.setParameters) continue;
-      try { const parameters = sender.getParameters(); if (parameters.encodings?.length) { for (const item of parameters.encodings) Object.assign(item, encoding); await sender.setParameters(parameters); } }
+      try { const parameters = sender.getParameters(); if (parameters.encodings?.some(item=>Object.keys(encoding).some(key=>item[key]!==encoding[key]))) { for (const item of parameters.encodings) Object.assign(item, encoding); await sender.setParameters(parameters); } }
       catch (error) { console.warn('[Nexus media] Browser could not apply an encoding preference.', { name: error.name }); }
     }
   }
@@ -223,7 +237,8 @@ export class NexusCall {
       if (pc.connectionState === 'closed') return;
       if (type === 'candidate') {
         if (peer.ignoreOffer) return;
-        if (pc.remoteDescription) await pc.addIceCandidate(data); else peer.candidates.push(data);
+        if (pc.remoteDescription) await pc.addIceCandidate(data);
+        else if(peer.candidates.length<RTC_CONFIG.maxPendingSignals)peer.candidates.push(data);
         return;
       }
       const collision = type === 'offer' && (peer.makingOffer || pc.signalingState !== 'stable');
@@ -273,7 +288,9 @@ export class NexusCall {
   async retryConnections() { await Promise.all([...this.peers.values()].map(peer => this.restartPeer(peer))); }
   async update() {
     if (!this.active) return;
-    await this.emit('voice:update', { muted: this.muted, deafened: this.deafened, camera: this.video, sharing: this.sharing }); this.onChange();
+    // A mute click during the share acknowledgement must not revoke the pending share.
+    await this.emit('voice:update', { muted:this.muted, deafened:this.deafened, camera:this.video,
+      ...(!this.screenPending ? {sharing:this.sharing} : {}) }); this.onChange();
   }
   mediaMids(peer) { return { audio: peer.audioTransceiver.mid, camera: peer.cameraTransceiver.mid, screen: peer.screenTransceiver.mid, ...(peer.screenAudioTransceiver ? { screenAudio: peer.screenAudioTransceiver.mid } : {}) }; }
   async reconnect() { const resume = this.resumeAfterReconnect; this.resumeAfterReconnect = null; if (resume && this.getSocket()?.connected) await this.join(resume.conversationId, { video: resume.video }); }
@@ -293,7 +310,7 @@ export class NexusCall {
     const next = normalizeMediaPreferences(value), previous = normalizeMediaPreferences(previousValue);
     if (this.joining || this.cameraPending || this.screenPending || this.devicePending) throw new Error(t('Wait for the current capture request to finish.'));
     if (!this.active) return;
-    const generation = this.generation, oldMicrophone = this.localStream?.getAudioTracks()[0], oldCamera = this.currentCameraTrack(), screen = this.currentScreenTrack();
+    const generation = this.generation, oldMicrophone = this.localStream?.getAudioTracks()[0], oldCamera = this.currentCameraTrack(), screen = this.capture ? null : this.currentScreenTrack();
     const microphoneChanged = oldMicrophone?.readyState === 'ended' || ['microphoneId', 'echoCancellation', 'noiseSuppression', 'autoGainControl'].some(key => next[key] !== previous[key]);
     const cameraChanged = next.cameraId !== previous.cameraId || this.video && !oldCamera;
     const qualityChanged = kind => ['Resolution', 'Fps'].some(key => next[kind + key] !== previous[kind + key]);
@@ -306,6 +323,7 @@ export class NexusCall {
         if (!stillActive()) return;
         const track = microphoneStream.getAudioTracks()[0];
         if (!track) throw new Error(t('The selected microphone did not provide an audio track.'));
+        if(this.capture) checkInput(track,null,this.currentScreenAudioTrack());
         track.enabled = !this.muted && !this.deafened;
       }
       if (cameraChanged && this.video && this.getMediaAllowed(this.active.conversationId, 'camera')) {
@@ -313,6 +331,7 @@ export class NexusCall {
         if (!stillActive()) return;
         const track = cameraStream.getVideoTracks()[0];
         if (!track) throw new Error(t('The selected camera did not provide a video track.'));
+        if(this.capture) checkInput(track,null,this.currentScreenTrack());
       }
       for (const [kind, track] of [['camera', cameraChanged ? null : oldCamera], ['screen', screen]]) {
         if (track && qualityChanged(kind)) {
@@ -342,7 +361,7 @@ export class NexusCall {
       }
       if (screen) screen.contentHint = next.screenFps > 30 ? 'motion' : 'detail';
       const screenAudio = this.currentScreenAudioTrack();
-      if (screenAudio) screenAudio.enabled = next.screenAudio;
+      if (!this.capture && screenAudio) screenAudio.enabled = next.screenAudio;
       this.watchInputTracks(); this.onChange();
       await Promise.all([...this.peers.values()].map(peer => this.configureSenders(peer, next)));
     } catch (error) {
@@ -356,18 +375,26 @@ export class NexusCall {
       if (generation === this.generation) { this.devicePending = false; this.onChange();if(this.orientationPending)this.orientationChanged(); }
     }
   }
-  async replaceVideo() {
-    await Promise.all([...this.peers.values()].filter(peer=>peer.cameraTransceiver&&peer.screenTransceiver).flatMap(peer => [peer.cameraTransceiver.sender.replaceTrack(this.currentCameraTrack()), peer.screenTransceiver.sender.replaceTrack(this.currentScreenTrack()), ...(peer.screenAudioTransceiver ? [peer.screenAudioTransceiver.sender.replaceTrack(this.currentScreenAudioTrack())] : [])]));
-    for (const peer of this.peers.values()) {
-      if (peer.cameraTransceiver?.sender.setStreams && this.cameraStream) peer.cameraTransceiver.sender.setStreams(this.cameraStream);
-      if (peer.screenTransceiver?.sender.setStreams && this.screenStream) peer.screenTransceiver.sender.setStreams(this.screenStream);
-      if (peer.screenAudioTransceiver?.sender.setStreams && this.screenStream) peer.screenAudioTransceiver.sender.setStreams(this.screenStream);
-      await this.configureSenders(peer);
+  // Keep the four negotiated senders stable. Changing a source needs no new offer.
+  async replaceSources(entries) {
+    const jobs=[];
+    for(const peer of this.peers.values()) for(const [key,track] of entries) {
+      const sender=peer[key]?.sender;
+      if(sender && sender.track!==track) jobs.push(sender.replaceTrack(track).catch(error=>{
+        if(this.peers.get(peer.socketId)===peer)throw error;
+      }));
     }
+    const results=await Promise.allSettled(jobs);
+    const failed=results.find(result=>result.status==='rejected');
+    if(failed) throw failed.reason;
+  }
+  async replaceVideo() {
+    await this.replaceSources([['cameraTransceiver',this.currentCameraTrack()]]);
+    await Promise.all([...this.peers.values()].map(peer=>this.configureSenders(peer)));
     await this.update();
   }
   async toggleVideo() {
-    if (!this.active || this.cameraPending || this.devicePending) return;
+    if (!this.active || this.cameraPending || this.devicePending || this.screenPending) return;
     if (!this.getMediaAllowed(this.active.conversationId,'camera')) throw new Error(t('Camera and screen sharing are disabled in this channel.'));
     const generation = this.generation;
     this.cameraPending = true; this.onChange();
@@ -378,41 +405,150 @@ export class NexusCall {
       } else {
         const stream = await this.mediaDevices.getUserMedia({ video: this.cameraConstraints(), audio: false });
         if (generation !== this.generation) { stopStream(stream); return; }
-        this.cameraStream = stream; this.video = true;
+        this.cameraStream = stream;
+        if(this.capture) checkInput(stream.getVideoTracks()[0],null,this.currentScreenTrack());
+        this.video = true;
         this.watchInputTracks();
       }
       await this.replaceVideo();
     } catch (error) {
+      if(generation!==this.generation)return;
       stopStream(this.cameraStream); this.cameraStream = null;
       this.localStream?.getVideoTracks().forEach(track => track.stop()); this.video = false;
       await Promise.all([...this.peers.values()].map(peer => peer.cameraTransceiver?.sender.replaceTrack(null).catch(() => {})));
       throw error;
-    } finally { this.cameraPending = false; this.onChange();if(this.orientationPending)this.orientationChanged(); }
+    } finally { if(generation===this.generation) {this.cameraPending = false; this.onChange();if(this.orientationPending)this.orientationChanged();} }
   }
   async toggleScreen() {
     if (!this.active || this.screenPending || this.devicePending) return;
-    if (!this.getMediaAllowed(this.active.conversationId,'screen')) throw new Error(t('Camera and screen sharing are disabled in this channel.'));
-    this.screenPending = true; this.onChange();
-    const generation = this.generation;
-    try {
-      if (this.sharing) { await this.stopScreen(); return; }
-      if (!this.mediaDevices?.getDisplayMedia) throw new Error(t('This browser cannot share its screen. You can still watch other people’s shared screens.'));
-      const stream = await this.mediaDevices.getDisplayMedia(screenCaptureConstraints(this.getMediaSettings()));
-      if (generation !== this.generation) { stopStream(stream); return; }
-      this.screenStream = stream; this.sharing = true;
-      const track = stream.getVideoTracks()[0];
-      if (!track) throw new Error(t('The selected source did not provide a screen video track.'));
-      track.contentHint = normalizeMediaPreferences(this.getMediaSettings()).screenFps > 30 ? 'motion' : 'detail'; track.onended = () => this.stopScreen().catch(error => this.onError(error.message));
-      for (const audio of stream.getAudioTracks()) audio.onended = () => this.onChange();
-      await this.replaceVideo();
-    } catch (error) {
-      if (generation !== this.generation) return;
-      stopStream(this.screenStream); this.screenStream = null; this.sharing = false;
-      await Promise.all([...this.peers.values()].flatMap(peer => [peer.screenTransceiver?.sender.replaceTrack(null).catch(() => {}), peer.screenAudioTransceiver?.sender.replaceTrack(null).catch(() => {})]));
-      throw error;
-    } finally { if (generation === this.generation) { this.screenPending = false; this.onChange(); } }
+    if (this.sharing) return this.stopScreen();
+    if (!this.mediaDevices?.getDisplayMedia) throw new Error(t('This browser cannot share its screen. You can still watch other people’s shared screens.'));
+    // Keep the system picker in the original click activation.
+    return this.startPresentation(()=>this.mediaDevices.getDisplayMedia(screenCaptureConstraints(this.getMediaSettings())));
   }
-  async stopScreen() { stopStream(this.screenStream); this.screenStream = null; this.sharing = false; if (this.active) await this.replaceVideo(); }
+  async startCaptureDevice(stream,selection,generation) {
+    // Ownership transfers here, including on refusal or cancellation.
+    try {
+      if(generation!==this.generation || !this.active || this.sharing || this.screenPending || this.devicePending || this.cameraPending) throw new Error(t('Wait for the current capture request to finish.'));
+      checkCapture(stream,selection,this);
+      await this.startPresentation(()=>stream,selection);
+    } finally { if(stream!==this.screenStream) stopStream(stream); }
+  }
+  async startPresentation(acquire,selection=null) {
+    const generation=this.generation;
+    const allowed=()=>this.active && this.getMediaAllowed(this.active.conversationId,'screen');
+    if(!allowed()) throw new Error(t('Camera and screen sharing are disabled in this channel.'));
+    this.screenPending=true; this.onChange();
+    let stream,announced=false;
+    try {
+      stream=await acquire();
+      if(generation!==this.generation) return;
+      const video=stream.getVideoTracks()[0];
+      if(!video || video.readyState!=='live') throw new Error(t('The selected source did not provide a screen video track.'));
+      if(!allowed()) throw new Error(t('Camera and screen sharing are disabled in this channel.'));
+      // Do not publish even a frame until the server confirms current channel access.
+      announced=true;
+      await this.emit('voice:update',{sharing:true});
+      if(generation!==this.generation) return;
+      if(!allowed() || video.readyState!=='live') throw new Error(t('The selected device is unavailable.'));
+      if(selection) checkCapture(stream,selection,this);
+      this.capture=selection ? {...selection,...captureFormat(video,selection)} : null;
+      this.screenStream=stream; this.sharing=true;
+      video.contentHint=(this.capture?.screenFps || normalizeMediaPreferences(this.getMediaSettings()).screenFps)>30 ? 'motion' : 'detail';
+      video.onended=()=>{
+        if(this.screenStream!==stream)return;
+        if(selection)this.onError(t('Capture device disconnected. Sharing stopped.'));
+        return this.stopScreen().catch(error=>this.onError(error.message));
+      };
+      for(const audio of stream.getAudioTracks()) this.watchGameAudio(stream,audio);
+      if(selection) this.mediaDevices?.addEventListener?.('devicechange',this.captureDevicesChanged);
+      await this.replaceSources([['screenTransceiver',video],['screenAudioTransceiver',this.currentScreenAudioTrack()]]);
+      if(this.screenStream===stream) await Promise.all([...this.peers.values()].map(peer=>this.configureSenders(peer)));
+    } catch(error) {
+      if(generation!==this.generation) return;
+      if(stream && stream===this.screenStream) await this.stopScreen().catch(()=>{});
+      else if(announced) await this.emit('voice:update',{sharing:false}).catch(()=>{});
+      throw error;
+    } finally {
+      if(stream!==this.screenStream) stopStream(stream);
+      if(generation===this.generation) {this.screenPending=false; this.onChange();}
+    }
+  }
+  watchGameAudio(stream,track) {
+    track.onended=()=>{
+      if(stream!==this.screenStream || !stream.getAudioTracks().includes(track)) return;
+      stream.removeTrack(track);
+      if(this.capture) { this.capture.audioId=''; this.onError(t('Game audio disconnected. Video is still live.')); }
+      this.onChange();
+      return this.replaceSources([['screenAudioTransceiver',null]]).catch(error=>this.onError(error.message));
+    };
+  }
+  async setCaptureAudio(id,stillRequested=()=>true) {
+    const stream=this.screenStream, capture=this.capture;
+    if(!capture || !stream || this.screenPending || this.devicePending) throw new Error(t('Wait for the current capture request to finish.'));
+    if(capture.audioId===id && this.currentScreenAudioTrack()) return;
+    this.screenPending=true; this.onChange();
+    let input;
+    try {
+      if(id) {
+        input=await this.mediaDevices.getUserMedia({video:false,audio:captureAudio(id)});
+        if(this.screenStream!==stream || !stillRequested()) return;
+        checkInput(input.getAudioTracks()[0],id,this.localStream?.getAudioTracks()[0]);
+        if(!this.getMediaAllowed(this.active.conversationId,'screen')) throw new Error(t('Camera and screen sharing are disabled in this channel.'));
+        await this.emit('voice:update',{sharing:true});
+        if(this.screenStream!==stream || !stillRequested()) return;
+        checkInput(input.getAudioTracks()[0],id,this.localStream?.getAudioTracks()[0]);
+      }
+      const next=input?.getAudioTracks()[0] || null;
+      if(!next) {
+        for(const track of stream.getAudioTracks()) {track.onended=null;stream.removeTrack(track);track.stop();}
+        capture.audioId='';
+      }
+      try { await this.replaceSources([['screenAudioTransceiver',next]]); }
+      catch(error) {
+        if(this.screenStream===stream && next) {
+          await this.replaceSources([['screenAudioTransceiver',this.currentScreenAudioTrack()]]).catch(()=>{});
+          throw error;
+        }
+      }
+      if(this.screenStream!==stream || !next) return;
+      for(const track of stream.getAudioTracks()) {track.onended=null;stream.removeTrack(track);track.stop();}
+      capture.audioId='';
+      if(next.readyState==='live') {
+        stream.addTrack(next);this.watchGameAudio(stream,next);capture.audioId=id;input=null;
+      } else throw new Error(t('The selected device is unavailable.'));
+    } finally {
+      stopStream(input);
+      if(this.screenStream===stream) {this.screenPending=false;this.onChange();}
+    }
+  }
+  async inspectCaptureDevices() {
+    const capture=this.capture,stream=this.screenStream;
+    if(!capture || !this.mediaDevices?.enumerateDevices) return;
+    const devices=await this.mediaDevices.enumerateDevices();
+    if(stream!==this.screenStream || globalThis.document?.hidden) return;
+    const missing=(kind,id)=>id && !devices.some(item=>item.kind===kind && item.deviceId===id);
+    if(missing('videoinput',capture.videoId)) {this.onError(t('Capture device disconnected. Sharing stopped.'));await this.stopScreen();}
+    else if(missing('audioinput',capture.audioId)) {
+      const track=this.currentScreenAudioTrack();
+      if(track) {track.stop();await track.onended?.();}
+    }
+  }
+  clearCapture() {
+    clearTimeout(this.captureTimer);
+    this.mediaDevices?.removeEventListener?.('devicechange',this.captureDevicesChanged);
+    this.capture=null; stopStream(this.screenStream); this.screenStream=null; this.sharing=false;
+  }
+  async stopScreen() {
+    const generation=this.generation;
+    this.clearCapture();
+    if(!this.active) return;
+    this.screenPending=true;this.onChange();
+    try {
+      await Promise.all([this.replaceSources([['screenTransceiver',null],['screenAudioTransceiver',null]]),
+        this.emit('voice:update',{sharing:false})]);
+    } finally {if(generation===this.generation) {this.screenPending=false;this.onChange();}}
+  }
   disposePeer(peer) {
     if (!peer) return; clearTimeout(peer.timer); clearTimeout(peer.restartTimer);
     peer.pc.onconnectionstatechange = null; peer.pc.ontrack = null; peer.pc.onicecandidate = null; peer.pc.onnegotiationneeded = null; peer.pc.onicecandidateerror = null; peer.pc.close();
@@ -423,7 +559,8 @@ export class NexusCall {
     if (notify && this.getSocket()?.connected) this.emit('voice:leave').catch(() => {});
     for (const peer of this.peers.values()) this.disposePeer(peer);
     this.peers.clear(); this.pendingSignals = [];
-    for (const stream of [this.localStream, this.cameraStream, this.screenStream]) stopStream(stream);
+    this.clearCapture();
+    for (const stream of [this.localStream, this.cameraStream]) stopStream(stream);
     this.active = null; this.localStream = null; this.cameraStream = null; this.screenStream = null;
     this.resumeAfterReconnect = null; this.stageListener = false;
     this.applyAudioState(); this.video = false; this.sharing = false; this.joining = false; this.connectionIssue = ''; this.cameraPending = false; this.screenPending = false; this.devicePending = false; this.onChange();

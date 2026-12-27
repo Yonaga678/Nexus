@@ -34,8 +34,9 @@ function screenAudioField(model) {
   return uiHTML`<div class="media-processing"><label class="checkbox-row"><input type="checkbox" data-media-setting="screenAudio" ${prefs.screenAudio ? 'checked' : ''} ${model.busy ? 'disabled' : ''}><span>Share screen audio</span></label></div><p class="field-hint">Select Share audio in your browser's source picker, when available. For videos, share the video tab to avoid sending call audio back to other people.</p><p class="media-capture-status" data-screen-audio-status role="status"></p>`;
 }
 export function audioMeterMarkup(kind) {
-  const label=kind==='microphone'?t('Microphone input level'):t('Nexus output level');
-  return uiHTML`<div class="audio-meter"><div class="audio-meter-label"><span>${t(label)}</span><output data-meter-value="${kind}">0%</output></div><meter data-audio-meter="${kind}" min="0" max="100" value="0" aria-label="${t(label)}">0%</meter><p class="field-hint" data-meter-status="${kind}">${kind==='microphone'?t('Speak to check the selected microphone.'):t('Play a speaker test or listen to a call.')}</p></div>`;
+  const label=kind==='game'?t('Game audio input level'):kind==='microphone'?t('Microphone input level'):t('Nexus output level');
+  const hint=kind==='game'?t('Play game audio to check the selected input.'):kind==='microphone'?t('Speak to check the selected microphone.'):t('Play a speaker test or listen to a call.');
+  return uiHTML`<div class="audio-meter"><div class="audio-meter-label"><span>${label}</span><output data-meter-value="${kind}">0%</output></div><meter data-audio-meter="${kind}" min="0" max="100" value="0" aria-label="${label}">0%</meter><p class="field-hint" data-meter-status="${kind}">${hint}</p></div>`;
 }
 export function mediaSettingsMarkup(model = {}, screenAvailable = true) {
   model = { preferences: MEDIA_DEFAULTS, devices: [], captureSupported: true, outputSupported: false, ...model };

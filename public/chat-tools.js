@@ -1,6 +1,6 @@
 import { t } from './i18n.js';
 // UI thresholds are centralized here; server limits remain authoritative.
-export const CHAT_CONFIG = Object.freeze({ bottomDistance: 96, groupMinutes: 5, maxRenderedMessages: 350, uploadRetries: 12, uploadRetryMs: 1000 });
+export const CHAT_CONFIG = Object.freeze({ bottomDistance: 96, groupMinutes: 5, maxRenderedMessages: 350, uploadRetries: 12, uploadRetryMs: 1000, retryWindowMs: 60000 });
 export const EMOJI_GROUPS = Object.freeze({
   Faces: '😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 🙃 😉 😌 😍 🥰 😘 😗 😙 😚 😋 😛 😝 😜 🤪 🤨 🧐 🤓 😎 🥸 🤩 🥳 😏 😒 😞 😔 😟 😕 🙁 ☹️ 😣 😖 😫 😩 🥺 😢 😭 😤 😠 😡 🤬 🤯 😳 🥵 🥶 😱 😨 😰 😥 😓 🤗 🤔 🫣 🤭 🫢 🫡 🤫 🫠 🤥 😶 😐 😑 😬 🫨 🙄 😯 😦 😧 😮 😲 🥱 😴 🤤 😪 😵 😵‍💫 🤐 🥴 🤢 🤮 🤧 😷 🤒 🤕 🤑 🤠 😈 👿 👹 👺 🤡 💩 👻 💀 ☠️ 👽 👾 🤖 🎃 😺 😸 😹 😻 😼 😽 🙀 😿 😾',
   People: '👋 🤚 🖐️ ✋ 🖖 👌 🤌 🤏 ✌️ 🤞 🫰 🤟 🤘 🤙 👈 👉 👆 🖕 👇 ☝️ 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 🫶 👐 🤲 🤝 🙏 ✍️ 💅 🤳 💪 🦾 🦿 🦵 🦶 👂 🦻 👃 🧠 🫀 🫁 🦷 🦴 👀 👁️ 👅 👄 💋 🫂 👶 🧒 👦 👧 🧑 👨 👩 🧓 👴 👵 👮 🕵️ 👷 🧑‍💻 🧑‍🚀 🧑‍🎨 🧑‍🍳 🧙 🧚 🧛 🧜 🧝 🧞 🧟 🏃 💃 🕺 🧘 🛌',
@@ -25,6 +25,11 @@ export function groupMessage(previous, current) {
   return a.toDateString() === b.toDateString() && a.getHours() === b.getHours() && b - a < CHAT_CONFIG.groupMinutes * 60000;
 }
 const delay = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
+function retryDelay(error,step) {
+  const requested=Number(error.retryAfterMs);
+  if(Number.isFinite(requested) && requested>0)return Math.min(CHAT_CONFIG.retryWindowMs,requested);
+  return Math.min(30000,CHAT_CONFIG.uploadRetryMs*2**Math.min(step,5));
+}
 export async function uploadFile(file, { request, config, purpose = 'attachment', serverId, onProgress = () => {}, wait = delay, signal }) {
   const max = purpose === 'expression' ? config.expressionLimits?.stickerBytes || 8*1024**2 : purpose === 'profile' ? config.maxProfileBytes : ['server','channel','role'].includes(purpose) ? config.maxServerImageBytes : config.maxUploadBytes;
   if (file.size > max) throw new Error(t('Files can be up to 5 GB each.'));
@@ -45,10 +50,10 @@ export async function uploadFile(file, { request, config, purpose = 'attachment'
         if (error.status && ![409, 429, 502, 503, 504].includes(error.status)) throw error;
         if (++failures > CHAT_CONFIG.uploadRetries) throw new Error(t('Upload paused after repeated connection failures. Select the file again to retry.'));
         onProgress({ percent: Math.round(offset / file.size * 100), paused: true });
-        await pause(Math.min(30000, CHAT_CONFIG.uploadRetryMs * 2 ** Math.min(failures, 5)));
+        await pause(retryDelay(error,failures));
         needsStatus=true;
       }
     }
-    for(let attempt=0;attempt<=CHAT_CONFIG.uploadRetries;attempt++){try{return (await request(`/api/uploads/${upload.id}/complete`,{method:'POST',body:{},signal})).files[0];}catch(error){if(error.name==='AbortError'||signal?.aborted)throw error;if(attempt===CHAT_CONFIG.uploadRetries||error.status&&error.status<500&&error.status!==429)throw error;onProgress({percent:100,paused:true});await pause(Math.min(30000,CHAT_CONFIG.uploadRetryMs*2**Math.min(attempt,5)));}}
+    for(let attempt=0;attempt<=CHAT_CONFIG.uploadRetries;attempt++){try{return (await request(`/api/uploads/${upload.id}/complete`,{method:'POST',body:{},signal})).files[0];}catch(error){if(error.name==='AbortError'||signal?.aborted)throw error;if(attempt===CHAT_CONFIG.uploadRetries||error.status&&error.status<500&&error.status!==429)throw error;onProgress({percent:100,paused:true});await pause(retryDelay(error,attempt));}}
   } catch (error) { request(`/api/uploads/${upload.id}`, { method: 'DELETE' }).catch(() => {}); throw error; }
 }

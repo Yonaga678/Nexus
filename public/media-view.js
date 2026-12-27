@@ -133,6 +133,11 @@ export class NexusMediaView {
       for (const [key, stream, presentation] of sources) {
         live.add(key);
         let audio = media.querySelector(`[data-audio-peer="${CSS.escape(key)}"]`);
+        // Keep the user's playback element after first use, but no idle audio graph.
+        if (presentation && !participant?.sharing) {
+          if(audio && audio.srcObject) {audio.muted=true;audio.pause?.();audio.srcObject=null;this.audio.remove(key);}
+          continue;
+        }
         if (!audio) { audio = document.createElement('audio'); audio.muted = true; audio.autoplay = true; audio.setAttribute('playsinline', ''); audio.dataset.audioPeer = key; media.append(audio); }
         const routed = this.output.route(audio);
         const silenced = !routed || !participant || call.deafened || state.blockedIds?.includes(participant.userId) || (presentation

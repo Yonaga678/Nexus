@@ -86,3 +86,109 @@ test('invalid visual sizes retain the last overlay dimensions and stale offsets 
   const frame=overlayFrame({layoutWidth:320,layoutHeight:500,visual:{width:0,height:NaN,offsetTop:65,offsetLeft:-25},previous});
   assert.deepEqual(frame,{left:0,top:30,width:320,height:470});
 });
+
+test('sidebar notices follow the profile edges at each workspace inset and width',async()=>{
+  const {noticeSlot,NOTICE_LAYOUT:{gap}}=await load();
+  const frame={left:10,top:10,width:1346,height:748};
+  for(const [left,width] of [[0,260],[11,314],[11,390]]){
+    const profile={left,width,right:left+width,top:672,bottom:750},sidebar={top:91};
+    const slot=noticeSlot(frame,{sidebar,profile});
+    assert.equal(slot.placement,'sidebar');
+    assert.equal(slot.left,profile.left+gap);
+    assert.equal(slot.left+slot.width,profile.right-gap);
+    assert.equal(slot.anchor,profile.top-gap);
+    assert.ok(slot.anchor-slot.limit>sidebar.top);
+  }
+});
+
+test('both the audio dock and the taller camera preview keep a full gutter above the call',async()=>{
+  const {noticeSlot,NOTICE_LAYOUT:{gap}}=await load();
+  const frame={left:10,top:10,width:1346,height:748},sidebar={top:92};
+  const profile={left:11,width:314,right:325,top:679,bottom:757};
+  for(const height of [58,125,240]){
+    const dock={left:21,right:315,top:profile.top-gap-height,bottom:profile.top-gap};
+    const slot=noticeSlot(frame,{sidebar,profile,dock});
+    assert.equal(slot.placement,'sidebar');
+    assert.equal(slot.left,dock.left);
+    assert.equal(slot.left+slot.width,dock.right);
+    assert.equal(slot.anchor+gap,dock.top);
+    assert.ok(slot.anchor-slot.limit>sidebar.top);
+  }
+});
+
+test('a mobile drawer uses the profile while a closed drawer protects the editor and bottom call',async()=>{
+  const {noticeSlot}=await load();
+  const frame={left:10,top:10,width:370,height:824},sidebar={top:68};
+  const profile={left:0,width:316,right:316,top:690,bottom:768};
+  const dock={left:0,right:390,top:768,bottom:844};
+  const composer={left:0,right:390,top:638,bottom:768};
+  assert.equal(noticeSlot(frame,{sidebar,profile,composer,dock}).anchor,680);
+  assert.equal(noticeSlot(frame,{composer,dock}).anchor,628);
+  assert.equal(noticeSlot(frame,{dock}).anchor,758);
+  assert.equal(noticeSlot(frame,{controls:composer}).anchor,628);
+  assert.equal(noticeSlot(frame).anchor,834);
+});
+
+test('landscape, displaced keyboards and zoom stay within the visible frame',async()=>{
+  const {noticeSlot}=await load();
+  for(const frame of [{left:10,top:10,width:548,height:300},{left:29,top:85,width:262,height:200},{left:193,top:250,width:162,height:260}]){
+    const sidebar={top:68},profile={left:0,width:316,right:316,top:690,bottom:768};
+    const dock={left:0,right:568,top:frame.top+frame.height-60,bottom:frame.top+frame.height};
+    const slot=noticeSlot(frame,{sidebar,profile,dock});
+    assert.equal(slot.placement,'floating');
+    assert.ok(slot.left>=frame.left&&slot.left+slot.width<=frame.left+frame.width);
+    assert.equal(slot.anchor,dock.top-10);
+    assert.ok(slot.limit>=58&&slot.anchor-slot.limit>=frame.top);
+  }
+});
+
+test('a short open landscape drawer retains room for channels and keeps the call unobstructed',async()=>{
+  const {noticeSlot}=await load();
+  const frame={left:10,top:10,width:548,height:300},sidebar={top:64};
+  const profile={left:1,width:278,right:279,top:181,bottom:259};
+  const dock={left:0,right:568,top:260,bottom:320},composer={left:0,right:568,top:143,bottom:260};
+  const slot=noticeSlot(frame,{sidebar,profile,dock,composer,main:{top:64}});
+  assert.equal(slot.placement,'floating');
+  assert.ok(slot.left>profile.right && slot.left+slot.width<=558);
+  assert.equal(slot.anchor,133);
+  assert.ok(slot.limit>=58 && slot.anchor-slot.limit>=64);
+});
+
+test('notices follow the call and leave channel layout and scrolling untouched throughout their lifetime',async()=>{
+  const {NoticeLayout}=await load();
+  const element=box=>({getBoundingClientRect:()=>box,querySelector:()=>null,style:{},childElementCount:1});
+  const profile=element({left:11,right:325,top:679,bottom:757,width:314,height:78});
+  const dock=element({left:21,right:315,top:611,bottom:669,width:294,height:58});
+  const content=element(),sidebar=element({top:92,width:314,height:665});
+  const list=Object.freeze({scrollHeight:900,clientHeight:400,scrollTop:500});
+  content.style=Object.freeze({marginBottom:'0px'});
+  content.querySelector=selector=>selector==='.sidebar-scroll'?list:null;
+  const elements={'#user-bar':profile,'#call-dock':dock,'#main':element(),'#sidebar':sidebar,'#sidebar-content':content};
+  const app={querySelector:key=>elements[key]};
+  const style=new Map(),observed=new Set();
+  const root={...element({height:58}),dataset:{},toggleAttribute(){},removeAttribute(){},
+    style:{setProperty:(name,value)=>style.set(name,value),removeProperty:name=>style.delete(name)},
+    querySelector:()=>({isConnected:true})};
+  const win={innerWidth:1366,innerHeight:768,document:{},getComputedStyle:()=>({getPropertyValue:()=>''}),
+    MutationObserver:class {observe(){} disconnect(){}},
+    ResizeObserver:class {observe(value){observed.add(value)} disconnect(){observed.clear()}}};
+  const layout=new NoticeLayout(root,app,win);
+  assert.ok(observed.has(dock)&&observed.has(profile)&&!observed.has(root));
+  assert.equal(style.get('--notice-anchor'),'601px');
+  assert.equal(content.style.marginBottom,'0px');
+  assert.equal(list.scrollTop,500);
+  root.getBoundingClientRect=()=>({height:164});
+  layout.sync();
+  assert.equal(style.get('--notice-anchor'),'601px');
+  assert.equal(content.style.marginBottom,'0px');
+  dock.getBoundingClientRect=()=>({width:0,height:0});
+  layout.sync();
+  assert.equal(style.get('--notice-anchor'),'669px');
+  root.querySelector=()=>null;
+  layout.bind();
+  assert.equal(content.style.marginBottom,'0px');
+  assert.equal(list.scrollTop,500);
+  assert.equal(observed.size,0);
+  assert.equal(style.size,0);
+  layout.destroy();
+});

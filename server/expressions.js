@@ -7,6 +7,8 @@ const { transaction } = require('./database');
 const EXPRESSION_LIMITS = Object.freeze({ emojiCount:500, stickerCount:200, emojiBytes:8*1024**2, stickerBytes:32*1024**2, nameLength:32, stickersPerMessage:4, mutationsPerMinute:30, cleanupBatch:128 });
 const EXPRESSION_ID = /^x_[a-f0-9-]{36}$/;
 const EMOJI_TOKEN = /<:([a-z0-9_]{2,32}):(x_[a-f0-9-]{36})>/g;
+// The display name is supplied by the composer. The validated ID identifies the emoji.
+const canonicalEmojiText = value => String(value||'').replace(EMOJI_TOKEN,'<:$2>');
 const customEmojiIds = value => [...String(value||'').matchAll(EMOJI_TOKEN)].map(match=>match[2]);
 const reactionId = value => typeof value==='string' && value.startsWith('custom:') && EXPRESSION_ID.test(value.slice(7)) ? value.slice(7) : '';
 
@@ -102,4 +104,4 @@ function installExpressions(app, ctx) {
   }
   return {forServer,forMessages,validateText,stickers,record,validReaction,knownReaction,statusEmoji,prune};
 }
-module.exports={EXPRESSION_LIMITS,customEmojiIds,reactionId,installExpressions};
+module.exports={EXPRESSION_LIMITS,canonicalEmojiText,customEmojiIds,reactionId,installExpressions};

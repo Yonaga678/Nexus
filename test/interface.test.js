@@ -291,6 +291,31 @@ test('bounded feedback preserves a pending update and ignores a stale disconnect
  assert.deepEqual(root.children,[update,current]);assert.equal(timers.size,1);
  assert.equal(notices.show('Lost connection',true),current);
 });
+test('a persistent reload action waits behind short feedback and returns in the same live region',async t=>{
+ const {Notices}=await browserModule('notices.js'),{notices,root,timers}=noticeFixture(t,Notices);
+ const update=notices.show('Update',false,{duration:0,action:{name:'reload-client',label:'Reload'}});
+ const warning=notices.show('Wait',true);
+ assert.equal(update.hidden,true);assert.equal(warning.hidden,false);assert.equal(timers.size,1);
+ assert.equal(root.children.filter(item=>!item.hidden).length,1);
+ notices.dismiss(warning);
+ assert.equal(update.hidden,false);assert.equal(update.action.dataset.action,'reload-client');assert.equal(timers.size,0);
+});
+test('errors take priority without expiring pending notifications or moving focus',async t=>{
+ const {Notices}=await browserModule('notices.js'),{notices,timers}=noticeFixture(t,Notices);
+ const saved=notices.show('Saved');saved.events.focusin();
+ const error=notices.show('Wait',true);
+ assert.equal(saved.hidden,false);assert.equal(error.hidden,true);assert.equal(timers.size,0);
+ saved.events.focusout({relatedTarget:null});
+ assert.equal(saved.hidden,true);assert.equal(error.hidden,false);assert.equal(timers.size,1);
+ notices.dismiss(error);assert.equal(saved.hidden,false);assert.equal(timers.size,1);
+ notices.dismiss(saved);assert.equal(timers.size,0);
+});
+test('scrollable notice text allows vertical scrolling and zoom without consuming the dismiss swipe',()=>{
+ const css=readFileSync(path.join(MODULE_ROOT,'styles.css'),'utf8');
+ const block=css.match(/\.toast-message\s*\{([^}]+)\}/)[1];
+ assert.match(block,/overflow:auto/);
+ assert.match(block,/touch-action:pan-y pinch-zoom/);
+});
 test('viewport-based feedback stays above menus without changing workspace geometry',()=>{
  const css=readFileSync(path.join(MODULE_ROOT,'styles.css'),'utf8'),js=readFileSync(path.join(MODULE_ROOT,'notices.js'),'utf8');
  const block=css.match(/#toasts\s*\{([^}]+)\}/)[1];assert.match(block,/position:fixed/);assert.match(block,/--overlay-left/);assert.match(block,/--overlay-width/);assert.match(block,/--overlay-top/);
@@ -630,4 +655,23 @@ test('server welcome icons use current artwork for legacy events and custom uplo
  const ui=await browserModule('ui.js'),server={id:'s_art',name:'Current community',icon:'/files/f_current',iconCrop:{zoom:1.4},joinMessageIcon:'server'};
  const legacy=ui.welcomeIconMarkup(server,{icon:'server',serverName:'Old community',serverIcon:'',serverIconCrop:{zoom:1}});assert.ok(legacy.includes('/files/f_current'));assert.ok(legacy.includes('scale(1.4)'));
  const custom=ui.welcomeIconMarkup(server,{icon:'/files/f_custom',iconCrop:{zoom:1.7}});assert.ok(custom.includes('/files/f_custom'));assert.ok(custom.includes('scale(1.7)'));const picker=ui.welcomeIconPickerMarkup({...server,joinMessageIcon:'/files/f_custom',joinMessageIconCrop:{zoom:1.7}});assert.ok(picker.includes('Upload custom icon'));assert.ok(picker.includes('welcome-icon-crop'));assert.ok(picker.includes('name="joinMessageIconCrop"'));
+});
+
+test('member panel pages maintain full group counts, role order and complete reachability',async()=>{
+ const state=fixture(),ui=await browserModule('ui.js'),s=state.servers[0];
+ for(let i=1;i<=200;i++) {
+   s.members.push({userId:'extra'+i,role:'member',roleIds:[]});
+   state.users.push({id:'extra'+i,displayName:'Member '+i,status:'offline'});
+ }
+ for(const [limit,expected] of [[ui.MEMBER_LIST.page,80],[160,160],[240,201]]) {
+   state.memberWindow={server:s.id,limit};
+   const html=ui.renderMembers(state);
+   assert.equal((html.match(/class="member-row"/g)||[]).length,expected);
+   assert.equal(html.includes('data-action="more-members"'),limit<201);assert.match(html,/Offline · 200/);
+ }
+});
+test('all supported localizations cover the capture choices and current release announcement',async()=>{
+ const {TRANSLATIONS}=await browserModule('locales.js');
+ const notes=JSON.parse(readFileSync(path.join(MODULE_ROOT,'release-notes.json'),'utf8'));
+ for(const table of Object.values(TRANSLATIONS))for(const key of ['Screen / Window','Capture Device','No game audio','Preview','Apply audio','Show more members',notes.summary,...notes.items.flatMap(item=>[item.title,item.body])])assert.ok(table[key],key);
 });

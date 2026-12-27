@@ -33,6 +33,7 @@ class Node {
  get nextSibling(){const p=this.parentNode;return p?.childNodes[p.childNodes.indexOf(this)+1]||null;}
  get innerHTML(){return this.childNodes.map(n=>n.nodeType===3?n.nodeValue:`<${n.tagName}>${n.innerHTML}</${n.tagName}>`).join('');}
  append(node){this.insertBefore(node,null);return this;}
+ replaceChildren(){for(const child of [...this.childNodes])child.remove();}
  insertBefore(node,cursor){node.remove();const index=cursor?this.childNodes.indexOf(cursor):this.childNodes.length;this.childNodes.splice(index,0,node);node.parentNode=this;}
  remove(){if(this.parentNode){const list=this.parentNode.childNodes;list.splice(list.indexOf(this),1);this.parentNode=null;}}
  cloneNode(deep){const node=new Node(this.tagName,{id:this.id,text:this.nodeValue});node.dataset={...this.dataset};node.attributes=this.attributes.map(a=>({...a}));if(deep)for(const child of this.childNodes)node.append(child.cloneNode(true));return node;}
@@ -83,4 +84,78 @@ test('a failed custom-status save preserves the current profile and restores the
  const state={user:{id:'u_self',customStatus:'Kept'},users:[]},controls=[{disabled:false}],form={dataset:{},querySelectorAll:()=>controls};
  const run=vm.runInNewContext('('+source+')',{state,async request(){throw Error('Disconnected');}});
  await assert.rejects(run('New',form),/Disconnected/);assert.equal(state.user.customStatus,'Kept');assert.equal(controls[0].disabled,false);assert.equal(form.dataset.saving,undefined);
+});
+
+test('hiding members, visiting overview and returning to identical data rebuild the panel once',async t=>{
+ const {syncMarkup}=await import('../public/dom.js');
+ const panel=new Node('ASIDE',{id:'members'});
+ const scroll={scrollTo(x,y){this.scrollTop=y;}};
+ panel.querySelector=key=>panel.firstChild&&key==='.members-scroll'?scroll:null;
+ let hidden=false,parses=0;
+ const descriptor=Object.getOwnPropertyDescriptor(globalThis,'document');
+ Object.defineProperty(globalThis,'document',{configurable:true,value:{createElement(){
+  const template={};
+  Object.defineProperty(template,'innerHTML',{set(value){
+   parses++;
+   template.content=new Node('DIV').append(new Node('HEADER').append(new Node(null,{text:'Members'}))).append(new Node('DIV').append(new Node(null,{text:value})));
+  }});
+  return template;
+ }}});
+ t.after(()=>descriptor?Object.defineProperty(globalThis,'document',descriptor):delete globalThis.document);
+ const state={activeServer:'s_one',view:'chat'};
+ const source=APP_SOURCE.slice(APP_SOURCE.indexOf('function renderMemberPanel('),APP_SOURCE.indexOf('\nfunction setMemberPanelEnabled('));
+ const render=vm.runInNewContext('('+source+')',{state,setMarkup:syncMarkup,UI:{MEMBER_LIST:{page:80},renderMembers:()=> 'unchanged rows'},$:id=>id==='#members'?panel:{classList:{contains:()=>hidden}}});
+ render();
+ const original=panel.firstChild;
+ render();
+ assert.equal(panel.firstChild,original);
+ assert.equal(parses,1);
+ state.memberWindow.scrollTop=372;
+ state.memberWindow.limit=160;
+ for(const view of ['voice','home','chat']){
+  hidden=true;state.view=view;render();render();
+  assert.equal(panel.firstChild,null);
+  assert.equal(panel._nexusMarkup,'');
+  hidden=false;state.view='chat';render();
+  assert.equal(panel.innerHTML,'<HEADER>Members</HEADER><DIV>unchanged rows</DIV>');
+  assert.equal(scroll.scrollTop,372);
+  assert.equal(state.memberWindow.limit,160);
+ }
+ // Also recover when a different component has cleared a cached host directly.
+ panel.replaceChildren();
+ render();
+ assert.equal(panel.childNodes.length,2);
+ assert.equal(parses,5);
+ state.activeServer='s_two';render();
+ assert.equal(scroll.scrollTop,0);
+ assert.equal(state.memberWindow.limit,80);
+});
+
+test('voice inherits the open chat panel until the user chooses a separate voice layout',async()=>{
+ const {memberPanelEnabled}=await import('../public/layout.js');
+ for(const members of [false,true]){
+  const legacy={members,voiceMembers:false};
+  assert.equal(memberPanelEnabled('voice',legacy),members);
+  assert.equal(memberPanelEnabled('voice',{...legacy,voiceMembers:true}),true);
+  for(const voiceMembers of [false,true]){
+   const choice={members,voiceMembers,voiceMembersChosen:true};
+   assert.equal(memberPanelEnabled('voice',choice),voiceMembers);
+   assert.equal(memberPanelEnabled('chat',choice),members);
+  }
+ }
+});
+
+test('retrying unchanged account recovery details clears the temporary error view',async()=>{
+ const source=APP_SOURCE.slice(APP_SOURCE.indexOf('async function loadAccountSecurity('),APP_SOURCE.indexOf('\nfunction returnAccountSecurity('));
+ const panel={},state={user:{id:'qa'}};
+ let failed=false;
+ const context=vm.createContext({state,securityRevision:0,modalType:'settings',$:()=>panel,settingsTab:'account',
+  request:async()=>{if(failed)throw new Error('Try later');return {emailVerified:true};},
+  accountSecurityMarkup:value=>value.emailVerified?'Verified':'Pending',e:t=>t,
+  uiHTML:(parts,...values)=>String.raw({raw:parts},...values),
+  syncMarkup:(host,html)=>{if(host.cached!==html){host.innerHTML=html;host.cached=html;}}});
+ const load=vm.runInContext('('+source+')',context);
+ await load();assert.equal(panel.innerHTML,'Verified');
+ failed=true;await load();assert.match(panel.innerHTML,/Try later/);
+ failed=false;await load();assert.equal(panel.innerHTML,'Verified');
 });

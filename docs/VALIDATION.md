@@ -1,3 +1,89 @@
+# Nexus 2.66.4 validation · 2026-12-27
+
+This Web patch keeps the Bun and Fastify server, dependencies, storage format, permissions and message policies from 2.66.3.
+
+## Reproduction and correction
+
+- In 2.66.3, a two-member server displayed zero rows and no header after closing and reopening Members or returning to chat during a voice call. The browser still held both records. Clearing the panel had left its previous markup cached. Identical results were skipped on the next render.
+- Clearing a view now resets its cached markup. The renderer also checks for an unexpectedly empty host before reusing a result. The panel retains its loaded pages and scroll offset on the same server. Changing servers resets both.
+- An open chat panel carries over to voice. Earlier clients saved a default closed voice panel that was indistinguishable from an explicit close. A previous open voice panel is retained. An earlier closed default now follows chat until the user toggles Members in voice. This choice stays on the device.
+- In the same 1920 × 950 scenario with a call active, a duplicate-message warning used to shrink the list from 514 to 436 px and move the selected row by 78 px. With this fix the list height stayed at 514 px, the scroll offset stayed at 125 px and the row stayed at y = 564 px before, during and after the notice. The card now floats over the list and may cover a few rows until dismissed. It leaves 10 px above the voice card or profile.
+- Account recovery uses a consistent render path across success, failure and retry. A simulated HTTP 503 followed by a successful reply with the same account data restored the original details. Search results also use the shared renderer.
+
+## Local verification
+
+- Chromium with the unmodified Web entry point and synthetic users. Tested member panel visibility, joining a voice channel with simulated microphone input, navigating back to text with the call active, a repeated message returning HTTP 201 then 429, opening the overview, switching between servers with two members and one member, hanging up, and reloading with separate voice and text choices.
+- Additional browser checks covered DMs, forum, media, overview, text, voice, repeated toggles and compact drawers. A simulated 202-member list rendered 80, 160 and 202 entries. Switching between text, voice and overview and reopening the list preserved the 1390 px scroll offset.
+- Two Chromium sessions exchanged WebRTC media through a local TURN relay. All 47 call and notification layout checks passed, including camera preview, voice only, returning to chat and leaving. A further 206 layout checks passed across 21 viewport sizes in Orbit Dark and Nexus Light. The notification tests also covered a touch swipe, zoom, safe area insets and long messages.
+- Focused tests passed in the rendering, viewport, interface, voice, media, gesture, locale, release and settings suites. Regression coverage is in `test/render-stability.test.js` and `test/viewport.test.js`.
+- Release checks use fresh extractions of the ZIP, a frozen Bun install, `bun run check`, `bun run test` and verification of all 4,302 source and asset fingerprints. The launcher test runs `start.sh`, signs in with a synthetic 2.66.3 account, restarts and checks the existing session.
+
+## Limits
+
+Browser checks ran on Linux with emulated screen sizes and touch input. Physical devices, physical capture hardware, Safari, Firefox and the Windows launcher were outside these checks. No production service or private database was used. Keep your existing `.env` and `data/` when applying the update.
+
+---
+
+# Nexus 2.66.3 validation · 2026-12-27
+
+This Web update changes notification placement, presentation and responsive channel layout. It retains the Bun and Fastify server, dependencies, call transport, permissions, storage schema and cooldowns from 2.66.2.
+
+## Placement
+
+- A single notification sits in the sidebar with 10 CSS pixels of clearance above the profile, or above the active call card and its preview. Both cards use the same inset and corner radius. The channel list reserves space only while the notice is visible.
+- A phone with a closed drawer shows a compact floating card above the editor or call controls. A short landscape drawer can leave too little room for a channel row. In that case the card uses the free area beside the drawer. Floating cards can temporarily cover part of the chat or dialog.
+- The live region stays outside the workspace while a dialog is open. The dismiss and reload buttons remain available. Release notes are available in English, Romanian, Hungarian, Polish and Simplified Chinese.
+
+## Browser checks
+
+- Local Chromium 158, Orbit Dark with English UI and Nexus Light with Romanian UI. Each run checked 103 layouts across 21 viewport sizes from 280 to 1907 CSS pixels wide. Cases included regular and very long text, a pending reload, settings, the media picker, a closed drawer and an open drawer. No collisions with the profile or visible call card were observed.
+- Two browser sessions joined a WebRTC call through a local TURN relay using synthetic audio and camera sources. The call checks covered 47 placements across 13 viewport sizes, including the 760/761 px layout transition, the camera preview, voice only, the full call screen, returning to chat and leaving. At 1366 × 768 the notification and voice card each measured 258 × 58 px with a 10 px gap. The preview expanded the call card and moved the notification above it.
+- Repeating the same message against the temporary server produced HTTP 201 and then 429. The warning appeared above the profile. The list stayed at the bottom when already scrolled to its end. Widening the top navigation did not move the card.
+- Touch emulation checked a swipe starting on notification text, safe area offsets, a 194 px visible height and 175% zoom. A resize feedback loop found in the initial zoom test was fixed by observing only the external anchors. The repeated test finished without a browser error.
+
+## Package checks and limits
+
+Run `bun test --timeout 20000 test/interface.test.js test/viewport.test.js test/mobile-interactions.test.js test/mobile-shell.test.js test/release-announcements.test.js test/locale-settings.test.js` for the 119 focused tests. The release procedure uses ZIP extraction, a frozen Bun install, `bun run check`, `bun run test` and verification of all 4,302 manifest entries. The separate launcher check uses `start.sh`, a temporary 2.66.2 account, login, shutdown, restart and session reuse. Existing private configuration and user storage are unnecessary for these checks.
+
+The device sizes and touch input were emulated on Linux. Physical phones, a physical capture card, Safari, Firefox and the Windows launcher were outside this patch verification. The local relay does not test production connectivity. Keep the existing `.env` and `data/` when replacing the Web files. Nothing was deployed.
+
+---
+
+# Nexus 2.66.2 validation · 2026-12-26
+
+This Web patch changes notification layout and interaction. It retains the Bun 1.5.0 and Fastify 5.12.10 stack, the database schema and the server policies from 2.66.1. No production settings or user data are needed for testing.
+
+## Notification checks
+
+- A real duplicate message sent to the local test server returned HTTP 429 after the initial HTTP 201. In Chromium, the warning was centered at (953.5, 46) in a 1907 px wide Orbit workspace. The navigation bar spanned y = 10 to 82. The warning used plain muted text, a small error icon and a 44 px dismiss target. Its background was transparent.
+- Browser checks covered 18 viewport sizes from 280 to 1907 CSS pixels wide in Orbit Dark with English labels and Nexus Light with Romanian labels. The 164 layout checks included warnings, long unbroken text, update actions, settings and the emoji picker. The tested notices stayed inside the viewport and left the workspace dimensions unchanged.
+- The toolbar was widened and restored while a notice was visible. The notice moved below the header when space ran out and returned to the free area when the controls shrank. The layout also passed tests with safe-area insets, 175% zoom and a 194 px visible height.
+- A simulated touch swipe starting on notification text dismissed the notice. The browser previously cancelled horizontal movement over the scrollable text. Vertical scrolling and pinch zoom remain enabled.
+- Reload remained available after a temporary message expired. Tests cover repeated messages, paused timers, keyboard focus, pointer hover, limited horizontal space and both navigation offsets. Run `bun test --timeout 20000 test/interface.test.js test/viewport.test.js test/mobile-interactions.test.js test/release-announcements.test.js test/locale-settings.test.js` for the focused suite of 115 tests.
+
+## Package checks and limits
+
+The release check uses a fresh ZIP extraction, a frozen Bun install, `bun run check`, `bun run test` and manifest verification. Startup and session continuity use `start.sh` and temporary records created with the 2.66.1 schema. Preserve the existing `.env` and `data/` when installing this update.
+
+The browser checks used local Chromium on Linux. Physical phones, Safari, Firefox and the Windows launcher were not part of this verification. On narrow screens and for very long content, a compact notification temporarily floats over the content below the header. The workspace stays in place. No publishing or production deployment is part of this patch.
+
+# Nexus 2.66.1 validation · 2026-12-26
+
+The [patch report](LAUNCH-REPORT-2.66.1.md) covers the comparison against 2.66.0, device emulation, duplicate detection and known limits. The Bun 1.5.0 suite passed all 677 tests across 61 files. Syntax checks covered 106 server and test scripts and 79 browser modules.
+
+- Reproduce the message policy tests with `bun test --timeout 20000 test/media-cooldowns.test.js test/communication-api.test.js test/communication-settings.test.js`. The HTTP tests run against Fastify and temporary SQLite databases. GIPHY URLs are fixtures.
+- Chromium exercised WebRTC audio and video with generated HDMI and USB inputs, a local TURN relay, both color modes and five viewport sizes. Two tabs tested picker cooldowns on desktop and with touch emulation. Real HDMI hardware, public TURN infrastructure and independent Safari and Firefox installations remain unverified.
+
+# Nexus 2.66.0 validation · 2026-12-26
+
+See the [release report](LAUNCH-REPORT-2.66.0.md) for controlled benchmarks, real Chromium calls through a temporary local TURN relay, simulated HDMI inputs, 5 GiB uploads, security checks and deployment limits. All account and storage fixtures were disposable.
+
+# Nexus 2.65.1 validation · 2026-12-25
+
+- Dependency-upgrade candidate: Bun 1.5.0; 647 tests passed across 60 files; 49 focused mail, push, request-security and hardening tests also passed. Full dependency advisory scan returned no published advisories on the audit date.
+- Production-only baseline advisory scan was clean. The previous direct development ws pin had a high-severity DoS advisory; production Socket.IO already resolved ws 8.23.4. Updated manifests and third-party notices retain exact dependency attribution.
+- The 2.65.1 package retains schema 20, `.env.example`, existing UI and all supported languages. No real account data or private configuration is included. Physical-device, real VPS, SMTP and TURN verification remain outstanding.
+
 # Nexus 2.65.0 validation · 2026-12-25
 
 - Bun 1.5.0 on Linux. Syntax checks cover 105 server and test scripts and 77 browser modules. The automated suite has 647 tests in 60 files.

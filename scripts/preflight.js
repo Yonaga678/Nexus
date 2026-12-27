@@ -30,8 +30,15 @@ function inspectDeployment(config,{root=ROOT,verify=true}={}){
    add('Database schema',version<=PREFLIGHT_LIMITS.schemaVersion?'pass':'fail',version<=PREFLIGHT_LIMITS.schemaVersion?'Schema is supported; additive indexes are installed during startup.':'This database belongs to a newer application release.');
   }catch{add('Database integrity','fail','The database could not be checked. Stop the service and inspect a backup before retrying.');}finally{db?.close();}
  }else add('Database integrity','warn','The configured database is absent; first startup will create an empty installation. Verify the intended data path.');
- const turn=config.iceServers.some(server=>[].concat(server.urls).some(url=>/^turns?:/i.test(url)));
- add('TURN relay',turn?'pass':'warn',turn?'A TURN relay is configured; test its credentials and connectivity on different networks.':'Configure a real TURN relay before relying on global voice, camera or screen-share connectivity.');
+ const relays=config.iceServers.filter(server=>[].concat(server.urls).some(url=>/^turns?:/i.test(url)));
+ const authenticated=relays.filter(server=>config.turnSharedSecret || (server.username && server.credential));
+ if(!authenticated.length)add('TURN relay',config.iceTransportPolicy==='relay'?'fail':'warn',
+   'Set an authenticated TURN endpoint before relying on global calls. Relay-only mode requires one.');
+ else {
+   add('TURN relay','pass','An authenticated relay is configured. Test a real call across networks.');
+   if(!config.turnSharedSecret)add('TURN credentials','warn','Static relay credentials are visible to signed-in browsers. Prefer short-lived credentials when the provider supports them.');
+   if(authenticated.length!==relays.length)add('TURN endpoints','warn','At least one relay entry lacks authentication.');
+ }
  const smtp=Boolean(config.mail.host&&config.mail.from);
  add('Recovery delivery',smtp?'pass':'warn',smtp?'SMTP is configured; verify delivery separately.':'Email recovery is not configured. Recovery codes and host-assisted recovery remain available.');
  add('Registration','warn',config.registrationOpen?'Registration is open. Set admission limits appropriate to your moderation and storage budget.':'Public registration is closed.');

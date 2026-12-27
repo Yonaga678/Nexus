@@ -8,20 +8,79 @@ export function meterLevel(samples) {
   const rms = inputLevel(samples);
   return rms <= 0 ? 0 : Math.max(0, Math.min(1, (20 * Math.log10(rms) - DIAGNOSTIC_CONFIG.floorDb) / -DIAGNOSTIC_CONFIG.floorDb));
 }
-export class MediaDiagnostics {
-  constructor({ getRoot, getPreferences, getInputStream, getOutputs, refreshDevices, mediaDevices = navigator.mediaDevices, permissions = navigator.permissions,
-    createContext = () => new (window.AudioContext || window.webkitAudioContext)(), document: doc = document }) {
-    Object.assign(this, { getRoot, getPreferences, getInputStream, getOutputs, refreshDevices, mediaDevices, permissions, createContext, doc });
-    this.active = false; this.revision = 0; this.context = null; this.entries = new Map(); this.microphone = null; this.microphoneKey = ''; this.pendingKey = null; this.test = null; this.levels = { microphone: 0, speaker: 0 };
-    this.visibility = () => { if(doc.hidden)this.stop();else if(this.active)this.open(); };
+// Shared metering owns the analyser nodes only. The caller owns the media tracks.
+class AudioLevelMeters {
+  constructor(kinds, { getRoot, createContext = () => new (window.AudioContext || window.webkitAudioContext)(), document: doc = document }) {
+    Object.assign(this,{kinds,getRoot,createContext,doc});
+    this.context=null;this.timer=null;this.entries=new Map();this.levels={};this.active=false;
+    this.visibility=()=>{if(doc.hidden)this.stop();else if(this.active)this.open();};
     doc.addEventListener('visibilitychange',this.visibility);
   }
   root() { return this.getRoot(); }
   contextReady() { this.context ||= this.createContext();if(this.context.state==='suspended')this.context.resume().catch(()=>{});return this.context; }
-  async open({requestAccess=false}={}) {
-    this.active = true;
-    if (!this.root() || this.doc.hidden) return;
+  open() {
+    this.active=true;
+    if(!this.root()||this.doc.hidden)return false;
     this.timer ||= setInterval(()=>this.sample(),DIAGNOSTIC_CONFIG.sampleMs);
+    return true;
+  }
+  message(kind, value) { const node=this.root()?.querySelector(`[data-meter-status="${kind}"]`);if(node&&node.textContent!==value)node.textContent=value; }
+  watch(key,stream,kind,muted=false) {
+    const tracks=stream?.getAudioTracks().filter(track=>track.readyState==='live')||[],signature=tracks.map(track=>track.id).join(',');
+    if(!signature){this.remove(key);return;}
+    let entry=this.entries.get(key);
+    if(entry?.signature!==signature){
+      this.remove(key);
+      try {const context=this.contextReady(),source=context.createMediaStreamSource(stream),analyser=context.createAnalyser();analyser.fftSize=DIAGNOSTIC_CONFIG.fftSize;source.connect(analyser);
+        entry={source,analyser,samples:new Float32Array(analyser.fftSize),stream,signature,kind,muted};this.entries.set(key,entry);
+      }catch{this.message(kind,t('Audio level display is unavailable in this browser.'));return;}
+    }
+    entry.muted=muted;
+  }
+  remove(key) {const entry=this.entries.get(key);if(!entry)return;entry.source.disconnect();entry.analyser.disconnect();this.entries.delete(key);}
+  sample() {
+    const root=this.root();
+    if(!this.active||!root||this.doc.hidden){this.stop();return;}
+    const next=Object.fromEntries(this.kinds.map(kind=>[kind,0]));
+    for(const entry of this.entries.values())if(!entry.muted&&this.context?.state==='running'&&entry.stream.getAudioTracks().some(track=>track.readyState==='live'&&track.enabled&&!track.muted)){
+      entry.analyser.getFloatTimeDomainData(entry.samples);next[entry.kind]=Math.max(next[entry.kind],meterLevel(entry.samples));
+    }
+    for(const kind of this.kinds){
+      this.levels[kind]=Math.max(next[kind],(this.levels[kind]||0)*DIAGNOSTIC_CONFIG.release);const value=Math.round((this.levels[kind]||0)*100),meter=root.querySelector(`[data-audio-meter="${kind}"]`);
+      if(meter && meter.value!==value)meter.value=value;
+      const output=root.querySelector(`[data-meter-value="${kind}"]`);
+      if(output && output.textContent!==`${value}%`)output.textContent=`${value}%`;
+    }
+  }
+  stop() {
+    clearInterval(this.timer);this.timer=null;
+    for(const key of this.entries.keys())this.remove(key);
+    this.context?.close().catch(()=>{});this.context=null;this.levels={};
+    const root=this.root();
+    for(const kind of this.kinds){
+      const meter=root?.querySelector(`[data-audio-meter="${kind}"]`),output=root?.querySelector(`[data-meter-value="${kind}"]`);
+      if(meter)meter.value=0;
+      if(output)output.textContent='0%';
+    }
+  }
+  close() {this.active=false;this.stop();}
+  destroy() {this.close();this.doc.removeEventListener('visibilitychange',this.visibility);}
+}
+
+// The game input is already open for the preview or call. Never request another device.
+export class CaptureAudioMeter extends AudioLevelMeters {
+  constructor(stream, options) {super(['game'],options);this.stream=stream;}
+  open() {if(super.open())this.watch('game',this.stream,'game');}
+}
+
+export class MediaDiagnostics extends AudioLevelMeters {
+  constructor({ getPreferences, getInputStream, getOutputs, refreshDevices, mediaDevices = navigator.mediaDevices, permissions = navigator.permissions, ...options }) {
+    super(['microphone','speaker'],options);
+    Object.assign(this,{getPreferences,getInputStream,getOutputs,refreshDevices,mediaDevices,permissions});
+    this.revision=0;this.microphone=null;this.microphoneKey='';this.pendingKey=null;this.test=null;
+  }
+  async open({requestAccess=false}={}) {
+    if(!super.open())return;
     this.refreshTimer ||= setInterval(()=>{if(!this.doc.hidden&&this.root())this.refreshDevices().catch(()=>{});},DIAGNOSTIC_CONFIG.refreshMs);
     let granted = false;
     try { granted = (await this.permissions?.query({name:'microphone'}))?.state === 'granted'; } catch { /* Safari requests permission on the explicit test action. */ }
@@ -29,7 +88,6 @@ export class MediaDiagnostics {
     if (this.getInputStream()?.getAudioTracks().length || granted || requestAccess) await this.startMicrophone(false);
     else this.message('microphone',t('Allow microphone access in your browser to see the selected input level.'));
   }
-  message(kind, value) { const node=this.root()?.querySelector(`[data-meter-status="${kind}"]`);if(node&&node.textContent!==value)node.textContent=value; }
   async startMicrophone(requestAccess = true) {
     if (!this.active || !this.root() || this.doc.hidden) return;
     const preferences=this.getPreferences(), key=JSON.stringify(microphoneConstraints(preferences)), borrowed=this.getInputStream();
@@ -49,19 +107,6 @@ export class MediaDiagnostics {
     } catch(error) {if(revision===this.revision){this.message('microphone',mediaError(error));if(requestAccess)throw new Error(mediaError(error));}}
     finally {if(revision===this.revision)this.pendingKey=null;}
   }
-  watch(key,stream,kind,muted=false) {
-    const tracks=stream?.getAudioTracks().filter(track=>track.readyState==='live')||[],signature=tracks.map(track=>track.id).join(',');
-    if(!signature){this.remove(key);return;}
-    let entry=this.entries.get(key);
-    if(entry?.signature!==signature){
-      this.remove(key);
-      try {const context=this.contextReady(),source=context.createMediaStreamSource(stream),analyser=context.createAnalyser();analyser.fftSize=DIAGNOSTIC_CONFIG.fftSize;source.connect(analyser);
-        entry={source,analyser,samples:new Float32Array(analyser.fftSize),stream,signature,kind,muted};this.entries.set(key,entry);
-      }catch{this.message(kind,t('Audio level display is unavailable in this browser.'));return;}
-    }
-    entry.muted=muted;
-  }
-  remove(key) {const entry=this.entries.get(key);if(!entry)return;entry.source.disconnect();entry.analyser.disconnect();this.entries.delete(key);}
   releaseInput() {this.remove('microphone');if(this.ownsInput)this.microphone?.getTracks().forEach(track=>track.stop());this.microphone=null;this.ownsInput=false;this.microphoneKey='';}
   async testSpeakers(deviceId) {
     this.stopTest();const revision=this.revision,context=this.contextReady();await context.resume();
@@ -81,19 +126,14 @@ export class MediaDiagnostics {
   sample() {
     if(!this.active||!this.root()||this.doc.hidden){this.stop();return;}
     const live=new Set(['microphone','speaker-test']);
-    for(const output of this.getOutputs()){live.add(output.key);this.watch(output.key,output.stream,'speaker',output.muted);}
+    const outputs=this.getOutputs();
+    for(const output of outputs){live.add(output.key);this.watch(output.key,output.stream,'speaker',output.muted);}
     for(const key of this.entries.keys())if(!live.has(key))this.remove(key);
-    const next={microphone:0,speaker:0};
-    for(const entry of this.entries.values())if(!entry.muted&&this.context?.state==='running'&&entry.stream.getAudioTracks().some(track=>track.readyState==='live'&&track.enabled&&!track.muted)){
-      entry.analyser.getFloatTimeDomainData(entry.samples);next[entry.kind]=Math.max(next[entry.kind],meterLevel(entry.samples));
-    }
-    for(const kind of ['microphone','speaker']){
-      this.levels[kind]=Math.max(next[kind],this.levels[kind]*DIAGNOSTIC_CONFIG.release);const value=Math.round(this.levels[kind]*100),meter=this.root().querySelector(`[data-audio-meter="${kind}"]`);
-      if(meter){meter.value=value;const output=this.root().querySelector(`[data-meter-value="${kind}"]`);if(output)output.textContent=`${value}%`;}
-    }
-    if(!this.test)this.message('speaker',this.getOutputs().some(item=>!item.muted)?t('Showing Nexus call audio sent to this output.'):t('Play the speaker test or listen to a call to see the output level.'));
+    super.sample();
+    if(!this.test)this.message('speaker',outputs.some(item=>!item.muted)?t('Showing Nexus call audio sent to this output.'):t('Play the speaker test or listen to a call to see the output level.'));
   }
-  stop() {++this.revision;this.pendingKey=null;clearInterval(this.timer);clearInterval(this.refreshTimer);this.timer=null;this.refreshTimer=null;this.stopTest();this.releaseInput();for(const key of this.entries.keys())this.remove(key);this.context?.close().catch(()=>{});this.context=null;this.levels={microphone:0,speaker:0};}
-  close() {this.active=false;this.stop();}
-  destroy() {this.close();this.doc.removeEventListener('visibilitychange',this.visibility);}
+  stop() {
+    ++this.revision;this.pendingKey=null;clearInterval(this.refreshTimer);this.refreshTimer=null;
+    this.stopTest();this.releaseInput();super.stop();
+  }
 }

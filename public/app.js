@@ -1,3 +1,5 @@
+import { expandDirectory } from './role-display.js';
+import { ShareScreen } from './share-screen.js';
 import {shortcutBindings,shortcutLabel} from './shortcut-model.js';
 import {KeyboardShortcuts,shortcutSettingsContent} from './shortcuts.js';
 import { revealSidebarSelection } from './navigation.js';
@@ -34,8 +36,8 @@ import { installGestures } from './gestures.js';
 import { ArtworkEditor, cropStyle, readCrop } from './artwork.js';
 import { SelectMenus } from './select-menus.js';
 import { orderedRoles } from './role-display.js';
-import { SidebarResize } from './layout.js';
-import { ViewportLayout, overlayBounds } from './viewport.js';
+import { SidebarResize, memberPanelEnabled } from './layout.js';
+import { NoticeLayout, ViewportLayout, overlayBounds } from './viewport.js';
 import { BrowserNotifications, conversationIsInFocus, messageWantsAlert, messageIsOwn } from './notifications.js';
 import { attachmentMenuMarkup, chooseAttachment, installComposerInteractions } from './composer-interactions.js';
 import { finishStartup } from './startup.js';
@@ -64,7 +66,7 @@ import { CallWindow } from './call-window.js';
 const composerSizer = new ComposerSizer();
 const desktopEnter = enterSendsMessage();
 document.documentElement.dataset.messageEnter = desktopEnter ? 'send' : 'newline';
-const DEFAULT_PREFERENCES = { ...SYNC_DEFAULTS, members: false, notifications: true, collapsedCategories: {}, voiceMembers: false };
+const DEFAULT_PREFERENCES = { ...SYNC_DEFAULTS, members: false, notifications: true, collapsedCategories: {}, voiceMembers: false, voiceMembersChosen: false };
 const $ = selector => document.querySelector(selector);
 const e = UI.escape;
 const settingsNavigation = createSettingsNavigation($('#modal-root'), { beforeOpen: () => { closePopover(); tooltips.hide(); } });
@@ -77,7 +79,7 @@ configureLocale(preferences);
 let localeRefreshQueued=false;
 let state = {
   clientVersion: CLIENT_METADATA.version,
-  screenCaptureAvailable: typeof navigator.mediaDevices?.getDisplayMedia === 'function', user: null, users: [], blockedIds: [], servers: [], dms: [], voice: [], config: { ...CONFIG },
+  screenCaptureAvailable: Boolean(navigator.mediaDevices?.getDisplayMedia || navigator.mediaDevices?.getUserMedia && navigator.mediaDevices?.enumerateDevices), user: null, users: [], blockedIds: [], servers: [], dms: [], voice: [], config: { ...CONFIG },
   forumLayout:preferences.forumLayout, revealedSpoilers:new Set(), collectionLayout: preferences.mediaLayout, lastDM: null, lastChannels: {}, activeThread: null, historyWindow: false, pins: [], collapsedCategories: preferences.collapsedCategories, activeServer: null, activeConv: null, view: 'home', homeTab: 'inbox', messages: [], hasMore: false,
   loadingMessages: false, discovery: [], discoveryLoading: false, discoveryError: false, mediaFocus: null, mediaSources: {}, audioBlocked: false, connected: false, sending: false, pending: [], replyTo: null,
 };
@@ -193,6 +195,7 @@ function showReactions(messageId,emoji) {const message=messageForUI(messageId);e
 
 const imageViewer=new ImageViewer({getState:()=>state,showModal,request,toast,escape:e,canDownload:file=>UI.canDownload(state,file),getVideoPreferences:()=>({volume:preferences.videoVolume,muted:preferences.videoMuted}),onVideoPreferences:value=>{preferences.videoVolume=value.volume;preferences.videoMuted=value.muted;persistLocalPreferences();preferenceSync.queue({videoVolume:value.volume,videoMuted:value.muted});}});
 const messageCooldowns=new MessageCooldowns({onChange:()=>updateComposerLimit()});
+const noticeLayout=new NoticeLayout($('#toasts'),$('#app'));
 const notices=new Notices($('#toasts'));
 const browserNotifications=new BrowserNotifications({request,getPreferences:()=>preferences,isQuiet:()=>state.user?.preferredStatus==='dnd'||state.user?.status==='dnd',
   storage:(()=>{try{return localStorage;}catch{return null;}})(),
@@ -206,6 +209,8 @@ const clientUpdates = new ClientUpdates({ onUpdate: () => {
 function canRefreshClient() { return !document.hidden && Boolean(state.user) && !call.active && !call.joining && !modalType && !state.sending && !state.pending.length && !imageUploads && document.activeElement?.id !== 'message-input' && !($('#message-input')?.value || ''); }
 const artworkEditor=new ArtworkEditor();
 const selectMenus=new SelectMenus($('#modal-root'),{extraRoots:[$('#popover-root')]});
+const shareScreen=new ShareScreen({call,show:showModal,close:()=>closeModal(false,true),selectMenus,onError:message=>toast(message,true)});
+
 const tooltips=new Tooltips();
 const inlineVideos=new InlineVideoPreviews();
 const animatedMedia=new AnimatedMedia({motion:preferences.motion!==false,providerStill:source=>lookupGiphyStill({key:state.config.giphyApiKey,source})});
@@ -282,9 +287,9 @@ function applyPreferences() {
   document.body.classList.toggle('gestures-enabled',preferences.gestures!==false);
   animatedMedia.setMotion(preferences.motion!==false);
   callWindow.appearance();
-  const showMembers=state.view==='voice'?preferences.voiceMembers:preferences.members;
-  $('#app').classList.toggle('no-members',!showMembers || !state.activeConv);
-  if(state.view==='voice'&&!showMembers)$('#app').classList.remove('show-members');
+  const showMembers=Boolean(state.activeConv)&&memberPanelEnabled(state.view,preferences);
+  $('#app').classList.toggle('no-members',!showMembers);
+  if(!showMembers)$('#app').classList.remove('show-members');
   state.collectionLayout=preferences.mediaLayout;state.forumLayout=preferences.forumLayout;panels.apply();
   if(isForum(UI.activeConversation(state))&&!state.activeThread){const list=$('.forum-topics');if(list){list.classList.toggle('grid',preferences.forumLayout!=='list');list.classList.toggle('list',preferences.forumLayout==='list');}for(const node of document.querySelectorAll('[data-action=forum-layout]'))node.setAttribute('aria-pressed',String(node.dataset.layout===preferences.forumLayout));}
   if(UI.activeConversation(state)?.type==='media'){const list=$('#message-list');list?.classList.toggle('list',preferences.mediaLayout==='list');$('#message-scroll')?.classList.toggle('list-layout',preferences.mediaLayout==='list');for(const node of document.querySelectorAll('[data-action=collection-layout]'))node.setAttribute('aria-pressed',String(node.dataset.layout===preferences.mediaLayout));}
@@ -333,13 +338,47 @@ function rememberView() { saveNavigation(state); }
 function setMarkup(node, html) {
   syncMarkup(node,html);
 }
+function renderMemberPanel() {
+  const panel=$('#members');
+  const changedServer=state.memberWindow?.server!==state.activeServer;
+  if(changedServer)state.memberWindow={server:state.activeServer,limit:UI.MEMBER_LIST.page,scrollTop:0};
+  if($('#app').classList.contains('no-members')) {
+    // Clear the rendered markup and its cache together, including on overview.
+    setMarkup(panel,'');
+    return;
+  }
+  const restore=changedServer||!panel.firstChild;
+  setMarkup(panel,UI.renderMembers(state));
+  if(restore)panel.querySelector('.members-scroll')?.scrollTo(0,state.memberWindow.scrollTop);
+}
+function setMemberPanelEnabled(enabled) {
+  if(state.view==='voice'){
+    preferences.voiceMembers=enabled;
+    preferences.voiceMembersChosen=true;
+  }else preferences.members=enabled;
+  savePreferences();
+}
+function growMembers() {
+  const panel=$('#members'),server=UI.currentServer(state);
+  if(!server || !panel.querySelector('[data-action="more-members"]'))return;
+  const scroll=panel.querySelector('.members-scroll'),top=scroll.scrollTop;
+  state.memberWindow.limit+=UI.MEMBER_LIST.page;
+  setMarkup(panel,UI.renderMembers(state));
+  panel.querySelector('.members-scroll').scrollTop=top;
+}
+$('#members').addEventListener('scroll',event=>{
+  const list=event.target;
+  if(!list.matches('.members-scroll') || !state.activeServer || state.memberWindow?.server!==state.activeServer)return;
+  state.memberWindow.scrollTop=list.scrollTop;
+  if(list.scrollHeight-list.clientHeight-list.scrollTop<UI.MEMBER_LIST.preloadPx)growMembers();
+},{capture:true,passive:true});
 function renderChrome() {
   if (!state.user) return;
   setMarkup($('#workspace-nav'), UI.renderNavigation(state));
   setMarkup($('#sidebar-content'), UI.sidebarMainMarkup(state));
   setMarkup($('#user-bar'), UI.userBarMarkup(state, getCall()));
-  setMarkup($('#members'), UI.renderMembers(state));
   applyPreferences();
+  renderMemberPanel();
   const selection=state.activeServer+':'+(state.activeConv||state.view);if(renderChrome.lastSelection!==selection){renderChrome.lastSelection=selection;revealSidebarSelection($('#sidebar-content'),state.activeConv,state.view==='home'&&Boolean(state.activeServer));}
   const unread = UI.totalUnreadCount(state);
   browserNotifications.badge(unread);
@@ -402,7 +441,8 @@ function refreshWorkspace() {
     const accountId=state.user?.id,ticket=voiceSnapshots.begin(accountId);
     let result;
     try {
-      result=await request('/api/bootstrap');
+      result=await request('/api/bootstrap?directory=columns');
+      result.users=await expandDirectory(result.users,()=>state.user?.id===accountId && voiceSnapshots.current(ticket));
       // The first bootstrap supplies the signed-in account; later refreshes must retain it.
       if(state.user?.id!==accountId||(accountId&&result.user?.id!==accountId)||!voiceSnapshots.current(ticket))return;
       if(!result.user?.id)throw new Error(t('Your account could not be loaded. Sign in again.'));
@@ -697,7 +737,7 @@ async function sendPickedExpression(file) {
  if(messageCooldowns.remaining(conversationId).milliseconds>0){updateComposerLimit();return;}
  state.sending=true;updateComposerLimit();closePopover(true);
  try{
-  const body={text:'',attachments:[],stickers:file.expressionId?[file.expressionId]:[],gifs:file.gifId?[file.gifId]:[],providerGifs:file.provider?[Object.fromEntries(['provider','providerId','url','title','still'].filter(key=>file[key]!==undefined).map(key=>[key,file[key]]))]:[],replyTo:state.replyTo,threadId};
+  const body={text:'',attachments:[],stickers:file.expressionId?[file.expressionId]:[],gifs:file.provider||file.expressionId?[]:[file.gifId||file.id],providerGifs:file.provider?[Object.fromEntries(['provider','providerId','url','title','still'].filter(key=>file[key]!==undefined).map(key=>[key,file[key]]))]:[],replyTo:state.replyTo,threadId};
   const result=await request(`/api/conversations/${encodeURIComponent(conversationId)}/messages${threadId?'?threadId='+encodeURIComponent(threadId):''}`,{method:'POST',body});
   messageCooldowns.accept(conversationId,result.messagePolicy);sounds.play('sent');
   if(conversationId===state.activeConv&&threadId===(state.activeThread?.id||null)){if(!state.messages.some(message=>message.id===result.message.id))state.messages.push(result.message);renderMessages(true,result.message.id);markRead(conversationId);}
@@ -713,7 +753,7 @@ async function sendMessage() {
   if (state.pending.some(file => file.uploading || !file.id && !file.gifId && !file.provider)) { toast(t('Wait for your attachments to finish uploading.'), true); return; }
   if (!state.connected) { toast(t('Wait for your connection to return before sending.'), true); return; }
   if(messageCooldowns.remaining(conversationId).milliseconds>0){updateComposerLimit();return;}
-  state.sending = true;
+  state.sending = true;updateComposerLimit();
   const submit=$('#composer button[type="submit"]');submit.disabled = true;
   try {
     const result = await request(`/api/conversations/${encodeURIComponent(conversationId)}/messages${state.activeThread ? `?threadId=${encodeURIComponent(state.activeThread.id)}` : ''}`, { method: 'POST', body: {
@@ -739,7 +779,7 @@ function renderTyping() {
 }
 setInterval(renderTyping, 1500);
 function showModal(content, { type = 'generic', wide = false, profile = false, profileUserId = '' } = {}) {
-  mediaDiagnostics.close();joinRuleReader.detach();
+  shareScreen.dispose();mediaDiagnostics.close();joinRuleReader.detach();
   dismissConfirmation();closePopover();tooltips.hide();
   if(modalType==='image-viewer'&&type!==modalType)imageViewer.close();
   if(modalType==='recovery-codes'&&type!==modalType)displayedRecoveryCodes=[];
@@ -782,7 +822,7 @@ function closeModal(keepCall = false, force = false, protectDraft = false) {
   }
   if(serverChildReturnTab && state.user){const tab=serverChildReturnTab;serverChildReturnTab=null;modalDirty=false;showServerSettings(tab,true);return;}
   if(['collection-upload','forum-post'].includes(modalType))clearPending();
-  selectMenus.close();joinRuleReader.detach();reactionDirectory.close();
+  shareScreen.dispose();selectMenus.close();joinRuleReader.detach();reactionDirectory.close();
   stopSpeakerTest();
   modalDirty = false; profileDirty=false;serverGeneralDirty=false;serverPoliciesDirty=false;roleDirty=false;memberRoleDrafts={};
   if (modalType === 'incoming') { sounds.stopRing(); if(keepCall)incomingCall = null; }
@@ -1000,7 +1040,7 @@ async function runSearch(query, kind, { append = false } = {}) {
     html += users.slice(0, 10).map(u => uiHTML`<button class="search-item" data-action="open-dm" data-id="${e(u.id)}">${UI.avatar(u, { status: true })}<span><strong>${e(u.displayName)}</strong><small>@${e(u.username)}</small></span>${icon('chat', 15)}</button>`).join('');
   }
   if (revision !== searchRevision || modalType !== `search:${kind}`) return;
-  $('#search-results').innerHTML = html || uiHTML`<div class="empty-state">${icon(kind === 'pinned' ? 'pin' : 'search')}<p>${kind === 'pinned' ? t('No pinned messages yet. Keep a good one using the pin button on a message.') : query ? t('Nothing here yet. Try a different name or word.') : kind === 'new-dm' ? t('Search for a username to start your first conversation.') : t('A little quiet here. Start something good.')}</p></div>`;
+  syncMarkup($('#search-results'),html || uiHTML`<div class="empty-state">${icon(kind === 'pinned' ? 'pin' : 'search')}<p>${kind === 'pinned' ? t('No pinned messages yet. Keep a good one using the pin button on a message.') : query ? t('Nothing here yet. Try a different name or word.') : kind === 'new-dm' ? t('Search for a username to start your first conversation.') : t('A little quiet here. Start something good.')}</p></div>`);
 }
 async function searchDMContacts(query, { append = false } = {}) {
   const revision = ++searchRevision, normalized = normalizeUsernameQuery(query);
@@ -1045,6 +1085,7 @@ function renderDock() {
 }
 window.matchMedia(`(max-width:${CONFIG.mobileBreakpoint}px)`).addEventListener('change',()=>renderDock());
 function renderCall() {
+  shareScreen.sync();
   releaseAnnouncements.check();refreshCaptureStatus();
   callWindow.update();state.callWindow=callWindow.snapshot();
   if(state.user){const controls=$('#sidebar .user-controls');if(controls)syncMarkup(controls,UI.userControls(call));}
@@ -1063,7 +1104,7 @@ async function changeCallControl(action) {
   const current=getCall();
   if(!current.active&&!['mute','deafen'].includes(action)){toast(t('Join a voice room or start a call to use these controls.'));return;}
   const before=action==='mute'?current.muted:current.deafened;
-  if(action==='mute')call.toggleMute();else if(action==='deafen')call.toggleDeafen();else if(action==='toggle-video'){await call.toggleVideo();await mediaPreferences.refresh();}else if(action==='toggle-screen')await call.toggleScreen();
+  if(action==='mute')call.toggleMute();else if(action==='deafen')call.toggleDeafen();else if(action==='toggle-video'){await call.toggleVideo();await mediaPreferences.refresh();}else if(action==='toggle-screen'){if(call.sharing)await call.stopScreen();else shareScreen.open();}
   const after=action==='mute'?current.muted:current.deafened;
   if(['mute','deafen'].includes(action)&&before!==after)await sounds.feedback(action==='mute'?(after?'mute':'unmute'):(after?'deafen':'undeafen'));
   bindMedia();renderChrome();
@@ -1127,7 +1168,7 @@ async function loadAccountSecurity() {
   } catch(error) {
     if(revision!==securityRevision||state.user?.id!==userId)return;
     state.securityLoading=false;const panel=$('#account-security-panel');
-    if(panel)panel.innerHTML=uiHTML`<section class="account-security"><h3>Account recovery</h3><p class="form-error" role="alert">${e(error.message)}</p><button class="button-secondary" data-action="refresh-account-security">Try again</button></section>`;
+    if(panel)syncMarkup(panel,uiHTML`<section class="account-security"><h3>Account recovery</h3><p class="form-error" role="alert">${e(error.message)}</p><button class="button-secondary" data-action="refresh-account-security">Try again</button></section>`);
   }
 }
 function returnAccountSecurity() { modalDirty=false;displayedRecoveryCodes=[];showSettings('account',true); }
@@ -1155,14 +1196,20 @@ async function jumpMessage(messageId) {
   else toast(t('That message is no longer available in this conversation.'));
   updateScrollButton();
 }
+const historyRequests=new Set();
 async function loadEarlier() {
   if (!state.hasMore || !state.messages.length) return;
-  const conv = state.activeConv;
-  const scroller = $('#message-scroll'), height = scroller?.scrollHeight || 0, top = scroller?.scrollTop || 0;
-  const result = await request(`/api/conversations/${encodeURIComponent(conv)}/messages?before=${encodeURIComponent(state.messages[0].id)}${state.activeThread ? `&threadId=${encodeURIComponent(state.activeThread.id)}` : ''}`);
-  if (conv !== state.activeConv) return;
-  state.messages = result.messages.concat(state.messages); state.hasMore = result.hasMore;
-  chatScroll.history(); renderMessages(); if (scroller) scroller.scrollTop = top + scroller.scrollHeight - height;
+  const conv=state.activeConv,thread=state.activeThread?.id || '',before=state.messages[0].id;
+  const key=JSON.stringify([conv,thread,before]);
+  if(historyRequests.has(key)) return;
+  historyRequests.add(key);
+  try {
+    const result=await request(`/api/conversations/${encodeURIComponent(conv)}/messages?before=${encodeURIComponent(before)}${thread ? `&threadId=${encodeURIComponent(thread)}` : ''}`);
+    if(conv!==state.activeConv || thread!==(state.activeThread?.id||'') || before!==state.messages[0]?.id) return;
+    const scroller=$('#message-scroll'),height=scroller?.scrollHeight||0,top=scroller?.scrollTop||0;
+    state.messages=result.messages.concat(state.messages);state.hasMore=result.hasMore;
+    chatScroll.history();renderMessages();if(scroller)scroller.scrollTop=top+scroller.scrollHeight-height;
+  } finally {historyRequests.delete(key);}
 }
 
 // One delegated interaction layer keeps freshly rendered views consistent.
@@ -1202,11 +1249,14 @@ document.addEventListener('click', async event => {
       case 'server': await selectServer(id); break;
       case 'conversation': closeModal(); await selectConversation(id); break;
       case 'toggle-sidebar': $('#app').classList.toggle('sidebar-open');requestAnimationFrame(()=>revealSidebarSelection($('#sidebar-content'),state.activeConv,state.view==='home'&&Boolean(state.activeServer)));break;
+      case 'more-members': growMembers(); break;
       case 'toggle-members': {
-        const preference=state.view==='voice'?'voiceMembers':'members';
-        if (window.innerWidth <= CONFIG.membersOverlayBreakpoint) { $('#app').classList.toggle('show-members'); if (!preferences[preference]) { preferences[preference] = true; savePreferences(); } }
-        else { preferences[preference] = !preferences[preference]; savePreferences(); }
-        break; }
+        const enabled=memberPanelEnabled(state.view,preferences);
+        if(window.innerWidth<=CONFIG.membersOverlayBreakpoint){
+          const open=$('#app').classList.toggle('show-members');
+          if(open&&!enabled)setMemberPanelEnabled(true);
+        }else setMemberPanelEnabled(!enabled);
+        renderMemberPanel();break; }
       case 'about': showAbout(); break;
       case 'add-server': showAddServer(); break;
       case 'create-server': showCreateServer(); break;
@@ -1380,6 +1430,7 @@ document.addEventListener('click', async event => {
       case 'participant-mute': mediaView.audio.unlock();mediaView.audio.setMuted(id,!mediaView.audio.get(id).muted);mediaView.bind();refreshParticipantMenu();break;
       case 'participant-reset': mediaView.audio.unlock();mediaView.audio.reset(id);mediaView.bind();refreshParticipantMenu();break;
       case 'media-menu': {
+        if(button.dataset.kind==='screen' && call.capture){shareScreen.open();break;}
         if (!['microphone','speaker','camera','screen'].includes(button.dataset.kind)) break;
         popover(mediaMenuMarkup(button.dataset.kind, state.mediaSettings), button, 340);
         refreshCaptureStatus();
@@ -1795,6 +1846,19 @@ async function renderPinPanel() {
 async function showPins() {
   if(!state.activeConv)return;popover(pinPanelMarkup(),$('#main .pin-button'),420);await loadPins();await renderPinPanel();
 }
+// Disable the entire results fieldset so search and pagination cannot re-enable
+// individual send buttons. Emoji insertion and writing a draft remain available.
+function updatePickerLimit(cooldown) {
+  const panel=$('#popover-root .expression-panel');
+  const results=panel?.querySelector('fieldset'),timer=panel?.querySelector('.picker-cooldown');
+  if(!results||!timer)return;
+  const waiting=cooldown.milliseconds>0;
+  const blocked=waiting||state.sending;
+  if(results.disabled!==blocked)results.disabled=blocked;
+  timer.hidden=!waiting;
+  const label=waiting?cooldownLabel(cooldown.milliseconds,cooldown.account,true):'';
+  if(timer.textContent!==label)timer.textContent=label;
+}
 function updateComposerLimit() {
   const input = $('#message-input'); if (!input) return;
   const length = input.value.length, limit = state.config.maxMessageLength;
@@ -1803,6 +1867,7 @@ function updateComposerLimit() {
   const count = $('#character-count');
   if (count) { count.textContent = length > limit * .75 ? `${length.toLocaleString('en-US')} / ${limit.toLocaleString('en-US')}${over ? t(' — message too long') : ''}` : ''; count.classList.toggle('over-limit',over); }
   const cooldown=messageCooldowns.remaining(state.activeConv);
+  updatePickerLimit(cooldown);
   const shortcuts=$('.composer-shortcuts');if(shortcuts){shortcuts._normalMarkup ??= shortcuts.innerHTML;const active=cooldown.milliseconds>0;shortcuts.classList.toggle('cooldown-active',active);if(active){const label=cooldownLabel(cooldown.milliseconds,cooldown.account,!desktopEnter);if(shortcuts.textContent!==label)shortcuts.textContent=label;}else if(shortcuts.innerHTML!==shortcuts._normalMarkup)shortcuts.innerHTML=shortcuts._normalMarkup;}
   if(input.spellcheck!==(preferences.spellcheck!==false))input.spellcheck=preferences.spellcheck!==false;
   const send = $('#composer button[type=submit]'); if (send) send.disabled = over || uploading || state.sending || cooldown.milliseconds>0 || isCollection(UI.activeConversation(state))&&!state.pending.length;
@@ -1855,6 +1920,7 @@ function showExpressionPicker(anchor,{tab='emoji',keyboard=false,focusTab=false,
   if(focusTab)$(`#expression-tab-${tab}`)?.focus({preventScroll:true});
   else if(keyboard||!navigator.maxTouchPoints)$(tab==='gifs'?'#gif-search':tab==='stickers'?'#sticker-search':'#emoji-search')?.focus({preventScroll:true});
   updateExpressionRail($('#popover-root'));
+  updateComposerLimit();
   if(tab==='gifs'&&canUseGifs&&state.config.giphyApiKey)loadGifResults();
 }
 function chooseStatusEmoji(target,value,asset=null) {
@@ -2074,7 +2140,7 @@ function setImageProgress(label,{percent=0,paused=false}) {
   node.querySelector('progress').value=percent;
 }
 
-window.addEventListener('storage',event=>{if(event.key===CONFIG.preferencesKey){preferences={...DEFAULT_PREFERENCES,...readLocal(CONFIG.preferencesKey,{})};state.collapsedCategories=preferences.collapsedCategories;applyPreferences();refreshSettingsControls();}});
+window.addEventListener('storage',event=>{if(event.key===CONFIG.preferencesKey){preferences={...DEFAULT_PREFERENCES,...readLocal(CONFIG.preferencesKey,{})};state.collapsedCategories=preferences.collapsedCategories;applyPreferences();if(state.user)renderMemberPanel();refreshSettingsControls();}});
 
 
 async function saveCustomStatus(customStatus, form,customStatusEmoji) {
@@ -2117,8 +2183,8 @@ function syncConnectionBanner() {
   if (!connectionNoticeActive && state.user) { connectionNoticeActive = true; connectionNoticeNode = toast(t('Connection lost. Reconnecting… Please wait before sending messages.'), true); }
 }
 
-const viewportLayout=new ViewportLayout({onLayout:()=>{syncComposerPlaceholder();positionPopover();selectMenus.position();}});
-installGestures({enabled:()=>preferences.gestures!==false&&!artworkEditor.active,dismissToast:node=>notices.dismiss(node),closeModal:()=>requestModalClose('gesture'),canSwipeModal:()=>canDismissModal({type:modalType,hasForm:Boolean($('#modal-root form')),dirty:modalDirty||profileDirty||serverGeneralDirty||roleDirty,busy:Boolean(imageUploads||state.sending)},'gesture'),closePopover,viewerNavigate:direction=>imageViewer.navigate(direction),viewerReady:()=>modalType==='image-viewer'&&imageViewer.zoom===1&&imageViewer.items.length>1,hasConversation:()=>Boolean(state.activeConv),canReply:()=>Boolean($('#message-input'))&&UI.canReply(state),reply:replyToMessage,messageOptions:id=>showMessageOptions(id,document.getElementById(`message-${id}`)),userOptions:showParticipantMenu,contextTarget:target=>resolveContextTarget(target,state.activeServer),contextOptions:target=>showContextMenu(target),openMembers:()=>{preferences[state.view==='voice'?'voiceMembers':'members']=true;savePreferences();$('#app').classList.add('show-members');}});
+const viewportLayout=new ViewportLayout({onLayout:()=>{noticeLayout.sync();syncComposerPlaceholder();positionPopover();selectMenus.position();}});
+installGestures({enabled:()=>preferences.gestures!==false&&!artworkEditor.active,dismissToast:node=>notices.dismiss(node),closeModal:()=>requestModalClose('gesture'),canSwipeModal:()=>canDismissModal({type:modalType,hasForm:Boolean($('#modal-root form')),dirty:modalDirty||profileDirty||serverGeneralDirty||roleDirty,busy:Boolean(imageUploads||state.sending)},'gesture'),closePopover,viewerNavigate:direction=>imageViewer.navigate(direction),viewerReady:()=>modalType==='image-viewer'&&imageViewer.zoom===1&&imageViewer.items.length>1,hasConversation:()=>Boolean(state.activeConv),canReply:()=>Boolean($('#message-input'))&&UI.canReply(state),reply:replyToMessage,messageOptions:id=>showMessageOptions(id,document.getElementById(`message-${id}`)),userOptions:showParticipantMenu,contextTarget:target=>resolveContextTarget(target,state.activeServer),contextOptions:target=>showContextMenu(target),openMembers:()=>{if(!memberPanelEnabled(state.view,preferences))setMemberPanelEnabled(true);renderMemberPanel();$('#app').classList.add('show-members');}});
 
 function roleBody(form){return {name:form.elements.name.value,color:form.elements.color.value,icon:form.elements.icon.value,iconCrop:readCrop(form.elements.iconCrop?.value),displayMembers:Boolean(form.elements.displayMembers?.checked),...CommunityUI.rolePermissionValues(form)};}
 async function saveRole(body,id){return request(`/api/servers/${state.activeServer}/${id==='__owner__'?'owner-role':`roles${id?`/${id}`:''}`}`,{method:id?'PATCH':'POST',body});}

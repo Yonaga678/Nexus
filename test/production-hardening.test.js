@@ -216,3 +216,53 @@ test('a failed multi-file upload removes staged files, releases capacity and pub
   assert.deepEqual(fs.readdirSync(f.config.uploadPath),[]);
   assert.equal((await chunk(f,await startUpload(f))).status,200);
 });
+
+test('compact directory preserves the public response with no account credentials',async t=>{
+ const f=await fixture(t);
+ const full=(await f.api('/api/bootstrap')).data.users;
+ const {users}= (await f.api('/api/bootstrap?directory=columns')).data;
+ const {expandDirectory}=await import('../public/role-display.js');
+ assert.ok(!users.fields.includes('passwordHash'));
+ assert.equal(JSON.stringify(users).includes(LEGACY_HASH),false);
+ assert.deepEqual(await expandDirectory(users),full);
+ assert.deepEqual(await expandDirectory(full),full);
+});
+test('chunk backpressure reports a bounded retry delay and keeps the accepted position',async t=>{
+ const f=await fixture(t,{uploadChunksPerMinute:1}),id=await startUpload(f);
+ const first=await chunk(f,id,f.accounts[0],GIF.subarray(0,1));assert.equal(first.status,200);
+ const next=await f.api('/api/uploads/'+id+'/chunks?offset=1',{method:'PUT',body:GIF.subarray(1),headers:{'Content-Type':'application/octet-stream'}});
+ assert.equal(next.status,429);assert.ok(next.data.retryAfterMs>0 && next.data.retryAfterMs<=60000);
+ assert.equal(Number(next.headers.get('retry-after')),Math.ceil(next.data.retryAfterMs/1000));
+ assert.equal((await f.api('/api/uploads/'+id)).data.received,1);
+});
+test('chunked multipart enforces a shared disk reservation and removes staged files',async t=>{
+ const f=await fixture(t,{maxUploadBytes:GIF.length+1,uploadWork:{concurrency:1,perAccount:1}});
+ const response=await new Promise((resolve,reject)=>{
+  const req=http.request(f.base+'/api/uploads',{method:'POST',headers:{Origin:f.base,Cookie:f.accounts[0].cookie,'Content-Type':'multipart/form-data; boundary=fixture','Transfer-Encoding':'chunked'}},response=>{
+    response.resume();response.once('end',()=>resolve(response.statusCode));
+  });
+  req.on('error',reject);
+  for(let i=0;i<2;i++) {
+    req.write('--fixture\r\nContent-Disposition: form-data; name="files"; filename="file.gif"\r\nContent-Type: image/gif\r\n\r\n');
+    req.write(GIF);req.write('\r\n');
+  }
+  req.end('--fixture--\r\n');
+ });
+ assert.equal(response,413);assert.equal(f.db.prepare('SELECT count(*) n FROM files').get().n,0);
+ assert.equal(fs.readdirSync(f.config.uploadPath).filter(name=>name.startsWith('.upload-')).length,0);
+ const id=await startUpload(f);assert.equal((await chunk(f,id)).status,200);
+});
+test('relay-only preflight requires usable credentials and authenticated clients receive time-limited TURN access',async t=>{
+ const {inspectDeployment}=require('../scripts/preflight');
+ const f=await fixture(t,{iceTransportPolicy:'relay',turnSharedSecret:'temporary-test-key',iceServers:[{urls:'turn:relay.example.test:3478'}]});
+ const cfg={...f.config,publicOrigin:'https://example.test',secureCookies:true};
+ assert.equal(inspectDeployment({...cfg,turnSharedSecret:''},{verify:false}).ok,false);
+ assert.equal(inspectDeployment({...cfg,iceServers:[]},{verify:false}).ok,false);
+ assert.equal(inspectDeployment(cfg,{verify:false}).ok,true);
+ const guest=await f.api('/api/config',{cookie:''}),client=await f.api('/api/config');
+ assert.deepEqual(guest.data.iceServers,[]);assert.equal(client.data.iceTransportPolicy,'relay');
+ assert.ok(!JSON.stringify(client.data).includes(cfg.turnSharedSecret));
+ const [entry]=client.data.iceServers;
+ assert.ok(entry.credential);assert.ok(+entry.username.split(':')[0]>Date.now()/1000);
+ assert.equal(entry.username.split(':')[1],f.accounts[0].id);
+});

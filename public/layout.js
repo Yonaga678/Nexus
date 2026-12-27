@@ -1,5 +1,13 @@
 import { CONFIG } from './config.js';
 
+// Older clients stored false for voice even if the user never touched its toggle.
+// Keep an enabled voice panel and follow chat until a voice choice is made.
+export function memberPanelEnabled(view,preferences) {
+  if(view!=='voice')return Boolean(preferences.members);
+  if(preferences.voiceMembersChosen)return Boolean(preferences.voiceMembers);
+  return Boolean(preferences.voiceMembers||preferences.members);
+}
+
 // Return bounded widths without allowing either panel to consume half the page.
 export function sidebarBounds(viewportWidth, side) {
   const minimum=side==='left'?CONFIG.sidebarLeftMin:CONFIG.sidebarRightMin;

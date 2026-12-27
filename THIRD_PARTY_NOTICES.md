@@ -10,10 +10,10 @@ Nexus retains its proprietary project license. The components below retain their
 | @fastify/proxy-addr | 6.0.0 | MIT |
 | @fastify/static | 11.0.0 | MIT |
 | negotiator | 1.1.0 | MIT |
-| Nodemailer | 10.2.1 | MIT-0 |
-| web-push | 3.6.7 | MPL-2.0 |
+| Nodemailer | 11.4.0 | MIT-0 |
+| web-push | 4.0.0 | MPL-2.0 |
 | Socket.IO | 4.8.4 | MIT |
-| ws | 8.21.3 | MIT |
+| ws | 8.23.4 | MIT |
 | Twemoji SVG artwork | 17.0.3 | CC BY 4.0, copyright Twitter, Inc. and other contributors |
 | Inter variable font | 4.1 | SIL Open Font License 1.1, copyright 2016 The Inter Project Authors |
 | Feather SVG adaptations | Locally maintained subset | MIT, copyright 2013–2023 Cole Bemis |

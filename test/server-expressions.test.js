@@ -89,7 +89,10 @@ test('renaming updates metadata while stable IDs keep previous messages intact',
   const history=await api(`/api/messages/${message.id}`,{cookie:member.cookie});assert.equal(history.data.message.expressions.find(item=>item.id===emoji.id).name,'renamed_wave');
 });
 test('deleting a sticker message never deletes a shared server upload',async()=>{
-  const result=await post(`/api/conversations/${channel}/messages`,member,{text:'Delete this sticker message',stickers:[sticker.id]});assert.equal(result.status,201);
+  // Use a different channel to avoid a same-sticker retry in the duplicate window.
+  const room=await post(`/api/servers/${space.id}/channels`,owner,{type:'text',name:'sticker-deletion'});
+  assert.equal(room.status,201);
+  const result=await post(`/api/conversations/${room.data.id}/messages`,member,{text:'Delete this sticker message',stickers:[sticker.id]});assert.equal(result.status,201);
   assert.equal((await api(`/api/messages/${result.data.message.id}`,{cookie:member.cookie,method:'DELETE'})).status,200);
   assert.ok(instance.db.prepare('SELECT 1 FROM files WHERE id=?').get(sticker.fileId));assert.ok(instance.db.prepare('SELECT 1 FROM server_expressions WHERE id=?').get(sticker.id));
 });

@@ -1,6 +1,6 @@
 {
   "name": "nexus-chat",
-  "version": "2.65.0",
+  "version": "2.66.4",
   "description": "A community-first communication app with servers, channels, direct messages, and WebRTC voice.",
   "private": true,
   "main": "server.js",
@@ -25,12 +25,12 @@
     "@fastify/static": "11.0.0",
     "fastify": "5.12.10",
     "negotiator": "1.1.0",
-    "nodemailer": "10.2.1",
+    "nodemailer": "11.4.0",
     "socket.io": "4.8.4",
-    "web-push": "3.6.7"
+    "web-push": "4.0.0"
   },
   "devDependencies": {
-    "ws": "8.21.3"
+    "ws": "8.23.4"
   },
   "packageManager": "bun@1.5.0"
 }

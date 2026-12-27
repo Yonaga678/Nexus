@@ -135,3 +135,10 @@ test('realtime authentication accepts a session-bound proof across a rewritten o
   await connect(base, cookie, PUBLIC_ORIGIN, config.data.csrfToken);
   await assert.rejects(connect(base, cookie, OTHER_ORIGIN), error => error.code === SOURCE_ERROR_CODE);
 });
+
+test('configured deployments refuse unrelated WebSocket origins before allocating Engine.IO sessions',async t=>{
+  const {api,base}=await service(t,{publicOrigin:PUBLIC_ORIGIN});
+  const registered=await api('/api/auth/register',{method:'POST',headers:{Origin:PUBLIC_ORIGIN},body:credentials('origin_gate')});
+  await connect(base,registered.cookie,PUBLIC_ORIGIN);
+  await assert.rejects(connect(base,registered.cookie,OTHER_ORIGIN),/403|unexpected server response|connection closed|connection failed|websocket/i);
+});

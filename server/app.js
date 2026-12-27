@@ -40,8 +40,34 @@ const { timingSafeEqual, createHmac } = require('node:crypto');
 const { createRequestSecurity, SOURCE_ERROR_CODE, SOURCE_ERROR_MESSAGE } = require('./request-security');
 
 // Product-wide validation. Runtime limits and hosting settings are in config.js.
+// Keep room for the event envelope beneath Engine.IO's transport ceiling.
+const SIGNAL_LIMITS=Object.freeze({transport:65536,sdpBytes:61440,candidateBytes:4096,mid:16,fragment:256});
+function validatedSignal(type,data) {
+  const invalid=()=>{throw new HttpError(400,'Invalid call signal.');};
+  if(!data || typeof data!=='object' || Array.isArray(data)) invalid();
+  if(type==='offer' || type==='answer') {
+    if(data.type!==type || typeof data.sdp!=='string' || !data.sdp.trim() || Buffer.byteLength(data.sdp)>SIGNAL_LIMITS.sdpBytes) invalid();
+    return {type,sdp:data.sdp};
+  }
+  if(type!=='candidate' || typeof data.candidate!=='string' || Buffer.byteLength(data.candidate)>SIGNAL_LIMITS.candidateBytes) invalid();
+  const result={candidate:data.candidate};
+  for(const [key,max] of [['sdpMid',SIGNAL_LIMITS.mid],['usernameFragment',SIGNAL_LIMITS.fragment]]) {
+    if(data[key]==null)continue;
+    if(typeof data[key]!=='string'||data[key].length>max)invalid();
+    result[key]=data[key];
+  }
+  if(data.sdpMLineIndex!=null) {
+    if(!Number.isInteger(data.sdpMLineIndex)||data.sdpMLineIndex<0||data.sdpMLineIndex>65535)invalid();
+    result.sdpMLineIndex=data.sdpMLineIndex;
+  }
+  if(result.sdpMid==null && result.sdpMLineIndex==null)invalid();
+  return result;
+}
 const STATUSES = new Set(['online', 'idle', 'dnd', 'invisible']);
 const PUBLIC_USER_FIELDS = ['id', 'username', 'displayName', 'avatar', 'banner', 'bio', 'pronouns', 'customStatus', 'accent', 'status', 'createdAt', 'avatarCrop', 'bannerCrop'];
+// The compact transport sends the allowlist once. Never derive it from database keys.
+const DIRECTORY_FIELDS=[...PUBLIC_USER_FIELDS,'customStatusEmoji','customStatusEmojiAsset','badges'];
+const DIRECTORY_SELECT=STATUS_USER_SELECT.replace('u.*',[...PUBLIC_USER_FIELDS,'customStatusEmoji'].map(key=>'u.'+key).join(','));
 const SERVER_PERMISSIONS = PERMISSION_KEYS;
 const PROFILE_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const USER_SEARCH_LIMITS = Object.freeze({ minimum: 2, maximum: 50, results: 20 });
@@ -108,8 +134,9 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
   const presenceCounts = new Map();
   const activeUsers = new Map();
   const activities = new Map();
-  const recentMessages = new Map();
-  const messagePolicy = new MessagePolicy({ db, config, HttpError, isCreator: userId => Boolean(creatorId && userId === creatorId), hasPermission });
+  const attachmentDigests = new Map();
+  const publishPolicy = (conversationId,userId,policy) => emitUsers([userId],'message:policy',{conversationId,messagePolicy:policy});
+  const messagePolicy = new MessagePolicy({ db, config, HttpError, onAccountLimit: publishPolicy, isCreator: userId => Boolean(creatorId && userId === creatorId), hasPermission });
   const voice = new Map();
   const buckets = new Map();
   let io;
@@ -117,7 +144,6 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     const cutoff = Date.now() - 60000;
     messagePolicy.prune();
     expressions.prune();
-    for (const [key, item] of recentMessages) if (item.at < cutoff) recentMessages.delete(key);
     for (const [key, bucket] of buckets) if (bucket.since < cutoff) buckets.delete(key);
     db.prepare('DELETE FROM sessions WHERE expiresAt < ?').run(Date.now());
     db.prepare('DELETE FROM account_tokens WHERE expiresAt <= ?').run(Date.now());
@@ -146,7 +172,10 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
       if(!bucket&&buckets.size>=config.rateLimitEntries){const error=new HttpError(503,'The server is busy. Please try again shortly.');error.publicCode='SERVER_BUSY';error.details={retryAfterMs:1000};throw error;}
       bucket = { since: Date.now(), count: 0 }; buckets.set(key, bucket);
     }
-    if (++bucket.count > max) throw new HttpError(429, 'A little too fast. Please try again in a minute.');
+    if (++bucket.count > max) {
+      const error=new HttpError(429,'A little too fast. Please try again in a minute.');
+      error.details={retryAfterMs:Math.max(1,bucket.since+60000-Date.now())};throw error;
+    }
   }
   // Read real application tables without exposing records or filesystem locations.
   app.get('/api/ready', (req, res) => {
@@ -199,19 +228,27 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
   const hot = { user: db.prepare(STATUS_USER_SELECT+' WHERE u.id=?'), member: db.prepare('SELECT * FROM members WHERE serverId=? AND userId=?'), defaults: db.prepare('SELECT defaultPermissions FROM servers WHERE id=?'), roles: db.prepare('SELECT r.* FROM server_roles r JOIN member_roles m ON m.roleId=r.id WHERE m.serverId=? AND m.userId=?') };
   function publicUser(row, suppliedBadges) {
     if (!row) return null;
-    const user = Object.fromEntries(PUBLIC_USER_FIELDS.map(key => [key, row[key]]));
+    const user={};for(const key of PUBLIC_USER_FIELDS) user[key]=row[key];
     Object.assign(user,publicStatusEmoji(row));
     user.avatarCrop = readCrop(row.avatarCrop); user.bannerCrop = readCrop(row.bannerCrop);
     user.badges = Array.isArray(suppliedBadges) ? suppliedBadges : badges.forUser(row.id, creatorId);
-    const activity = [...(activeUsers.get(row.id) || [])].map(socketId=>activities.get(socketId)).filter(Boolean);
+    if(!activeUsers.has(row.id)) {user.status='offline';return user;}
+    const activity = [...activeUsers.get(row.id)].map(socketId=>activities.get(socketId)).filter(Boolean);
     if (user.status === 'online' && activity.length && !activity.some(item=>!item.away&&Date.now()-item.at<=config.idleAfterMs)) user.status = 'idle';
     if (user.status === 'invisible' || !activeUsers.get(user.id)?.size) user.status = 'offline';
     return user;
   }
   const getUser = userId => publicUser(hot.user.get(userId));
-  function publicUsers(userIds) {
-    const ids=[...userIds],earned=badges.forUsers(ids,creatorId),rows=db.prepare(STATUS_USER_SELECT+' WHERE u.id IN (SELECT value FROM json_each(?))').all(JSON.stringify(ids)),byId=new Map(rows.map(row=>[row.id,publicUser(row,earned.get(row.id))]));
-    return ids.map(userId=>byId.get(userId)||null);
+  function publicUsers(userIds,compact=false) {
+    const ids=[...userIds],earned=badges.forUsers(ids,creatorId);
+    const rows=db.prepare(DIRECTORY_SELECT+' WHERE u.id IN (SELECT value FROM json_each(?))').all(JSON.stringify(ids));
+    const byId=new Map();
+    for(const row of rows) {
+      const user=publicUser(row,earned.get(row.id));
+      byId.set(row.id,compact ? DIRECTORY_FIELDS.map(field=>user[field]) : user);
+    }
+    const users=ids.map(userId=>byId.get(userId)||null);
+    return compact ? {fields:DIRECTORY_FIELDS,rows:users} : users;
   }
   function expireUserSessions(userId) {
     for(const socketId of [...(activeUsers.get(userId)||[])]) {
@@ -267,6 +304,21 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
       .filter(row => canView(channel, row.userId)).map(row => row.userId)
       : db.prepare('SELECT userId FROM participants WHERE conversationId = ?').all(conversationId).map(row => row.userId);
   }
+  // The Socket.IO room is only a shortlist. Recheck access for each connected account.
+  // Notifications, mentions and push continue to use full membership.
+  function liveRecipients(conversationId) {
+    const ids=new Set();
+    for(const socketId of io?.sockets.adapter.rooms.get(room(conversationId)) || []) {
+      const userId=io.sockets.sockets.get(socketId)?.userId;
+      if(userId) ids.add(userId);
+    }
+    const allowed=[];
+    for(const userId of ids) {
+      try { access(conversationId,userId);allowed.push(userId); }
+      catch(error) {if(![403,404].includes(error.status))throw error;}
+    }
+    return allowed;
+  }
   function refreshServerAccess(serverId) {
     permissionCache.clear();
     const channels = db.prepare('SELECT * FROM channels WHERE serverId = ?').all(serverId);
@@ -297,13 +349,13 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     return {memberCount:rows.length,onlineCount:rows.filter(user=>user.status!=='invisible'&&activeUsers.get(user.id)?.size).length};
   }
   function emitUsers(users, event, payload) {
-    if (event === 'user:updated') users = users.filter(userId => !social.isBlocked(userId,payload.id));
+    if (event === 'user:updated') users = users.filter(userId => activeUsers.has(userId) && !social.isBlocked(userId,payload.id));
     if (users.length && io) io.to([...new Set(users)].map(userRoom)).emit(event, payload);
     if(event==='user:updated'&&io)for(const row of db.prepare('SELECT serverId FROM members WHERE userId=?').all(payload.id)){
       const counts=serverMemberCounts(row.serverId),signature=`${counts.onlineCount}/${counts.memberCount}`;
       if(presenceCounts.get(row.serverId)===signature)continue;
       if(presenceCounts.size>=config.permissionCacheEntries)presenceCounts.delete(presenceCounts.keys().next().value);
-      presenceCounts.set(row.serverId,signature);io.to(serverUsers(row.serverId).map(userRoom)).emit('server:presence',{serverId:row.serverId,...counts});
+      presenceCounts.set(row.serverId,signature);emitUsers(serverUsers(row.serverId).filter(id=>activeUsers.has(id)),'server:presence',{serverId:row.serverId,...counts});
     }
   }
   function relatedUsers(userId) {
@@ -360,7 +412,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     const notificationPolicy=db.prepare('SELECT s.defaultNotifications FROM channels c JOIN servers s ON s.id=c.serverId WHERE c.id=?').get(message.conversationId)?.defaultNotifications || 'all';
     const notification=event==='message:new'?notificationContent(db,message):undefined;
     const hydrate=viewerId=>({...hydratedMessage(message,viewerId),notificationPolicy,...(notification?{notification}:{})});
-    for(const userId of recipients(message.conversationId)) {
+    for(const userId of liveRecipients(message.conversationId)) {
       if(!activeUsers.get(userId)?.size||social.isBlocked(userId,message.authorId)||root&&social.isBlocked(userId,root.authorId))continue;
       if(!social.pairIds(userId).size)plain.push(userId);else emitUsers([userId],event,hydrate(userId));
     }
@@ -470,7 +522,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
   const accountSecurity = installAccountSecurity(app, { db, config, auth, HttpError, limit, checkPassword, hashPassword, mailer,
     revokeSessions(userId) { for (const socket of io?.sockets.sockets.values() || []) if (socket.userId===userId) { socket.emit('session:expired');socket.disconnect(true); } },
   });
-  installLifecycle(app, { db, config, auth, HttpError, checkPassword, COOKIE_NAME, limit, owner, serverUsers, relatedUsers, updateWorkspace, refreshUserBadges, getIO: () => io, voice, leaveVoice, onCreatorDeleted: () => { creatorId = ''; }, onAccountDeleted: userId => { social.clearCache();messagePolicy.forget(userId);for(const key of recentMessages.keys())if(key.startsWith(`${userId}:`))recentMessages.delete(key); } });
+  installLifecycle(app, { db, config, auth, HttpError, checkPassword, COOKIE_NAME, limit, owner, serverUsers, relatedUsers, updateWorkspace, refreshUserBadges, getIO: () => io, voice, leaveVoice, onCreatorDeleted: () => { creatorId = ''; }, onAccountDeleted: userId => { social.clearCache();messagePolicy.forget(userId); } });
   const expressions=installExpressions(app,{db,config,auth,member,permission,HttpError,id,now,limit,serverUsers,updateWorkspace,audit:community.audit});
   const roleUpload = db.prepare("SELECT 1 FROM files WHERE id=? AND serverId=? AND purpose IN ('server','role')");
   const assignedRoleUpload = db.prepare(`SELECT 1 FROM servers WHERE id=? AND ownerRoleIcon=?
@@ -503,7 +555,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
       .filter(dm=>!social.pairBlocked(req.userId,dm.peerId)).map(dm => ({ ...dm, pins:pins.state(dm.id,req.userId), unread: unread(dm.id, req.userId), lastMessage: lastMessage(dm.id) }));
     const userIds = new Set([req.userId, ...servers.flatMap(s => s.members.map(m => m.userId)), ...dms.map(d => d.peerId)]);
     res.send({ user: { ...getUser(req.userId), preferredStatus: db.prepare('SELECT status FROM users WHERE id = ?').get(req.userId).status },
-      accountPreferences:accountPreferences.snapshot(req.userId), blockedIds: social.ids(req.userId), servers, dms, users: publicUsers(userIds), voice: [...voice.values()].filter(v => {
+      accountPreferences:accountPreferences.snapshot(req.userId), blockedIds: social.ids(req.userId), servers, dms, users: publicUsers(userIds,req.query.directory==='columns'), voice: [...voice.values()].filter(v => {
         if(social.pairBlocked(req.userId,v.userId))return false;
         try { access(v.conversationId, req.userId); return true; } catch { return false; }
       }) });
@@ -916,9 +968,6 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     const body = text(req.body.text || '', config.maxMessageLength, 'Message');
     const emojiIds=expressions.validateText(body,req.userId);
     const stickers=expressions.stickers(req.body.stickers??[],req.userId);
-    const fingerprint = messagePolicy.check(conversation, req.userId, body);
-    const recentKey=`${req.userId}:${conversation.id}`,recent=recentMessages.get(recentKey);
-    if(body && recent?.text===body && Date.now()-recent.at<8000)messagePolicy.reject(conversation,req.userId,recent.at+8000,'MESSAGE_RATE_LIMIT','Wait before sending the same message again.');
     const attachmentIds = req.body.attachments ?? [];
     const gifIds = req.body.gifs ?? [];
     const externalGifs = req.body.providerGifs ?? [];
@@ -946,27 +995,33 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     if (conversation.type === 'media' && !attachments.length) throw new HttpError(400, 'Add an image or file to post in this media gallery.');
     const replyTo = req.body.replyTo || null;
     if (replyTo && messageFor(String(replyTo), req.userId).conversationId !== req.params.id) throw new HttpError(400, 'Reply in the same conversation.');
-    // Time-sortable IDs support stable cursor pagination even for identical timestamps.
+    const uploads=attachmentIds.map(fileId=>attachmentDigests.get(String(fileId))||String(fileId));
+    if(new Set(gifIds).size!==gifIds.length || new Set(providerGifs.map(gif=>gif.providerId)).size!==providerGifs.length || new Set(uploads).size!==uploads.length)
+      throw new HttpError(400,'Choose different attachments.');
+    const keys=messagePolicy.check(conversation,req.userId,body,{gifIds,providerGifs,stickers,uploads});
     const mentions=messageMentions(body,conversation,req.userId);
     let storedAttachments;
     try{storedAttachments=attachmentCrops(markSpoilers(attachments,req.body.spoilers,config.maxAttachments),req.body.attachmentCrops,config.maxAttachments);}catch(error){throw new HttpError(400,error.message);}
+    // Time-sortable IDs support stable cursor pagination even for identical timestamps.
     const messageId = `m_${Date.now().toString(36).padStart(10, '0')}_${randomBytes(8).toString('hex')}`;
     const createdAt = now();
-    transaction(db, () => {
+    const sentAt = transaction(db, () => {
       db.prepare('INSERT INTO messages (id, conversationId, authorId, text, attachments, replyTo, createdAt,mentions,threadId) VALUES (?, ?, ?, ?, ?, ?, ?,?,?)')
         .run(messageId, req.params.id, req.userId, body, JSON.stringify(storedAttachments), replyTo, createdAt, JSON.stringify(mentions), threadId);
       if (conversation.type === 'dm') dmContacts.record(conversation.id, createdAt);
       for (const attachment of attachments) if(!attachment.expressionId)db.prepare('UPDATE files SET conversationId = ? WHERE id = ?').run(req.params.id, attachment.id);
       expressions.record(messageId,emojiIds,storedAttachments);
       push.enqueue(db.prepare('SELECT * FROM messages WHERE id=?').get(messageId));
+      return messagePolicy.persist(conversation,req.userId);
     });
+    messagePolicy.record(conversation,req.userId,keys,sentAt);
+    for(const fileId of attachmentIds)attachmentDigests.delete(String(fileId));
     const row = db.prepare('SELECT * FROM messages WHERE id = ?').get(messageId);
     const message = hydratedMessage(row,req.userId);
-    messagePolicy.record(conversation, req.userId, fingerprint);
-    recentMessages.set(recentKey,{text:body,at:Date.now()});
-    emitUsers([req.userId],'message:policy',{conversationId:conversation.id,messagePolicy:messagePolicy.snapshot(conversation,req.userId)});
+    const policy=messagePolicy.snapshot(conversation,req.userId);
+    publishPolicy(conversation.id,req.userId,policy);
     publishMessage(row,'message:new');
-    res.status(201).send({ message, messagePolicy: messagePolicy.snapshot(conversation,req.userId) });
+    res.status(201).send({ message, messagePolicy:policy });
   });
   app.patch('/api/messages/:id', { onRequest: auth }, (req, res) => {
     const message = messageFor(req.params.id, req.userId);
@@ -1013,7 +1068,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     transaction(db,()=>{const revision=message.pinned?message.pinRevision:pins.next(message.conversationId);db.prepare('UPDATE messages SET pinned=?,pinRevision=? WHERE id=?').run(message.pinned?0:1,revision,message.id);});
     broadcastMessage(message.id);pins.notify(message.conversationId);res.send({ok:true,pins:pins.state(message.conversationId,req.userId)});
   });
-  const closeUploads = installUploads(app, { db, config, auth, permission, HttpError, id, now, imageType, PROFILE_IMAGE_TYPES, limit, text });
+  const closeUploads = installUploads(app, { db, config, attachmentDigests, auth, permission, HttpError, id, now, imageType, PROFILE_IMAGE_TYPES, limit, text });
   // Search can display assigned artwork before a DM or shared server exists.
   const assignedProfileImage = db.prepare('SELECT 1 FROM users WHERE id = ? AND (avatar = ? OR banner = ?)');
   const assignedProfileAvatar = db.prepare('SELECT 1 FROM users WHERE id = ? AND avatar = ?');
@@ -1109,7 +1164,15 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
   function voiceState(conversationId, viewerId) {
     return { conversationId, participants: [...voice.values()].filter(v => v.conversationId === conversationId && (!viewerId || !social.pairBlocked(viewerId,v.userId))) };
   }
-  function publishVoice(conversationId) { for(const userId of recipients(conversationId)) emitUsers([userId], 'voice:state', voiceState(conversationId,userId)); }
+  function publishVoice(conversationId) {
+    const state=voiceState(conversationId),plain=[],restricted=new Set();
+    for(const person of state.participants) for(const id of social.pairIds(person.userId))restricted.add(id);
+    for(const userId of liveRecipients(conversationId)) {
+      if(!restricted.has(userId))plain.push(userId);
+      else emitUsers([userId],'voice:state',{conversationId,participants:state.participants.filter(person=>!social.pairBlocked(userId,person.userId))});
+    }
+    if(plain.length) emitUsers(plain,'voice:state',state);
+  }
   function leaveVoice(socket) {
     const previous = voice.get(socket.id);
     if (!previous) return;
@@ -1118,7 +1181,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
     publishVoice(previous.conversationId);
   }
   function attachRealtime(server) {
-    io = new Server(server, { maxHttpBufferSize: 65536, connectTimeout:15000, cors: undefined,
+    io = new Server(server, { maxHttpBufferSize: SIGNAL_LIMITS.transport, connectTimeout:15000, cors: undefined,
       allowRequest: (req, callback) => {
         // Reject anonymous Engine.IO allocations before their transport/session is created.
         try { const session=findSession(db,req.headers.cookie);if(!session||!requestSecurity.canBeginHandshake(req))return callback(null,false);limit(`handshake:${session.userId}`,config.connectionsPerMinute);callback(null,true); }catch {callback(null,false);}
@@ -1168,7 +1231,7 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
         if(accountPreferences.snapshot(socket.userId).preferences.sendTypingIndicators===false)return;
         community.checkMute(conversation,socket.userId);if(conversation.serverId)permission(conversation.serverId,socket.userId,'sendMessages');
         limit(`typing:${socket.id}`, 40);
-        emitUsers(recipients(payload.conversationId).filter(userId=>userId!==socket.userId && !social.isBlocked(userId,socket.userId)), 'typing', { userId: socket.userId, conversationId: payload.conversationId });
+        emitUsers(liveRecipients(payload.conversationId).filter(userId=>userId!==socket.userId && !social.isBlocked(userId,socket.userId)), 'typing', { userId: socket.userId, conversationId: payload.conversationId });
       });
       on('voice:join', payload => {
         const conversation = access(payload.conversationId, socket.userId);
@@ -1190,15 +1253,18 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
       on('voice:leave', () => { leaveVoice(socket); });
       on('voice:update', payload => {
         const current = voice.get(socket.id);
-        if (!current) return;
+        if (!current) throw new HttpError(403,'Join the voice room first.');
         const conversation = access(current.conversationId, socket.userId);
         if (conversation.serverId && !conversation.allowMedia && (payload.camera || payload.sharing) && !hasPermission(conversation.serverId, socket.userId, 'manageChannels')) throw new HttpError(403, 'Camera and screen sharing are disabled in this channel.');
         if(current.canSpeak===false && payload.muted===false)throw new HttpError(403,'Microphone access is disabled for your roles.');
         if(conversation.serverId && payload.camera)permission(conversation.serverId,socket.userId,'useVideo');
         if(conversation.serverId && payload.sharing)permission(conversation.serverId,socket.userId,'shareScreen');
         if (!current.stageSpeaker && (payload.muted === false || payload.camera || payload.sharing)) throw new HttpError(403, 'Only stage hosts can speak or share media.');
-        for (const key of ['muted', 'deafened', 'camera', 'sharing']) if (typeof payload[key] === 'boolean') current[key] = payload[key];
-        if(current.deafened||!current.canSpeak)current.muted=true;
+        const next={...current},keys=['muted','deafened','camera','sharing'];
+        for(const key of keys)if(typeof payload[key]==='boolean')next[key]=payload[key];
+        if(next.deafened||!next.canSpeak)next.muted=true;
+        if(!keys.some(key=>current[key]!==next[key]))return;
+        Object.assign(current,next);
         publishVoice(current.conversationId);
       });
       on('rtc:signal', payload => {
@@ -1206,9 +1272,12 @@ function createApp(config, { mailTransport, pushTransport, pushClock, pushAutoSt
         if (current) access(current.conversationId, socket.userId);
         if (!current || !target || current.conversationId !== target.conversationId) throw new HttpError(403, 'Join the same voice room first.');
         if (social.pairBlocked(socket.userId,target.userId)) throw new HttpError(403, 'This media connection is not available.');
-        if (!['offer', 'answer', 'candidate'].includes(payload.type)) throw new HttpError(400, 'Invalid call signal.');
+        if(current===target)throw new HttpError(400,'Invalid call signal.');
+        const data=validatedSignal(payload.type,payload.data);
         const media = payload.media && Object.fromEntries(['audio','camera','screen','screenAudio'].map(key => [key, typeof payload.media[key] === 'string' && /^[a-z0-9_-]{1,16}$/i.test(payload.media[key]) ? payload.media[key] : null]));
-        io.to(payload.to).emit('rtc:signal', { from: socket.id, userId: socket.userId, conversationId: current.conversationId, type: payload.type, data: payload.data, ...(media ? { media } : {}) });
+        const mids=media?Object.values(media).filter(Boolean):[];
+        if(new Set(mids).size!==mids.length)throw new HttpError(400,'Invalid call signal.');
+        io.to(payload.to).emit('rtc:signal', { from: socket.id, userId: socket.userId, conversationId: current.conversationId, type: payload.type, data, ...(media ? { media } : {}) });
       });
       on('call:invite', payload => {
         if (access(payload.conversationId, socket.userId).type !== 'dm') throw new HttpError(400, 'Call a direct message conversation.');

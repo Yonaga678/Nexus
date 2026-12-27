@@ -30,6 +30,8 @@ import { mediaSettingsMarkup } from './media-ui.js';
 import { motionImageAttributes } from './animated-media.js';
 export { messagePreview } from './message-preview.js';
 
+// Grow the panel only as the reader reaches its end. Group counts stay exact.
+export const MEMBER_LIST = Object.freeze({ page:80, preloadPx:200 });
 export const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const color = value => /^#[\da-f]{6}$/i.test(value || '') ? value : '#b9a1f0';
 export function artworkControls({ label, uploadAction, adjustAction, removeAction, kind = '', hasImage = false }) {
@@ -192,9 +194,17 @@ export function renderMembers(s) {
     const user = userFor(s, dm.peerId);
     return uiHTML`<div class="members-header">Profile${iconButton('close', 'toggle-members', t('Close members'))}</div><div class="members-scroll profile-panel"><div class="profile-banner" ${bannerStyle(user)}></div>${profileAvatarRow(user)}<div class="profile-body">${profileName(user,'h2')}${profileIdentity(user)}${profileDetails(user)}<div class="dm-profile-actions"><button class="button-secondary" data-action="profile" data-id="${escape(user.id)}">View profile</button></div></div></div>`;
   }
-  const groups=memberGroups(server,s.users),ownerRole=orderedRoles(server).find(role=>role.ownerRole);
+  let remaining=s.memberWindow?.server===server.id?s.memberWindow.limit:MEMBER_LIST.page;
+  const more=server.members.length>remaining;
+  const groups=[];
+  for(const group of memberGroups(server,s.users)) {
+    if(remaining<=0) break;
+    groups.push({...group,total:group.members.length,members:group.members.slice(0,remaining)});
+    remaining-=group.members.length;
+  }
+  const ownerRole=orderedRoles(server).find(role=>role.ownerRole);
   const row = user => uiHTML`<button class="member-row" data-action="profile" data-id="${escape(user.id)}">${avatar(user, { status: true })}<span class="member-name"><span class="member-display-name">${escape(user.displayName)}</span>${customStatusMarkup(user)}</span>${user.role === 'owner' ? uiHTML`<span class="owner-crown" title="${escape(ownerRole.name)}" style="--role-color:${color(ownerRole.color)}" aria-hidden="true">${roleGlyph(ownerRole,16)}</span>` : ''}</button>`;
-  return uiHTML`<div class="members-header">Members<span class="member-total">${server.members.length}</span>${iconButton('close', 'toggle-members', t('Close members'))}</div><div class="members-scroll">${groups.map(group=>uiHTML`<section data-render-key="member-group-${escape(group.key)}"><div class="member-section-title" ${group.role?`style="--role-color:${color(group.role.color)}"`:''}>${escape(group.label)} · ${group.members.length}</div>${group.members.map(row).join('')}</section>`).join('')}</div>`;
+  return uiHTML`<div class="members-header">Members<span class="member-total">${server.members.length}</span>${iconButton('close', 'toggle-members', t('Close members'))}</div><div class="members-scroll">${groups.map(group=>uiHTML`<section data-render-key="member-group-${escape(group.key)}"><div class="member-section-title" ${group.role?`style="--role-color:${color(group.role.color)}"`:''}>${escape(group.label)} · ${group.total}</div>${group.members.map(row).join('')}</section>`).join('')}${more?uiHTML`<button class="button-secondary more-members" data-action="more-members">Show more members</button>`:''}</div>`;
 }
 export function pinButton(s) {
   const pins=activeConversation(s)?.pins || {},count=pins.count ?? s.pins?.length ?? 0;

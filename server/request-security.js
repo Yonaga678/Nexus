@@ -83,8 +83,11 @@ function createRequestSecurity(config,{isTrustedProxy=()=>false}={}) {
     return Boolean(source && targetOrigins(req).has(source));
   }
   function canBeginHandshake(req) {
-    const rawOrigin = header(req, 'origin');
-    return header(req, 'sec-fetch-site') !== 'cross-site' && (!rawOrigin || Boolean(normalizeOrigin(rawOrigin)));
+    const rawOrigin=header(req,'origin'),origin=normalizeOrigin(rawOrigin);
+    if(header(req,'sec-fetch-site')==='cross-site' || rawOrigin && !origin)return false;
+    // Reject unrelated origins before allocating a transport on a configured deployment.
+    // Origin-less polling and dynamic development proxies still need socket authentication.
+    return !origin || !normalizeOrigin(config.publicOrigin) || targetOrigins(req).has(origin);
   }
   return { issueToken, isTrusted, canBeginHandshake };
 }

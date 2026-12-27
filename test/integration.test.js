@@ -291,6 +291,16 @@ test('voice membership and signaling are restricted to the same authorized room'
   assert.equal((await a.emit('voice:join', { conversationId: channelId })).ok, false);
   const joined = await a.emit('voice:join', { conversationId: voiceId }); assert.equal(joined.ok, true); assert.equal(joined.peers.length, 0);
   const second = await b.emit('voice:join', { conversationId: voiceId }); assert.equal(second.peers.length, 1);
+  for(const invalid of [
+    {type:'offer',data:{type:'answer',sdp:'mismatch'}},
+    {type:'offer',data:{type:'offer',sdp:'fixture'},media:{camera:'1',screen:'1'}},
+    {type:'candidate',data:{candidate:'fixture',sdpMLineIndex:-1}},
+    {type:'candidate',data:{candidate:'fixture',sdpMid:'x'.repeat(17)}},
+    {type:'candidate',data:{candidate:'x'.repeat(4097),sdpMid:'1'}}
+  ])assert.equal((await b.emit('rtc:signal',{to:second.peers[0].socketId,...invalid})).ok,false);
+  const ice=a.wait('rtc:signal');
+  assert.equal((await b.emit('rtc:signal',{to:second.peers[0].socketId,type:'candidate',data:{candidate:'fixture',sdpMLineIndex:0,unexpected:'drop'}})).ok,true);
+  assert.deepEqual((await ice).data,{candidate:'fixture',sdpMLineIndex:0});
   const signal = a.wait('rtc:signal');
   assert.equal((await b.emit('rtc:signal', { to: second.peers[0].socketId, type: 'offer', data: { type: 'offer', sdp: 'test-only-sdp' } })).ok, true);
   assert.equal((await signal).type, 'offer');

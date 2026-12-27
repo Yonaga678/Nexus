@@ -1,3 +1,43 @@
+# Nexus 2.66.4 · members and notifications
+
+- Rebuild an empty member panel even when its data matches the last render. Keep loaded pages and scroll position on the same server and reset them when changing servers.
+- Carry an open chat panel into voice. A separate voice choice takes precedence once set. Preserve the existing member drawer on compact screens.
+- Float sidebar notifications above the profile and active call without changing list height, scroll position or channel positions.
+- Use the same rendering path for account recovery success, errors and retries, and for search results.
+
+# Nexus 2.66.3 · sidebar notifications
+
+- Restore distinct notification cards with a tinted status icon, a close button and a border that follows the current theme. Keep them out of the navigation bar.
+- Reserve space above the profile or call card. The active call, its preview and the editor stay in place. Keep long messages scrollable and show one card at a time.
+- Use the visible chat area on phones with a closed drawer. Leave space for the channel list on short landscape screens.
+
+# Nexus 2.66.2 · quieter notifications
+
+- Center short messages on the navigation controls in both interface themes, including the inset Orbit bar. Keep a small status icon and a full-size dismiss target. The text uses the same muted color as the navigation labels.
+- Fit the notification between the actual tabs and actions. Use the available gap on narrower screens and a compact floating notification below the header when the text cannot fit. Keep zoom, safe areas and long translations in view.
+- Show one notification at a time. Pause waiting timers, preserve the update action and keep focused or hovered notices in place. Keep edge tooltips readable. Swipe directly on the message to dismiss it while retaining vertical scrolling and pinch zoom.
+
+# Nexus 2.66.1 · capture levels and media cooldowns
+
+- Capture preview and live controls now use the same level bar, percentage, sampling interval and decay as Voice & video. The analyser borrows the game input without opening a microphone or monitoring audio through the speakers.
+- GIF and sticker results show a countdown and stay disabled until sending is allowed. People can search, write a draft and add inline emoji while waiting.
+- Enforce duplicate checks on validated GIFs, stickers, files and text. A different caption, reply or file name no longer hides a recent repeat. Publish a single deadline to the sender's other sessions and save channel timers in the same SQLite transaction as the message.
+- Retain the existing burst, minute and channel settings. No dependencies, production configuration or schema changes are required.
+
+# Nexus 2.66.0 · capture devices and large communities
+
+- Choose a screen, window or capture device. Use explicit video and audio inputs, a silent local preview, a level meter and live track settings. Audio changes and video pause leave the microphone and webcam independent.
+- Preserve role counts while progressively rendering the member panel. Use a compact public profile directory, batch decoding and deduplicated message history requests.
+- Recheck access for connected Socket.IO recipients and skip unchanged voice events. Validate signaling shapes and stream identifiers. Release idle presentation audio processing.
+- Enforce shared disk reservations for multipart streams and communicate the rate-limit retry window. Tighten the configured WebSocket origin check and relay-only preflight.
+- Update Nodemailer 11.2.0 to 11.4.0 and seven compatible transitive dependencies. Keep Bun 1.5.0, Fastify 5.12.10 and schema 20.
+
+# Nexus 2.65.1 · dependency maintenance
+
+- Update Nodemailer 10.2.1 → 11.2.0, web-push 3.6.7 → 4.0.0 and the development ws pin 8.21.3 → 8.23.4. Production Socket.IO already used ws 8.23.4.
+- Refresh locked transitive dependencies, third-party notices and member-facing release notes.
+- No database migration or UI redesign. Keep the existing `.env` and `data/` unchanged. The public web client remains the only application.
+
 # Nexus 2.65.0 · in-app notifications and small screens
 
 - Anchor in-app notifications to the visible viewport. Center the status symbol, text and neutral close button. Keep pending updates available when transient messages arrive. Dismissing a notification leaves the active picker or dropdown open.

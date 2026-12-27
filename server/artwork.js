@@ -15,6 +15,7 @@ function normalizeCrop(value) {
   return crop;
 }
 function readCrop(value) {
+  if(!value || value==='{}' || value==='{"x":50,"y":50,"zoom":1}')return {...DEFAULT_CROP};
   try { return normalizeCrop(typeof value === 'string' ? JSON.parse(value) : value); } catch { return { ...DEFAULT_CROP }; }
 }
 // Directory URLs authorize only the currently assigned avatar, never other media.

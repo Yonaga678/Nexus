@@ -367,3 +367,126 @@ test('failed, stopped and late screen captures release both presentation tracks 
   const lateVideo = track('video'), lateSound = track('audio'); finish(new Stream([lateVideo, lateSound])); await pending;
   assert.equal(lateVideo.readyState, 'ended'); assert.equal(lateSound.readyState, 'ended'); assert.equal(f.call.active, null);
 });
+
+// Synthetic IDs model a generic USB card. Neither its label nor group is a discovery requirement.
+const captureChoice=Object.freeze({videoId:'card',audioId:'hdmi',height:1080,fps:60});
+function deviceTrack(kind,deviceId,settings={}) {
+  return {...track(kind),getSettings:()=>({deviceId,...settings})};
+}
+function gameStream(audio=true) {
+  return new Stream([deviceTrack('video','card',{width:1280,height:720,frameRate:30}),...(audio?[deviceTrack('audio','hdmi')]:[])]);
+}
+test('capture constraints pin both physical devices, avoid default aliases and expose the observed mode',async()=>{
+  const {captureConstraints,captureFormat,inputs}=await import('../public/capture-device.js');
+  const opts=captureConstraints(captureChoice);
+  assert.deepEqual(opts.video.deviceId,{exact:'card'});assert.deepEqual(opts.audio.deviceId,{exact:'hdmi'});
+  assert.equal(opts.audio.echoCancellation,false);assert.equal(opts.audio.autoGainControl,false);assert.equal(opts.audio.noiseSuppression,false);
+  assert.equal(opts.video.width.max,1920);assert.equal(opts.video.frameRate.max,60);
+  assert.equal(captureConstraints({...captureChoice,audioId:''}).audio,false);
+  assert.throws(()=>captureConstraints({...captureChoice,audioId:'default'}));
+  const call={localStream:new Stream([deviceTrack('audio','mic')])};
+  assert.deepEqual(inputs(['','default','communications','mic','hdmi'].map(deviceId=>({kind:'audioinput',deviceId,label:''})),call,'audio').map(d=>d.deviceId),['hdmi']);
+  assert.deepEqual(captureFormat(gameStream().getVideoTracks()[0],captureChoice),{measured:'1280 × 720 · 30 FPS',screenResolution:'720',screenFps:30});
+});
+test('HDMI sends four independent tracks to existing and late peers and ignores display audio preferences',async t=>{
+  const {call,devices}=await fixture(t);await call.join('room',{video:true});
+  const first=await call.createPeer('first',true),camera=call.currentCameraTrack(),mic=call.localStream.getAudioTracks()[0];
+  const stream=gameStream(),[video,audio]=stream.getTracks();
+  await call.startCaptureDevice(stream,captureChoice,call.generation);
+  const late=await call.createPeer('late',true);
+  call.toggleMute();assert.equal(mic.enabled,false);
+  await call.applyMediaPreferences({screenAudio:false,screenResolution:'480',screenFps:15});
+  assert.equal(audio.enabled,true);assert.deepEqual(video.constraints,{});
+  for(const p of [first,late]) {
+    assert.equal(p.audioTransceiver.sender.track,mic);assert.equal(p.cameraTransceiver.sender.track,camera);
+    assert.equal(p.screenTransceiver.sender.track,video);assert.equal(p.screenAudioTransceiver.sender.track,audio);
+    assert.equal(p.screenTransceiver.sender.parameters.encodings[0].maxFramerate,30);
+  }
+  await call.setCaptureAudio('');assert.equal(audio.readyState,'ended');assert.equal(video.readyState,'live');
+  const usb=deviceTrack('audio','usb');
+  devices.getUserMedia=async opts=>{assert.equal(opts.video,false);assert.equal(opts.audio.deviceId.exact,'usb');return new Stream([usb]);};
+  await call.setCaptureAudio('usb');assert.equal(late.screenAudioTransceiver.sender.track,usb);
+  await call.toggleVideo();assert.equal(call.currentScreenTrack(),video);assert.equal(call.currentScreenAudioTrack(),usb);
+  await call.stopScreen();assert.equal(video.readyState,'ended');assert.equal(usb.readyState,'ended');assert.equal(mic.readyState,'live');
+  assert.equal(first.screenAudioTransceiver.sender.track,null);assert.equal(late.screenTransceiver.sender.track,null);
+});
+test('a permission change during preview stops tracks before sender replacement',async t=>{
+  const {call}=await fixture(t);await call.join('room');
+  const peer=await call.createPeer('viewer',true),stream=gameStream();
+  let published=0;peer.screenTransceiver.sender.replaceTrack=async track=>{if(track)published++;};
+  call.emit=async(event,payload)=>{if(payload.sharing)throw new Error('Permission revoked');};
+  await assert.rejects(call.startCaptureDevice(stream,captureChoice,call.generation),/revoked/);
+  assert.equal(published,0);assert.equal(call.sharing,false);assert.ok(stream.getTracks().every(t=>t.readyState==='ended'));
+});
+test('a stale preview and an unexpected personal device fail closed without losing the call',async t=>{
+  const {call}=await fixture(t);await call.join('room',{video:true});
+  for(const [selection,generation] of [[captureChoice,call.generation-1],[{...captureChoice,audioId:'different'},call.generation]]) {
+    const s=gameStream();await assert.rejects(call.startCaptureDevice(s,selection,generation));
+    assert.ok(s.getTracks().every(t=>t.readyState==='ended'));
+  }
+  call.currentCameraTrack().getSettings=()=>({deviceId:'card'});
+  const s=gameStream();await assert.rejects(call.startCaptureDevice(s,captureChoice,call.generation),/already in use/);
+  assert.equal(call.currentCameraTrack().readyState,'live');assert.equal(call.sharing,false);
+});
+test('audio removal preserves video, video removal releases the capture and detaches the watcher',async t=>{
+  const {call,devices}=await fixture(t);await call.join('room',{video:true});
+  let listener;devices.addEventListener=(name,cb)=>{listener=cb;};devices.removeEventListener=(name,cb)=>{assert.equal(listener,cb);listener=null;};
+  const stream=gameStream(),[video,audio]=stream.getTracks();
+  await call.startCaptureDevice(stream,captureChoice,call.generation);assert.equal(typeof listener,'function');
+  devices.enumerateDevices=async()=>[{kind:'videoinput',deviceId:'card'}];
+  await call.inspectCaptureDevices();assert.equal(audio.readyState,'ended');assert.equal(call.currentScreenTrack(),video);
+  devices.enumerateDevices=async()=>[];await call.inspectCaptureDevices();
+  assert.equal(call.sharing,false);assert.equal(listener,null);assert.equal(video.readyState,'ended');
+  assert.ok(call.currentCameraTrack());devices.removeEventListener=undefined;
+});
+test('late game audio permission cannot revive a stopped share',async t=>{
+  const {call,devices}=await fixture(t);await call.join('room');await call.startCaptureDevice(gameStream(false),{...captureChoice,audioId:''},call.generation);
+  let deliver;devices.getUserMedia=()=>new Promise(resolve=>{deliver=resolve;});
+  const pending=call.setCaptureAudio('usb');await call.stopScreen();
+  const audio=deviceTrack('audio','usb');deliver(new Stream([audio]));await pending;
+  assert.equal(audio.readyState,'ended');assert.equal(call.screenStream,null);assert.ok(call.active);
+});
+test('capture sender failure rolls back both game slots, including on an already updated peer',async t=>{
+  const {call}=await fixture(t);await call.join('room',{video:true});const first=await call.createPeer('ok',true),last=await call.createPeer('broken',true);
+  last.screenAudioTransceiver.sender.replaceTrack=async next=>{if(next)throw new Error('Sender error');};
+  const stream=gameStream();await assert.rejects(call.startCaptureDevice(stream,captureChoice,call.generation),/Sender error/);
+  assert.ok(stream.getTracks().every(t=>t.readyState==='ended'));
+  assert.equal(first.screenAudioTransceiver.sender.track,null);assert.equal(first.screenTransceiver.sender.track,null);assert.equal(call.sharing,false);assert.ok(call.currentCameraTrack());
+});
+test('subsequent ICE failures can schedule recovery after an earlier disconnect was cancelled',async t=>{
+  const {call}=await fixture(t);await call.join('room');
+  const p=await call.createPeer('remote',true);
+  for(let i=0;i<2;i++){
+    p.pc.connectionState='disconnected';p.pc.onconnectionstatechange();assert.ok(p.restartTimer);
+    p.pc.connectionState='connected';p.pc.onconnectionstatechange();assert.equal(p.restartTimer,null);
+  }
+});
+
+test('muting while awaiting share permission leaves the share decision intact',async t=>{
+  const {call}=await fixture(t);await call.join('room');
+  const sent=[];let release;
+  call.emit=async (event,payload)=>{
+    sent.push(payload);
+    if(payload.sharing)await new Promise(resolve=>{release=resolve;});
+  };
+  const pending=call.startCaptureDevice(gameStream(),captureChoice,call.generation);
+  await Promise.resolve();call.toggleMute();
+  assert.equal(sent[0].sharing,true);assert.equal(sent[1].muted,true);assert.equal('sharing' in sent[1],false);
+  release();await pending;assert.equal(call.sharing,true);assert.equal(call.currentScreenAudioTrack().enabled,true);
+});
+test('pending ICE candidates stay bounded until a remote description arrives',async t=>{
+  const {RTC_CONFIG}=await import(MODULE_URL);
+  const {call}=await fixture(t);await call.join('room');
+  for(let i=0;i<RTC_CONFIG.maxPendingSignals+10;i++)await call.signal({from:'remote',type:'candidate',data:{candidate:'candidate'+i}});
+  assert.equal(call.peers.get('remote').candidates.length,RTC_CONFIG.maxPendingSignals);
+});
+
+test('closing a live input chooser cancels late audio activation without stopping the video',async t=>{
+  const {call,devices}=await fixture(t);await call.join('room');
+  await call.startCaptureDevice(gameStream(false),{...captureChoice,audioId:''},call.generation);
+  const audio=deviceTrack('audio','usb');
+  devices.getUserMedia=async()=>new Stream([audio]);
+  let open=true;const pending=call.setCaptureAudio('usb',()=>open);open=false;await pending;
+  assert.equal(audio.readyState,'ended');assert.equal(call.currentScreenAudioTrack(),null);
+  assert.ok(call.currentScreenTrack());assert.equal(call.screenPending,false);
+});
